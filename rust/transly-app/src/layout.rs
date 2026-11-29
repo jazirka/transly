@@ -1647,6 +1647,11 @@ impl App {
         // у таблиці в заголовку є пошук рядків (те саме поле, що в картці «Рядки»): відкривається з ⋮ і накриває назву
         let table = !self.focus && !self.scene_mode;
         let q_empty = self.st.search.is_empty();
+        // «/» відкриває пошук і фільтри (коли не набирають текст деінде)
+        if table && !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Slash)) {
+            self.win_search[1] = true;
+            self.win_focus = Some(1);
+        }
         let searching = table && (self.win_search[1] || !q_empty);
         let pop_id = ui.make_persistent_id("fh-pop");
         let show_menu = table && (ui.rect_contains_pointer(hd) || searching || ui.memory(|m| m.is_popup_open(pop_id)));
@@ -1688,26 +1693,17 @@ impl App {
             }
             right_edge = c.x - 18.0;
         }
-        // фільтри вбудовано в заголовок праворуч; назва й пошук лишають їм місце
+        // єдине поле пошуку й фільтрів (мітки в самому полі); відкрите накриває назву
+        let mut title_limit = right_edge;
         if table {
-            right_edge = self.table_filters(ui, f, hd, right_edge - 6.0);
-        }
-        if searching {
-            let fin = Rect::from_min_max(pos2(hd.left() + 8.0, hd.top() + 5.0), pos2(right_edge.max(hd.left() + 68.0), hd.bottom() - 5.0));
-            let resp = search_field(ui, fin, &mut self.st.search, "Пошук", "Пошук рядків таблиці", "fh-x");
-            let esc = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-            if self.win_focus == Some(1) {
-                resp.request_focus();
-                self.win_focus = None;
+            title_limit = self.table_field(ui, f, hd, right_edge - 6.0, searching);
+            if searching {
+                return;
             }
-            if esc {
-                self.clear_win_search(1);
-            }
-            return;
         }
         // назва режиму, як назви інших карток («ФАЙЛИ ГРИ», «АКТИВНІСТЬ»): «ТАБЛИЦЯ», «РЕДАГУВАННЯ», «СЦЕНА», далі файл
         let mode = if self.scene_mode { "Сцена" } else if self.focus { "Редагування" } else { "Таблиця" };
-        let clip = Rect::from_min_max(hd.min, pos2(right_edge.max(hd.left() + 40.0), hd.bottom()));
+        let clip = Rect::from_min_max(hd.min, pos2(title_limit.max(hd.left() + 40.0), hd.bottom()));
         let tg = head_title(ui, mode);
         let title_w = tg.size().x;
         ui.painter().with_clip_rect(clip).galley(pos2(hd.left() + 10.0, hd.center().y - tg.size().y / 2.0), tg, MUTE);
@@ -1724,91 +1720,17 @@ impl App {
         pc.galley(pos2(tx + g.size().x + 12.0, hd.center().y - rg.size().y / 2.0), rg, MUTE);
     }
 
-    /// Фільтри таблиці вбудовано в її заголовок (праворуч від назви, ліворуч від ⋮): «Ще» (статуси), «Мовець», «Довжина» і, коли є, «Прийняти примари (N)».
-    /// `right` — правий край чипів; повертає лівий край усього набору (назва й пошук не заходять правіше).
-    fn table_filters(&mut self, ui: &mut egui::Ui, f: usize, hd: Rect, right: f32) -> f32 {
+    /// Єдине поле заголовка таблиці: пошук рядків і фільтри разом. Активні фільтри стоять у ньому мітками («мовець: Ліна ✕»), «+ фільтр» відкриває вибір
+    /// (статус, мовець, довжина). Коли поле відкрито, воно накриває назву й займає все місце. `right` — правий край (ліворуч від ⋮); повертає лівий край поля.
+    fn table_field(&mut self, ui: &mut egui::Ui, f: usize, hd: Rect, right: f32, open: bool) -> f32 {
         let top = hd.top() + 5.0;
-        // чип з випадним списком
-        let chip = |ui: &mut egui::Ui, x: f32, text: &str, on: bool| -> (egui::Response, f32) {
-            let g = ui.painter().layout_no_wrap(text.to_string(), ip(12.0), TEXT);
-            let w = g.size().x + 40.0;
-            let rect = Rect::from_min_size(pos2(x, top), vec2(w, 24.0));
-            let resp = ui.interact(rect, ui.id().with(("fchip", text)), Sense::click());
-            ui.painter().rect_filled(rect, CornerRadius::same(8), if resp.hovered() { BTN_HOVER } else { BTN });
-            ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, if on { accent_ring() } else { LINE }), StrokeKind::Inside);
-            ui.painter().galley(pos2(rect.left() + 9.0, rect.center().y - g.size().y / 2.0), g.clone(), TEXT);
-            icons::paint(ui, Rect::from_center_size(pos2(rect.left() + 9.0 + g.size().x + 11.0, rect.center().y), vec2(10.0, 10.0)), "caret", TEXT);
-            (resp, w)
-        };
-        let more_label = if self.st.filter == Filter::All { "Ще".to_string() } else { self.st.filter.label().to_string() };
-        let len_label = ["Довжина", "Далеко від оригіналу", "Довші за оригінал", "Коротші за оригінал"][self.st.len_filter as usize];
-        let who_label = self.st.speaker_filter.clone().unwrap_or_else(|| "Мовець".to_string());
-        let width_of = |ui: &egui::Ui, t: &str| ui.painter().layout_no_wrap(t.to_string(), ip(12.0), TEXT).size().x + 40.0;
-        let (lw, ww, mw) = (width_of(ui, len_label), width_of(ui, &who_label), width_of(ui, &more_label));
-        let len_x = right - lw;
-        let who_x = len_x - 6.0 - ww;
-        let more_x = who_x - 6.0 - mw;
-        let (more, _) = chip(ui, more_x, &more_label, self.st.filter != Filter::All || self.st.rows_filter.is_some());
-        let counts = self.st.filter_counts(f);
-        pop(ui, &more, "more-pop", |ui| {
-            for (i, flt) in Filter::ALL.iter().enumerate() {
-                if ui.selectable_label(self.st.filter == *flt, format!("{}  {}", flt.label(), counts[i])).clicked() {
-                    self.st.filter = *flt;
-                }
-            }
-            let nghost = self.st.twin_ghost_count(f);
-            if nghost > 0 {
-                ui.separator();
-                if ui.button(format!("Прийняти примари ({nghost})")).on_hover_text("Однакові оригінали, де вже є переклад: порожні рядки стають чернетками одним записом, його можна скасувати").clicked() {
-                    let n = self.st.accept_twin_ghosts(f);
-                    self.message = format!("Прийнято примар: {n} (чернетки)");
-                    self.draft_for = None;
-                }
-            }
-            if let Some(title) = self.st.rows_filter.as_ref().map(|r| r.title.clone()) {
-                ui.separator();
-                if ui.button(format!("Показано лише: {title}  (скинути)")).clicked() {
-                    self.st.rows_filter = None;
-                }
-            }
-            if let Some(id) = self.st.group_filter.clone() {
-                let name = self.st.groups_view().into_iter().find(|g| g.id == id).map_or(String::new(), |g| g.name);
-                ui.separator();
-                if ui.button(format!("Група: {name}  (скинути)")).clicked() {
-                    self.st.group_filter = None;
-                }
-            }
-        });
-        let (len_resp, _) = chip(ui, len_x, len_label, self.st.len_filter > 0);
-        pop(ui, &len_resp, "len-pop", |ui| {
-            for (i, l) in ["Усі довжини", "Далеко від оригіналу", "Довші за оригінал", "Коротші за оригінал"].iter().enumerate() {
-                if ui.selectable_label(self.st.len_filter as usize == i, *l).clicked() {
-                    self.st.len_filter = i as u8;
-                }
-            }
-        });
-        let (who_resp, _) = chip(ui, who_x, &who_label, self.st.speaker_filter.is_some());
-        pop(ui, &who_resp, "who-pop", |ui| {
-            let speakers = self.st.file_speakers(f);
-            if ui.selectable_label(self.st.speaker_filter.is_none(), "Усі мовці").clicked() {
-                self.st.speaker_filter = None;
-            }
-            if speakers.is_empty() {
-                ui.label(RichText::new("У цьому файлі мовців нема").color(MUTE));
-            }
-            for (name, n) in speakers.iter().take(60) {
-                if ui.selectable_label(self.st.speaker_filter.as_deref() == Some(name.as_str()), format!("{name}  {n}")).clicked() {
-                    self.st.speaker_filter = Some(name.clone());
-                }
-            }
-        });
-        // примари однакових оригіналів у файлі: кнопка «Прийняти примари (N)» ліворуч від «Ще» (завжди є й у списку «Ще»)
-        let mut left = more_x;
+        // примари однакових оригіналів: кнопка праворуч від поля
+        let mut field_right = right;
         let nghost = self.st.twin_ghost_count(f);
         if nghost > 0 {
             let label = format!("Прийняти примари ({nghost})");
             let g = ui.painter().layout_no_wrap(label.clone(), ip(12.0), Color32::WHITE);
-            let rect = Rect::from_min_size(pos2(more_x - 6.0 - (g.size().x + 20.0), top), vec2(g.size().x + 20.0, 24.0));
+            let rect = Rect::from_min_size(pos2(right - (g.size().x + 20.0), top), vec2(g.size().x + 20.0, 24.0));
             let resp = ui.interact(rect, ui.id().with("accept-ghosts"), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.clone()));
             ui.painter().rect_filled(rect, CornerRadius::same(8), if resp.hovered() { accent_hover() } else { accent_solid() });
@@ -1818,9 +1740,156 @@ impl App {
                 self.message = format!("Прийнято примар: {n} (чернетки)");
                 self.draft_for = None;
             }
-            left = rect.left();
+            field_right = rect.left() - 6.0;
         }
-        left - 8.0
+        // мітки активних фільтрів: (назва, значення, колір, що скинути)
+        let len_names = ["", "далеко від оригіналу", "довші за оригінал", "коротші за оригінал"];
+        let mut tks: Vec<(&str, String, Color32, u8)> = Vec::new();
+        if self.st.filter != Filter::All {
+            tks.push(("статус", self.st.filter.label().to_lowercase(), accent_text(), 0));
+        }
+        if let Some(s) = &self.st.speaker_filter {
+            tks.push(("мовець", s.clone(), VIOLET, 1));
+        }
+        if self.st.len_filter > 0 {
+            tks.push(("довжина", len_names[self.st.len_filter as usize].to_string(), WARN, 2));
+        }
+        if let Some(t) = self.st.rows_filter.as_ref().map(|r| r.title.clone()) {
+            tks.push(("рядки", t, INFO, 3));
+        }
+        if let Some(id) = self.st.group_filter.clone() {
+            let name = self.st.groups_view().into_iter().find(|g| g.id == id).map_or(String::new(), |g| g.name);
+            tks.push(("група", name, INFO, 4));
+        }
+        let focused_now = open;
+        let x1 = field_right.max(hd.left() + 120.0);
+        // ширина закритого поля росте разом із мітками, але не заходить на назву (їй лишається ≈230)
+        let need: f32 = 27.0 + tks.iter().map(|(k, v, _, _)| {
+            let shown = if v.chars().count() > 22 { 22 } else { v.chars().count() };
+            ui.painter().layout_no_wrap(format!("{k} "), ip(12.0), TEXT).size().x + shown as f32 * 6.4 + 33.0
+        }).sum::<f32>() + 90.0 + 70.0;
+        // у вузькому вікні закрите поле стискає мітки в одну «N фільтрів» (✕ знімає всі); відкрите накриває назву, і мітки видно повністю
+        if !open && tks.len() > 1 && need > x1 - (hd.left() + 230.0) {
+            let n = tks.len();
+            tks = vec![("", format!("{n} {}", transly_core::plural::plural_form(n as i64, ["фільтр", "фільтри", "фільтрів"])), accent_text(), 99)];
+        }
+        let x0 = if open { hd.left() + 8.0 } else { (x1 - need.max(360.0)).max(hd.left() + 230.0).min(x1 - 120.0) };
+        let fin = Rect::from_min_max(pos2(x0, top), pos2(x1, hd.bottom() - 5.0));
+        ui.painter().rect_filled(fin, CornerRadius::same(8), BG);
+        ui.painter().rect_stroke(fin, CornerRadius::same(8), Stroke::new(1.0_f32, if focused_now { accent_ring() } else { LINE }), StrokeKind::Inside);
+        icons::paint(ui, Rect::from_center_size(pos2(fin.left() + 15.0, fin.center().y), vec2(12.0, 12.0)), "search", MUTE);
+        // «+ фільтр» праворуч
+        let add_g = ui.painter().layout_no_wrap("+ фільтр".to_string(), ipw(12.0, 500), accent_text());
+        let add_r = Rect::from_min_size(pos2(fin.right() - 8.0 - add_g.size().x - 8.0, fin.top() + 1.0), vec2(add_g.size().x + 8.0, fin.height() - 2.0));
+        let add_resp = ui.interact(add_r, ui.id().with("tf-add"), Sense::click());
+        add_resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Додати фільтр"));
+        ui.painter().galley(pos2(add_r.left() + 4.0, add_r.center().y - add_g.size().y / 2.0), add_g, accent_text());
+        let add_resp = add_resp.on_hover_text("Фільтр за статусом, мовцем чи довжиною");
+        let mut clear: Option<u8> = None;
+        let clip = Rect::from_min_max(fin.min, pos2(add_r.left() - 4.0, fin.max.y));
+        let pt = ui.painter().with_clip_rect(clip);
+        let mut cx = fin.left() + 27.0;
+        for (i, (key, val, col, which)) in tks.iter().enumerate() {
+            let shown: String = if val.chars().count() > 22 { format!("{}…", val.chars().take(21).collect::<String>()) } else { val.clone() };
+            let kg = ui.painter().layout_no_wrap(format!("{key} "), ip(12.0), *col);
+            let vg = ui.painter().layout_no_wrap(shown, ip(12.0), TEXT);
+            let w = 7.0 + kg.size().x + vg.size().x + 4.0 + 16.0 + 2.0;
+            let r = Rect::from_min_size(pos2(cx, fin.center().y - 10.0), vec2(w, 20.0));
+            pt.rect(r, CornerRadius::same(6), theme::over(BG, *col, 0.16), Stroke::new(1.0_f32, theme::over(BG, *col, 0.45)), StrokeKind::Inside);
+            pt.galley(pos2(r.left() + 7.0, r.center().y - kg.size().y / 2.0), kg.clone(), *col);
+            pt.galley(pos2(r.left() + 7.0 + kg.size().x, r.center().y - vg.size().y / 2.0), vg, TEXT);
+            let xr = Rect::from_center_size(pos2(r.right() - 10.0, r.center().y), vec2(16.0, 16.0));
+            let xresp = ui.interact(xr, ui.id().with(("tf-x", i)), Sense::click());
+            xresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Зняти фільтр: {}", if key.is_empty() { "усі" } else { key })));
+            if xresp.hovered() {
+                pt.rect_filled(xr, CornerRadius::same(4), GHOST_HOVER);
+            }
+            icons::paint(ui, Rect::from_center_size(xr.center(), vec2(9.0, 9.0)), "close", if xresp.hovered() { TEXT } else { MUTE });
+            if xresp.clicked() {
+                clear = Some(*which);
+            }
+            cx += w + 4.0;
+        }
+        // текст пошуку: поле вводу, коли поле відкрито; інакше підказка, клік відкриває
+        let text_rect = Rect::from_min_max(pos2(cx + 2.0, fin.top() + 2.0), pos2((add_r.left() - 4.0).max(cx + 40.0), fin.bottom() - 2.0));
+        if open {
+            let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
+            let hint = if tks.is_empty() { "Пошук і фільтри" } else { "" };
+            let resp = inner.add(egui::TextEdit::singleline(&mut self.st.search).hint_text(hint).frame(false).desired_width(text_rect.width()).font(ip(12.5)));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук рядків таблиці"));
+            let esc = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+            if self.win_focus == Some(1) {
+                resp.request_focus();
+                self.win_focus = None;
+            }
+            if esc {
+                self.clear_win_search(1);
+            }
+            if !self.st.search.is_empty() {
+                let xr = Rect::from_center_size(pos2(add_r.left() - 14.0, fin.center().y), vec2(18.0, 18.0));
+                let xresp = ui.interact(xr, ui.id().with("tf-clear"), Sense::click());
+                icons::paint(ui, Rect::from_center_size(xr.center(), vec2(10.0, 10.0)), "close", if xresp.hovered() { TEXT } else { MUTE });
+                if xresp.on_hover_text("Очистити текст").clicked() {
+                    self.st.search.clear();
+                }
+            }
+        } else {
+            let hint = ui.painter().layout_no_wrap(if tks.is_empty() { "Пошук і фільтри".to_string() } else { "Пошук".to_string() }, ip(12.5), DIM);
+            let hr = Rect::from_min_max(pos2(cx, fin.top()), pos2(add_r.left() - 4.0, fin.bottom()));
+            let resp = ui.interact(hr, ui.id().with("tf-open"), Sense::click());
+            pt.galley(pos2(cx + 2.0, fin.center().y - hint.size().y / 2.0), hint, DIM);
+            if resp.clicked() {
+                self.win_search[1] = true;
+                self.win_focus = Some(1);
+            }
+        }
+        match clear {
+            Some(0) => self.st.filter = Filter::All,
+            Some(1) => self.st.speaker_filter = None,
+            Some(2) => self.st.len_filter = 0,
+            Some(3) => self.st.rows_filter = None,
+            Some(4) => self.st.group_filter = None,
+            Some(99) => {
+                self.st.filter = Filter::All;
+                self.st.speaker_filter = None;
+                self.st.len_filter = 0;
+                self.st.rows_filter = None;
+                self.st.group_filter = None;
+            }
+            _ => {}
+        }
+        // вибір фільтра
+        let counts = self.st.filter_counts(f);
+        pop(ui, &add_resp, "tf-pop", |ui| {
+            ui.label(RichText::new("Статус").color(MUTE).size(11.0));
+            for (i, flt) in Filter::ALL.iter().enumerate() {
+                if ui.selectable_label(self.st.filter == *flt, format!("{}  {}", flt.label(), counts[i])).clicked() {
+                    self.st.filter = *flt;
+                }
+            }
+            ui.separator();
+            ui.label(RichText::new("Мовець").color(MUTE).size(11.0));
+            let speakers = self.st.file_speakers(f);
+            if ui.selectable_label(self.st.speaker_filter.is_none(), "Усі мовці").clicked() {
+                self.st.speaker_filter = None;
+            }
+            if speakers.is_empty() {
+                ui.label(RichText::new("У цьому файлі мовців нема").color(MUTE));
+            }
+            for (name, n) in speakers.iter().take(40) {
+                if ui.selectable_label(self.st.speaker_filter.as_deref() == Some(name.as_str()), format!("{name}  {n}")).clicked() {
+                    self.st.speaker_filter = Some(name.clone());
+                }
+            }
+            ui.separator();
+            ui.label(RichText::new("Довжина відносно оригіналу").color(MUTE).size(11.0));
+            for (i, l) in ["Усі довжини", "Далеко від оригіналу", "Довші за оригінал", "Коротші за оригінал"].iter().enumerate() {
+                if ui.selectable_label(self.st.len_filter as usize == i, *l).clicked() {
+                    self.st.len_filter = i as u8;
+                }
+            }
+        });
+        fin.left() - 8.0
     }
 
     /// Таблиця: шапка 26, рядки 34 із зеброю, колонки №, стан, ключ, [мовець], оригінал, переклад, кількість знаків. Переклад правиться в клітинці.

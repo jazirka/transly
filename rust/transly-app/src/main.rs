@@ -4635,6 +4635,52 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Єдине поле заголовка таблиці: активні фільтри стоять у ньому мітками, «✕» знімає, «+ фільтр» відкриває вибір, текст шукає рядки.
+    #[test]
+    fn the_table_header_has_one_field_with_filter_tokens() {
+        let data = game("tokens");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Зняти фільтр: статус").is_none(), "спершу фільтрів немає");
+        h.state_mut().st.filter = Filter::Untranslated;
+        h.run();
+        h.run();
+        h.get_by_label("Зняти фільтр: статус").click();
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.filter, Filter::All, "мітку знято");
+        h.state_mut().st.len_filter = 2;
+        h.run();
+        h.run();
+        h.get_by_label("Зняти фільтр: довжина").click();
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.len_filter, 0);
+        // у вузькому вікні кілька міток стискаються в одну, ✕ знімає всі
+        h.state_mut().st.filter = Filter::Draft;
+        h.state_mut().st.len_filter = 3;
+        h.run();
+        h.run();
+        h.get_by_label("Зняти фільтр: усі").click();
+        h.run();
+        h.run();
+        assert_eq!((h.state().st.filter, h.state().st.len_filter), (Filter::All, 0));
+        // клік по полю відкриває його, текст шукає рядки
+        h.state_mut().win_search[1] = true;
+        h.state_mut().win_focus = Some(1);
+        h.run();
+        h.run();
+        h.get_by_label("Пошук рядків таблиці").type_text("zzzz-no-such");
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.search, "zzzz-no-such");
+        assert_eq!(h.state().st.visible_len(0), 0);
+    }
+
     /// Файли можна тримати разом із рядками (чи зі сценами): дві картки з однаковими заголовками; кнопки смужки вмикають і вимикають вікна по одному.
     #[test]
     fn files_share_the_left_column_with_rows_or_scenes() {
@@ -6003,6 +6049,14 @@ mod ui_tests {
         h.state_mut().win_search[1] = true;
         h.state_mut().right_secs = [[true, true, true, true]; 2];
         shot(&mut h, "l7-headers");
+        h.state_mut().win_search[1] = false;
+        h.state_mut().st.search.clear();
+        h.state_mut().st.filter = Filter::Untranslated;
+        h.state_mut().st.len_filter = 2;
+        shot(&mut h, "l8-tokens-idle");
+        h.state_mut().win_search[1] = true;
+        h.state_mut().st.search = "old".into();
+        shot(&mut h, "l9-tokens-open");
     }
 
     /// Знімок сповіщень: `TRANSLY_SHOTS=<тека> cargo test -p transly-app toast_shot -- --ignored`.

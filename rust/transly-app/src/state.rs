@@ -296,6 +296,39 @@ fn project_path(dir: &Path, name: &str) -> PathBuf {
     dir.parent().unwrap_or(dir).join(format!("{name}.transly.json"))
 }
 
+/// Назва файлу проєкту береться з теки гри (не з назви проєкту, яку можна змінити чи імпортувати зі старої програми): так проєкт пишеться туди ж, звідки відкривається.
+fn folder_project_path(dir: &Path) -> PathBuf {
+    let name = name_from_folder(&dir.to_string_lossy());
+    project_path(dir, &if name.is_empty() { "Новий проєкт".to_string() } else { name })
+}
+
+/// Файл проєкту для відкриття: за назвою теки; а коли поруч є новіший `*.transly.json`, що належить цій грі (збережений ще під назвою проєкту), — він.
+fn find_project_file(dir: &Path) -> PathBuf {
+    let main = folder_project_path(dir);
+    let folder = name_from_folder(&dir.to_string_lossy());
+    let main_time = std::fs::metadata(&main).and_then(|m| m.modified()).ok();
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = main_time.map(|t| (t, main.clone()));
+    let Ok(rd) = std::fs::read_dir(dir.parent().unwrap_or(dir)) else { return main };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p == main || !p.file_name().is_some_and(|n| n.to_string_lossy().ends_with(".transly.json")) {
+            continue;
+        }
+        let Ok(t) = e.metadata().and_then(|m| m.modified()) else { continue };
+        if best.as_ref().is_some_and(|(bt, _)| t <= *bt) {
+            continue;
+        }
+        // належить цій грі: у проєкті записано назву її теки (або назва проєкту збігається з нею)
+        let owns = std::fs::read_to_string(&p).ok().and_then(|x| serde_json::from_str::<serde_json::Value>(&x).ok()).is_some_and(|v| {
+            v.pointer("/settings/folderName").and_then(|n| n.as_str()).is_some_and(|n| n.trim() == folder) || v.get("name").and_then(|n| n.as_str()).is_some_and(|n| n.trim() == folder)
+        });
+        if owns {
+            best = Some((t, p));
+        }
+    }
+    best.map_or(main, |(_, p)| p)
+}
+
 /// Файл у теці даних програми (`%LOCALAPPDATA%/Transly`); у тестах її немає.
 pub(crate) fn local_file(name: &str) -> Option<PathBuf> {
     plugins_dir().and_then(|p| p.parent().map(|d| d.join(name)))
@@ -820,7 +853,7 @@ impl AppState {
         let name = name_from_folder(&d);
         let name = if name.is_empty() { "Новий проєкт".to_string() } else { name };
         // проєкт, збережений раніше, підхоплюється; рядки, чий оригінал змінився, повертаються в чернетки
-        let path = project_path(dir, &name);
+        let path = find_project_file(dir);
         let mut unreadable = String::new();
         let mut project = match std::fs::read_to_string(&path) {
             Ok(t) => match deserialize(&t, Some(now_ms())) {
@@ -3564,7 +3597,7 @@ impl AppState {
     /// Записує `transly-project.json` поруч із текою гри (не всередині неї).
     pub fn save_project(&mut self) -> Result<String, String> {
         let (Some(p), Some(dir)) = (self.project.as_mut(), &self.dir) else { return Err("Проєкт не відкрито".into()) };
-        let path = project_path(dir, &p.name);
+        let path = folder_project_path(dir);
         let snap: indexmap::IndexMap<&str, &[Unit]> = self.views.iter().map(|v| (v.name.as_str(), v.units.as_slice())).collect();
         p.snapshot = serde_json::to_value(&snap).ok();
         let text = serialize(p);
@@ -4322,6 +4355,32 @@ menu.quit=Quit game
         assert_eq!(s.target_of(0, 0), "Мій", "без вибору лишається мій");
         s.merge_branch_with("b", &|_| Some(transly_core::branches::Decision::Theirs)).unwrap();
         assert_eq!(s.target_of(0, 0), "Їхній");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Проєкт, назва якого відрізняється від назви теки гри (імпорт зі старої програми, перейменування), пишеться туди ж, звідки відкривається:
+    /// інакше після перезапуску зміни «зникали» (писались в один файл, читались з іншого).
+    #[test]
+    fn a_project_with_another_name_is_saved_where_it_is_opened_from() {
+        let base = std::env::temp_dir().join(format!("transly-app-othername-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        s.project.as_mut().unwrap().name = "Зовсім інша назва".into();
+        s.edit(0, 0, "Переклад");
+        s.save_project().unwrap();
+        let mut s2 = AppState::default();
+        s2.open_game(&data).unwrap();
+        assert_eq!(s2.target_of(0, 0), "Переклад", "зміни не загубилися після перезапуску");
+        // і проєкт, збережений раніше під своєю назвою (стара поведінка), теж підхоплюється: береться новіший файл
+        let other = project_path(&data, "Зовсім інша назва");
+        let folder = project_path(&data, &name_from_folder(&data.to_string_lossy()));
+        std::fs::copy(&folder, &other).unwrap();
+        std::fs::remove_file(&folder).unwrap();
+        let mut s3 = AppState::default();
+        s3.open_game(&data).unwrap();
+        assert_eq!(s3.target_of(0, 0), "Переклад", "проєкт під старою назвою знайдено за назвою теки гри");
         let _ = std::fs::remove_dir_all(&base);
     }
 

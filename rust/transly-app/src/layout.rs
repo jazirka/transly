@@ -1645,6 +1645,63 @@ impl App {
         let Some(tn) = names.get(f) else { return };
         let map = self.st.map_title(f);
         let stem = map.clone().unwrap_or_else(|| tn.trim_end_matches(".json").to_string());
+        // у таблиці в заголовку є пошук рядків (те саме поле, що в картці «Рядки»): відкривається з ⋮ і накриває назву
+        let table = !self.focus && !self.scene_mode;
+        let q_empty = self.st.search.is_empty();
+        let searching = table && (self.win_search[1] || !q_empty);
+        let pop_id = ui.make_persistent_id("fh-pop");
+        let show_menu = table && (ui.rect_contains_pointer(hd) || searching || ui.memory(|m| m.is_popup_open(pop_id)));
+        let mut right_edge = hd.right() - 8.0;
+        if table {
+            let c = pos2(hd.right() - 20.0, hd.center().y);
+            let r = Rect::from_center_size(c, vec2(24.0, 24.0));
+            let resp = ui.interact(r, ui.id().with("fh-menu"), Sense::click());
+            if show_menu {
+                if resp.hovered() {
+                    ui.painter().rect_filled(r, CornerRadius::same(8), GHOST_HOVER);
+                }
+                let ink = if resp.hovered() { TEXT } else { MUTE };
+                for dy in [-4.5_f32, 0.0, 4.5] {
+                    ui.painter().circle_filled(c + vec2(0.0, dy), 1.4, ink);
+                }
+                if !q_empty {
+                    ui.painter().circle_filled(pos2(r.right() - 3.0, r.top() + 5.0), 3.0, accent());
+                }
+            }
+            let resp = resp.on_hover_text("Пошук у цьому вікні");
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Меню вікна «Таблиця»: пошук"));
+            let mut act = 0u8;
+            pop(ui, &resp, "fh-pop", |ui| {
+                if mi(ui, "Знайти", true).clicked() {
+                    act = 1;
+                }
+                if mi(ui, "Скинути пошук", !q_empty || self.win_search[1]).clicked() {
+                    act = 2;
+                }
+            });
+            match act {
+                1 => {
+                    self.win_search[1] = true;
+                    self.win_focus = Some(1);
+                }
+                2 => self.clear_win_search(1),
+                _ => {}
+            }
+            right_edge = c.x - 18.0;
+        }
+        if searching {
+            let fin = Rect::from_min_max(pos2(hd.left() + 8.0, hd.top() + 5.0), pos2(right_edge.max(hd.left() + 68.0), hd.bottom() - 5.0));
+            let resp = search_field(ui, fin, &mut self.st.search, "Пошук", "Пошук рядків таблиці", "fh-x");
+            let esc = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+            if self.win_focus == Some(1) {
+                resp.request_focus();
+                self.win_focus = None;
+            }
+            if esc {
+                self.clear_win_search(1);
+            }
+            return;
+        }
         // назва режиму, як назви інших карток («ФАЙЛИ ГРИ», «АКТИВНІСТЬ»): «ТАБЛИЦЯ», «РЕДАГУВАННЯ», «СЦЕНА», далі файл
         let mode = if self.scene_mode { "Сцена" } else if self.focus { "Редагування" } else { "Таблиця" };
         let tg = head_title(ui, mode);
@@ -1662,12 +1719,12 @@ impl App {
         ui.painter().galley(pos2(tx + g.size().x + 12.0, hd.center().y - rg.size().y / 2.0), rg, MUTE);
     }
 
-    /// Рядок фільтрів: пошук 200×24, «Ще» (статуси), праворуч «Мовець» і «Довжина».
+    /// Рядок фільтрів: «Ще» (статуси), праворуч «Мовець» і «Довжина»; пошук — у заголовку таблиці.
     fn filter_row(&mut self, ui: &mut egui::Ui, f: usize) {
         let (fr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::hover());
         ui.painter().rect_filled(fr, CornerRadius::ZERO, FILTERS_BG);
-        let fin = Rect::from_min_size(pos2(fr.left() + 10.0, fr.top() + 6.0), vec2(200.0, 24.0));
-        search_field(ui, fin, &mut self.st.search, "Фільтр у цьому файлі", "Фільтр у цьому файлі", "fr-x");
+        // пошук тепер у заголовку таблиці (⋮), тут лише чипи
+        let fin = Rect::from_min_size(pos2(fr.left() + 10.0, fr.top() + 6.0), vec2(0.0, 24.0));
         // чип з випадним списком
         let chip = |ui: &mut egui::Ui, x: f32, text: &str, on: bool| -> (egui::Response, f32) {
             let g = ui.painter().layout_no_wrap(text.to_string(), ip(12.0), TEXT);
@@ -1681,7 +1738,7 @@ impl App {
             (resp, w)
         };
         let more_label = if self.st.filter == Filter::All { "Ще".to_string() } else { self.st.filter.label().to_string() };
-        let (more, _) = chip(ui, fin.right() + 6.0, &more_label, self.st.filter != Filter::All || self.st.rows_filter.is_some());
+        let (more, _) = chip(ui, fin.right(), &more_label, self.st.filter != Filter::All || self.st.rows_filter.is_some());
         let counts = self.st.filter_counts(f);
         pop(ui, &more, "more-pop", |ui| {
             for (i, flt) in Filter::ALL.iter().enumerate() {

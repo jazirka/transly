@@ -6000,6 +6000,7 @@ mod ui_tests {
         h.state_mut().focus = false;
         h.state_mut().rail = 0;
         h.state_mut().win_search[0] = true;
+        h.state_mut().win_search[1] = true;
         h.state_mut().right_secs = [[true, true, true, true]; 2];
         shot(&mut h, "l7-headers");
     }

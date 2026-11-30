@@ -921,6 +921,29 @@ impl App {
     /// Клавіші: Ctrl+Enter — надіслати й перейти далі, Ctrl+S — зберегти, F2 — «Фокус», стрілки вгору/вниз — між рядками (поки не набирається текст).
     fn hotkeys(&mut self, ctx: &egui::Context) {
         use egui::{Key, KeyboardShortcut, Modifiers};
+        // Ctrl+F: пошук у вікні, де ви працюєте (файли, рядки чи сцени ліворуч; у таблиці — поле в її заголовку)
+        if !self.any_dialog() && ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::F))) && self.st.is_open() {
+            let table = !self.focus && !self.scene_mode;
+            let win = match self.pane {
+                Pane::Files => 0,
+                Pane::Scenes => 2,
+                Pane::Rows => 1,
+                _ => 1,
+            };
+            if win == 1 && table {
+                self.win_search[1] = true;
+                self.win_focus = Some(1);
+            } else {
+                // потрібне вікно має бути видно: відкриваємо колонку й вмикаємо його, якщо його там немає
+                if !self.left_open || (!self.left_is_both() && self.rail != [0, 1, 2][win]) {
+                    self.left_open = true;
+                    self.left_both = false;
+                    self.rail = [0, 1, 2][win];
+                }
+                self.win_search[win] = true;
+                self.win_focus = Some(win);
+            }
+        }
         if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::Enter))) {
             // вичитати й перейти до наступного на вичитку
             if let Some((f, r)) = self.st.file.zip(self.st.row) {
@@ -3510,7 +3533,7 @@ impl App {
         let mut open = true;
         dlg("Гарячі клавіші").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             egui::Grid::new("keys").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
-                for (k, what) in [("Ctrl+Enter", "надіслати рядок і перейти до наступного"), ("Ctrl+S", "зберегти проєкт"), ("F2", "режим «Редагування»"), ("↑ / ↓", "попередній / наступний рядок (поки не набираєте текст)")] {
+                for (k, what) in [("Ctrl+Enter", "надіслати рядок і перейти до наступного"), ("Ctrl+S", "зберегти проєкт"), ("F2", "режим «Редагування»"), ("↑ / ↓", "попередній / наступний рядок (поки не набираєте текст)"), ("Ctrl+F", "пошук у вікні, де ви працюєте"), ("/", "пошук і фільтри таблиці")] {
                     ui.label(RichText::new(k).monospace().color(TEXT));
                     ui.label(RichText::new(what).color(MUTE));
                     ui.end_row();
@@ -4681,6 +4704,32 @@ mod ui_tests {
         assert_eq!(h.state().st.visible_len(0), 0);
     }
 
+    /// Ctrl+F відкриває пошук у вікні, де працюєте: у таблиці — поле заголовка, ліворуч — пошук потрібної картки (колонка відкривається, якщо її не було).
+    #[test]
+    fn ctrl_f_opens_the_search_of_the_working_window() {
+        let data = game("ctrlf");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let ctrl_f = |h: &mut Harness<'static, App>| {
+            let mods = egui::Modifiers::COMMAND;
+            h.input_mut().events.push(egui::Event::Key { key: egui::Key::F, physical_key: None, pressed: true, repeat: false, modifiers: mods });
+            h.input_mut().events.push(egui::Event::Key { key: egui::Key::F, physical_key: None, pressed: false, repeat: false, modifiers: mods });
+            h.run();
+            h.run();
+        };
+        ctrl_f(&mut h);
+        assert!(h.state().win_search[1], "у таблиці відкрито поле в заголовку");
+        h.state_mut().win_search = [false; 3];
+        h.state_mut().pane = Pane::Files;
+        h.state_mut().left_open = false;
+        ctrl_f(&mut h);
+        assert!(h.state().win_search[0] && h.state().left_open, "пошук файлів, колонку відкрито");
+    }
+
     /// Файли можна тримати разом із рядками (чи зі сценами): дві картки з однаковими заголовками; кнопки смужки вмикають і вимикають вікна по одному.
     #[test]
     fn files_share_the_left_column_with_rows_or_scenes() {
@@ -4769,7 +4818,7 @@ mod ui_tests {
         h.run();
         h.get_by_label("Меню вікна «Рядки»: пошук").click();
         h.run();
-        h.get_by_label("Знайти").click();
+        h.get_by_label("Знайти  (Ctrl+F)").click();
         h.run();
         h.run();
         assert!(h.state().win_search[1], "поле пошуку рядків відкрито");

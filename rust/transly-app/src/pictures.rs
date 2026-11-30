@@ -81,6 +81,15 @@ pub(crate) fn paint_table_thumb(ui: &egui::Ui, rect: Rect, t: &egui::TextureHand
     paint_tex(&ui.painter().with_clip_rect(rect.shrink(2.0)), rect.shrink(3.0), t);
 }
 
+/// Номер рядка в куті мініатюри (клітинка з картинкою не має місця під окремий номер): дрібні цифри на темній підкладці внизу праворуч.
+pub(crate) fn paint_row_number(ui: &egui::Ui, thumb: Rect, n: usize) {
+    let g = ui.painter().layout_no_wrap(n.to_string(), mp(9.0), TEXT);
+    let size = g.size() + vec2(5.0, 1.0);
+    let pill = Rect::from_min_size(pos2(thumb.right() - size.x - 1.0, thumb.bottom() - size.y - 1.0), size);
+    ui.painter().rect_filled(pill, CornerRadius::same(3), Color32::from_rgba_unmultiplied(15, 16, 18, 215));
+    ui.painter().galley(pill.min + vec2(2.5, 0.5), g, TEXT);
+}
+
 impl App {
     /// Картинки вибраного рядка, що вдалося завантажити (картинка може бути відсутня в теці гри).
     pub(crate) fn current_pics(&mut self, ctx: &egui::Context) -> Vec<(Pic, egui::TextureHandle)> {

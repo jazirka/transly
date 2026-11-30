@@ -634,7 +634,7 @@ impl App {
             let has_q = !q_empty;
             let mut act = 0u8;
             pop(ui, &resp, &format!("lh-pop{win}"), |ui| {
-                if mi(ui, "Знайти", true).clicked() {
+                if mi(ui, "Знайти  (Ctrl+F)", true).clicked() {
                     act = 1;
                 }
                 if mi(ui, "Скинути пошук", has_q || self.win_search[win]).clicked() {
@@ -1676,7 +1676,7 @@ impl App {
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Меню вікна «Таблиця»: пошук"));
             let mut act = 0u8;
             pop(ui, &resp, "fh-pop", |ui| {
-                if mi(ui, "Знайти", true).clicked() {
+                if mi(ui, "Знайти  (Ctrl+F)", true).clicked() {
                     act = 1;
                 }
                 if mi(ui, "Скинути пошук", !q_empty || self.win_search[1]).clicked() {
@@ -2110,10 +2110,12 @@ impl App {
                             let tr = Rect::from_center_size(pos2(rect.left() + xs[0] + num_w / 2.0, rect.top() + 17.5), vec2(26.0, 26.0));
                             pictures::paint_table_thumb(ui, tr, t, App::pic_kind_color(p));
                             paint_check(ui, tr.left_top() + vec2(5.0, 5.0), is_checked, cr.hovered());
+                            pictures::paint_row_number(ui, tr, r + 1);
                         }
                         (None, Some((p, t))) => {
                             let tr = Rect::from_center_size(pos2(rect.left() + xs[0] + num_w / 2.0, rect.top() + 17.5), vec2(26.0, 26.0));
                             pictures::paint_table_thumb(ui, tr, t, App::pic_kind_color(p));
+                            pictures::paint_row_number(ui, tr, r + 1);
                         }
                         (Some(cr), None) => {
                             cr.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, is_checked, format!("Вибрати рядок {}", r + 1)));

@@ -2068,6 +2068,115 @@ impl AppState {
         format!("Автозаповнено рядків: {n} (чернетки)")
     }
 
+    /// Пропозиції правил, виведені з перекладених рядків (динамічний глосарій). Рахується з рядків, нічого не зберігає.
+    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
+    pub fn lex_proposals(&self) -> Vec<transly_core::lexinfer::RuleProposal> {
+        let Some(p) = self.project.as_ref() else { return vec![] };
+        transly_core::lexinfer::infer(p, &self.views)
+    }
+
+    /// Правила проєкту (для показу й вибору).
+    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
+    pub fn lex_rules(&self) -> Vec<transly_core::lex::Rule> {
+        self.project.as_ref().map(|p| transly_core::lex::lex_of(p).rules.into_values().collect()).unwrap_or_default()
+    }
+
+    /// Резервна копія файлу проєкту перед першим прийняттям правила: `project.json.bak-glossary-<мс>` поруч.
+    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
+    fn backup_before_glossary(&self) {
+        let Some(dir) = self.dir.as_ref() else { return };
+        let path = folder_project_path(dir);
+        if path.is_file() && self.project.as_ref().is_some_and(|p| transly_core::lex::lex_of(p).rules.is_empty()) {
+            let _ = std::fs::copy(&path, path.with_extension(format!("json.bak-glossary-{}", now_ms())));
+        }
+    }
+
+    /// Приймає пропозицію: нові записи, правило й прив'язки рядків. **Текст перекладу не змінюється.**
+    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
+    pub fn lex_adopt(&mut self, prop: &transly_core::lexinfer::RuleProposal) -> String {
+        if self.project.is_none() {
+            return "Проєкт не відкрито".into();
+        }
+        self.backup_before_glossary();
+        let now = now_ms();
+        let mut rand = Self::seeded_rand();
+        let id = transly_core::lex::make_id('r', ((rand() as u64) << 16) ^ rand() as u64);
+        let a = {
+            let p = self.project.as_ref().expect("проєкт відкрито");
+            transly_core::lexinfer::prepare_adoption(p, &self.views, prop, &id, now)
+        };
+        let p = self.project.as_mut().expect("проєкт відкрито");
+        if let Err(e) = transly_core::lexinfer::apply_adoption(p, &a, now, &mut rand) {
+            return e;
+        }
+        self.rev += 1;
+        self.dirty = true;
+        *self.names_cache.borrow_mut() = None;
+        format!("Правило «{}» прийнято: прив’язано рядків {}, нових записів {}{}", a.rule.name, a.links.len(), a.terms.len(), if a.skipped.is_empty() { String::new() } else { format!(", без прив’язки {}", a.skipped.len()) })
+    }
+
+    /// План оновлення залежних рядків після зміни запису чи правила.
+    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
+    pub fn lex_refresh_plan(&self, include_proofread: bool) -> transly_core::lexsync::RefreshPlan {
+        let Some(p) = self.project.as_ref() else { return Default::default() };
+        transly_core::lexsync::refresh(p, &self.views, include_proofread)
+    }
+
+    /// Застосовує план оновлення однією дією журналу (її можна скасувати).
+    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
+    pub fn lex_apply_refresh(&mut self, plan: &transly_core::lexsync::RefreshPlan) -> String {
+        if plan.changes.is_empty() {
+            return "Нічого оновлювати".into();
+        }
+        let now = now_ms();
+        let who = self.who();
+        let n = plan.changes.len();
+        let p = self.project.as_mut().expect("проєкт відкрито");
+        let id = commit_rows(&mut p.files, &plan.changes, "lexrefresh", &who, now, None, &mut Self::seeded_rand());
+        self.note_undo(&id);
+        self.rev += 1;
+        self.dirty = true;
+        format!("Оновлено за глосарієм рядків: {n}")
+    }
+
+    /// Складені переклади для неперекладених рядків (за правилами проєкту).
+    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
+    pub fn lex_generated(&self) -> Vec<transly_core::lexinfer::Generated> {
+        let Some(p) = self.project.as_ref() else { return vec![] };
+        transly_core::lexinfer::generate(p, &self.views, &|_, _| vec![])
+    }
+
+    /// Записує обрані складені переклади чернетками однією дією журналу.
+    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
+    pub fn lex_apply_generated(&mut self, picked: &[transly_core::lexinfer::Generated]) -> String {
+        let now = now_ms();
+        let mut changes = Vec::new();
+        {
+            let Some(p) = self.project.as_ref() else { return "Проєкт не відкрито".into() };
+            for g in picked {
+                let Some(v) = self.views.iter().find(|v| v.name == g.file) else { continue };
+                let Some(u) = v.units.iter().find(|u| u.key == g.key) else { continue };
+                let prev = p.files.get(&g.file).and_then(|m| m.get(&g.key));
+                if prev.is_some_and(|e| !e.target.trim().is_empty()) {
+                    continue; // чужого перекладу не перезаписуємо
+                }
+                let next = edit(prev, u, &g.text, Stage::Translate, now);
+                changes.push(transly_core::journal::RowChange { file: g.file.clone(), key: g.key.clone(), text: g.text.clone(), next, what: None });
+            }
+        }
+        if changes.is_empty() {
+            return "Нічого не записано".into();
+        }
+        let n = changes.len();
+        let who = self.who();
+        let p = self.project.as_mut().expect("проєкт відкрито");
+        let id = commit_rows(&mut p.files, &changes, "lexgen", &who, now, None, &mut Self::seeded_rand());
+        self.note_undo(&id);
+        self.rev += 1;
+        self.dirty = true;
+        format!("Складено з частин глосарія: {n} (чернетки)")
+    }
+
     /// Переходить на `delta` рядків у списку, що проходить фільтр і пошук (межі не перескакує). Повертає, чи рядок змінився.
     pub fn step_row(&mut self, delta: isize) -> bool {
         let Some(f) = self.file else { return false };
@@ -4122,6 +4231,50 @@ menu.quit=Quit game
         assert!(!s.target_of(0, rb).is_empty());
         assert!(s.undo_last().starts_with("Скасовано"));
         assert!(s.target_of(0, rb).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_dynamic_glossary_links_updates_and_undoes_through_the_app_state() {
+        let base = std::env::temp_dir().join(format!("transly-app-lex-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
+        std::fs::write(data.join("Actors.json"), format!("[null,{},{},{},{}]", row(1, "Guard [Torso]"), row(2, "Guard [Head]"), row(3, "Guard [Leg]"), row(4, "Gentleman [Head]"))).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let at = |s: &AppState, name: &str| (0..s.row_count(0)).find(|r| s.source_of(0, *r) == name).unwrap();
+        for (src, dst) in [("Guard [Torso]", "Вартовий [Тулуб]"), ("Guard [Head]", "Вартовий [Голова]"), ("Guard [Leg]", "Вартовий [Нога]")] {
+            let r = at(&s, src);
+            s.edit(0, r, dst);
+        }
+        // рядки мають стати «надісланими»: правило вчиться лише з надісланих і вичитаних
+        let _ = s.bulk_send(None);
+        let props = s.lex_proposals();
+        assert_eq!(props.len(), 1, "{props:#?}");
+        let before: Vec<String> = (0..s.row_count(0)).map(|r| s.target_of(0, r)).collect();
+        let m = s.lex_adopt(&props[0]);
+        assert!(m.starts_with("Правило"), "{m}");
+        let after: Vec<String> = (0..s.row_count(0)).map(|r| s.target_of(0, r)).collect();
+        assert_eq!(before, after, "прийняття не змінює переклад");
+        assert_eq!(s.lex_rules().len(), 1);
+        // «Gentleman» ще невідомий; коли запис з'являється, для нового рядка пропонується складений переклад
+        s.add_term("Gentleman", "Джентльмен");
+        // запис без виду не підходить слотові виду; пропозиція з видом додається формою
+        let g = s.lex_generated();
+        assert!(g.iter().all(|x| x.key != "[4].name" || x.text.contains("Джентльмен")), "{g:?}");
+        // зміна запису «Torso» → «Торс» оновлює залежний рядок за зв'язком
+        let form = transly_core::termedit::TermForm { en: "Torso".into(), uk: "Торс".into(), ..Default::default() };
+        let _ = s.save_term_form(&form, Some("Torso"));
+        let plan = s.lex_refresh_plan(false);
+        assert_eq!(plan.changes.len(), 1, "{plan:#?}");
+        let m = s.lex_apply_refresh(&plan);
+        assert!(m.starts_with("Оновлено за глосарієм"), "{m}");
+        let torso = at(&s, "Guard [Torso]");
+        assert_eq!(s.target_of(0, torso), "Вартовий [Торс]");
+        assert!(s.undo_last().starts_with("Скасовано"));
+        assert_eq!(s.target_of(0, torso), "Вартовий [Тулуб]", "скасування повернуло текст");
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -1500,10 +1500,10 @@ impl App {
                     let seg = track.width() * 0.32;
                     let x = track.left() - seg + (track.width() + seg) * (tm * 0.8).fract();
                     let part = Rect::from_min_max(pos2(x.max(track.left()), track.top()), pos2((x + seg).min(track.right()), track.bottom()));
-                    ui.painter().rect_filled(part, CornerRadius::same(2), tint);
+                    ui.painter().rect_filled(part, CornerRadius::same(2), Color32::WHITE);
                 } else {
                     let left = (1.0 - t.age / t.life).clamp(0.0, 1.0);
-                    ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * left, track.height())), CornerRadius::same(2), theme::over(BG, tint, 0.75));
+                    ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * left, track.height())), CornerRadius::same(2), Color32::WHITE);
                 }
                 });
               });

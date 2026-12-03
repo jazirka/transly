@@ -208,7 +208,6 @@ struct App {
     right_secs: [[bool; 4]; 2],
     /// Розділ «Картинки»: вибрана плитка, збільшення на місці (×2) і повноекранний перегляд.
     pic_sel: usize,
-    pic_inline: bool,
     /// Ліва колонка: «Файли» разом із «Рядками» чи «Сценами» (файли зверху), частка висоти верхньої картки.
     left_both: bool,
     /// Висоти рядків таблиці (за номером рядка файлу; 0 — ще не виміряно), для якого файлу й ширини вони виміряні, і накопичені висоти за видимими рядками.
@@ -222,7 +221,6 @@ struct App {
     win_focus: Option<usize>,
     pic_view: Option<pictures::PicView>,
     /// Файли й режими (таблиця чи редагування), для яких розділ «Картинки» уже вмикався сам (раз за сеанс), щоб не вмикати його знову після того, як його сховали.
-    pics_auto: std::collections::HashSet<(usize, usize)>,
     comment: String,
     /// Робоче вікно: остання панель, куди клацнули (спершу центр).
     pane: Pane,
@@ -377,7 +375,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, pic_inline: false, left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, pics_auto: Default::default(), comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -4359,7 +4357,8 @@ mod ui_tests {
         h.run();
         let size = h.state().pic_tex.get("picture:huge").and_then(|t| t.as_ref()).map(|t| t.size()).expect("мініатюра є");
         assert_eq!(size, [384, 216], "мініатюра зменшена зі збереженням пропорцій");
-        h.get_by_label("Відкрити картинку на весь екран").click();
+        pick_mode(&mut h, "Редагування  (F2)");
+        h.get_by_label_contains("Відкрити: Картинка · huge").click();
         h.run();
         h.run();
         let full = h.state().pic_full.as_ref().map(|(_, t)| t.size()).expect("повний розмір у перегляді");
@@ -4399,25 +4398,22 @@ mod ui_tests {
         h.get_by_label(&format!("Вибрати рядок {}", potion + 1)).click();
         h.run();
         assert!(h.state().checked.1.contains(&potion), "світлина-прапорець позначила рядок");
-        // розділ увімкнувся сам і показує дві картинки: іконку й картинку з нотатки
-        assert!(h.state().right_secs[0][3], "розділ «Картинки» ввімкнено автоматично");
-        h.get_by_label("Права панель: Картинки рядка: іконка, обличчя, ворог, картинка");
-        h.get_by_label("Показати: Іконка 5 · Potion");
-        h.get_by_label("Показати: Картинка · big");
-        h.get_by_label_contains("Іконка 5");
-        h.get_by_label("Відкрити картинку на весь екран");
-        // друга плитка змінює вибране прев'ю
-        h.get_by_label("Показати: Іконка 5 · Potion").click();
+        // правої вкладки «Картинки» більше нема: картинки рядка вбудовано в «Редагування»
+        assert!(h.query_by_label("Права панель: Картинки рядка: іконка, обличчя, ворог, картинка").is_none(), "вкладки «Картинки» немає");
+        pick_mode(&mut h, "Редагування  (F2)");
         h.run();
-        assert_eq!(h.state().pic_sel, 1, "картинка з нотатки йде першою, іконка другою");
-        // повний екран: перегляд відкрито, стрілки листають, масштаб змінюється, Esc закриває
-        h.get_by_label("Відкрити картинку на весь екран").click();
+        h.run();
+        // у «Редагуванні» справа від полів стоять плитки: іконка й картинка з нотатки
+        h.get_by_label_contains("Відкрити: Іконка 5");
+        h.get_by_label_contains("Відкрити: Картинка · big");
+        // клік по плитці відкриває повний екран: стрілки листають, масштаб змінюється, Esc закриває
+        h.get_by_label_contains("Відкрити: Картинка · big").click();
         h.run();
         h.run();
         assert!(h.state().pic_view.is_some(), "перегляд відкрито");
         h.get_by_label("Наступна картинка").click();
         h.run();
-        assert_eq!(h.state().pic_view.map(|v| v.idx), Some(0), "стрілка перейшла до першої");
+        assert_eq!(h.state().pic_view.map(|v| v.idx), Some(1), "стрілка перейшла до наступної");
         h.get_by_label("×4").click();
         h.run();
         assert!((h.state().pic_view.unwrap().zoom - 4.0).abs() < 0.001);
@@ -6324,9 +6320,6 @@ mod ui_tests {
         h.state_mut().focus = true;
         h.state_mut().rail = 1;
         shot(&mut h, "p2-edit");
-        h.state_mut().pic_sel = 1;
-        h.state_mut().pic_inline = true;
-        shot(&mut h, "p3-inline");
         h.state_mut().pic_view = Some(pictures::PicView { idx: 1, zoom: 0.0, bg: 0 });
         shot(&mut h, "p4-fullscreen");
     }

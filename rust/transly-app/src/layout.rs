@@ -120,12 +120,7 @@ fn mini_icon(ui: &mut egui::Ui, center: egui::Pos2, name: &str, id: &str) -> egu
     if resp.hovered() {
         ui.painter().rect_filled(r, CornerRadius::same(8), GHOST_HOVER);
     }
-    let ink = if resp.hovered() { TEXT } else { MUTE };
-    if name == "minus" {
-        paint_dash(ui, center, ink);
-    } else {
-        icons::paint(ui, Rect::from_center_size(center, vec2(14.0, 14.0)), name, ink);
-    }
+    icons::paint(ui, Rect::from_center_size(center, vec2(14.0, 14.0)), name, if resp.hovered() { TEXT } else { MUTE });
     resp
 }
 
@@ -153,11 +148,6 @@ pub(crate) fn scroll_fade<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, ui: &
     if off < max - 1.0 {
         paint(r.bottom() - H, clear, bg);
     }
-}
-
-/// «—» суцільним штрихом тієї ж ваги, що й крапки «⋮» (значок-штрих малювався блідіше за круглі крапки).
-fn paint_dash(ui: &egui::Ui, c: egui::Pos2, ink: Color32) {
-    ui.painter().rect_filled(Rect::from_center_size(c, vec2(10.0, 2.8)), CornerRadius::same(1), ink);
 }
 
 /// «Таблетка» нитки: крапка кольору терміна, слово → переклад (або «ще не перекладено» курсивом).
@@ -639,7 +629,7 @@ impl App {
             if hide.hovered() {
                 ui.painter().rect_filled(hide_r, CornerRadius::same(8), GHOST_HOVER);
             }
-            paint_dash(ui, hide_r.center(), if hide.hovered() { TEXT } else { MUTE });
+            icons::paint(ui, Rect::from_center_size(hide_r.center(), vec2(14.0, 14.0)), "minus", if hide.hovered() { TEXT } else { MUTE });
         }
         let hide_clicked = hide.clicked();
         let mut left_edge = h.right() - 32.0;
@@ -651,11 +641,8 @@ impl App {
                 if resp.hovered() {
                     ui.painter().rect_filled(r, CornerRadius::same(8), GHOST_HOVER);
                 }
-                // три крапки суцільними колами того ж кольору й ваги, що й «—» (тонкі штрихи-крапки малювались блідіше)
-                let ink = if resp.hovered() { TEXT } else { MUTE };
-                for dy in [-4.5_f32, 0.0, 4.5] {
-                    ui.painter().circle_filled(c + vec2(0.0, dy), 1.4, ink);
-                }
+                // «⋮» і «—» малюються одним способом (значки зі штрихів) і тим самим кольором, тож виглядають однаково
+                icons::paint(ui, Rect::from_center_size(c, vec2(14.0, 14.0)), "dots", if resp.hovered() { TEXT } else { MUTE });
                 if !q_empty {
                     ui.painter().circle_filled(pos2(r.right() - 3.0, r.top() + 5.0), 3.0, accent());
                 }
@@ -858,9 +845,8 @@ impl App {
     pub(crate) fn right_panel(&mut self, ctx: &egui::Context) {
         let edit = self.focus && !self.scene_mode;
         let mi = usize::from(edit);
-        // «Картинки» є в обох режимах: у таблиці — велике прев'ю з мініатюрами, у «Редагуванні» — плитки по три з бейджем типу
-        let nsec = 4;
-        self.auto_pictures(ctx, mi);
+        // три розділи: Активність, Пов’язане, Обговорення; картинки рядка вбудовано в «Редагування» (справа від полів) і в таблицю (мініатюра з великим прев’ю при наведенні)
+        let nsec = 3;
         egui::SidePanel::right("rightcol").exact_width(ctx.data(|d| d.get_temp::<(f32, f32)>(egui::Id::new("panel-w"))).unwrap_or((306.0, 396.0)).1).resizable(false).show_separator_line(false).frame(egui::Frame::new()).show(ctx, |ui| {
             let full = ui.max_rect();
             // смужка значків
@@ -884,7 +870,7 @@ impl App {
             let gap = 6.0;
             // висоти розділів: кожен має свій мінімум (в «Обговоренні» знизу поле на 114, над ним лишається місце для гілок), решта ділиться порівну;
             // коли всі три не вміщаються, мінімуми стискаються разом (раніше всі отримували порівну й «Обговорення» стискалось до заголовка й поля)
-            let mins = [150.0_f32, 150.0, 260.0, 210.0];
+            let mins = [150.0_f32, 150.0, 260.0];
             let avail = area.height() - gap * (on.len() as f32 - 1.0);
             let need: f32 = on.iter().map(|s| mins[*s]).sum();
             let heights: Vec<f32> = on.iter().map(|s| if need <= avail { mins[*s] + (avail - need) / on.len() as f32 } else { mins[*s] * avail / need }).collect();
@@ -897,14 +883,7 @@ impl App {
                 card_lr(0, 0).outer_margin(egui::Margin::ZERO).show(&mut cui, |ui| {
                     ui.set_min_height(each - 2.0);
                     ui.set_max_height(each - 2.0);
-                    let mut title = ["Активність", "Пов’язане", "Обговорення", "Картинки"][*sec].to_string();
-                    if *sec == 3 && edit {
-                        let n = self.st.row.zip(self.st.file).map_or(0, |(r, f)| self.st.pics_of(f, r).len());
-                        if n > 0 {
-                            title = format!("{title} · {n}");
-                        }
-                    }
-                    let title = title.as_str();
+                    let title = ["Активність", "Пов’язане", "Обговорення"][*sec];
                     ui.spacing_mut().item_spacing.y = 0.0; // після заголовка одразу тіло (у вебі проміжків між ними немає)
                     let (h, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
                     ui.painter().rect_filled(h, card_top(), PANEL);
@@ -914,16 +893,10 @@ impl App {
                     if ui.rect_contains_pointer(h) && mini_icon(ui, pos2(h.right() - 20.0, h.center().y), "minus", &format!("sec-x{sec}")).on_hover_text("Сховати розділ").clicked() {
                         self.right_secs[mi][*sec] = false;
                     }
-                    // «×2» і «⤢» з'являються разом із «—»: лише коли вказівник над заголовком (або «×2» ввімкнено)
-                    if *sec == 3 && !edit && (ui.rect_contains_pointer(h) || self.pic_inline || self.pic_view.is_some()) {
-                        self.pictures_header_buttons(ui, h);
-                    }
                     match *sec {
                         0 => self.activity_body(ui),
                         1 => self.related_body(ui),
-                        2 => self.comments_body(ui),
-                        _ if edit => self.pictures_grid(ui),
-                        _ => self.pictures_body(ui),
+                        _ => self.comments_body(ui),
                     }
                 });
             }
@@ -2178,6 +2151,11 @@ impl App {
                     match (&ck_resp, &pic) {
                         (Some(cr), Some((p, t))) => {
                             cr.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, is_checked, format!("Вибрати рядок {}", r + 1)));
+                            // велике прев'ю при наведенні (замість окремої вкладки «Картинки»)
+                            if cr.hovered() && self.drag_sel.is_none() {
+                                let all = self.pics_with_textures(&ctx2, f, r);
+                                cr.clone().on_hover_ui(|ui| App::thumb_tooltip(ui, &all));
+                            }
                             let tr = Rect::from_center_size(pos2(rect.left() + xs[0] + num_w / 2.0, rect.top() + 17.5), vec2(26.0, 26.0));
                             pictures::paint_table_thumb(ui, tr, t, App::pic_kind_color(p));
                             paint_check(ui, tr.left_top() + vec2(5.0, 5.0), is_checked, cr.hovered());
@@ -2683,6 +2661,21 @@ impl App {
                 paint_state(ui, pos2(pr.left() + 15.0, pr.center().y), st, false);
                 ui.painter().galley(pos2(pr.left() + 27.0, pr.center().y - lg.size().y / 2.0), lg, MUTE);
                 ui.add_space(16.0);
+                // картинки рядка: стовпчик справа від оригіналу й поля перекладу; поля вужчають на його ширину
+                let pics = self.current_pics(&ui.ctx().clone());
+                let outer = ui;
+                let mut pic_rect = Rect::NOTHING;
+                let pw = if pics.is_empty() { 0.0 } else { 132.0_f32 };
+                if !pics.is_empty() {
+                    let right = outer.max_rect().right();
+                    let top = outer.cursor().top();
+                    let bottom = self.edit_pics_column(outer, &pics, pos2(right - pw, top), pw);
+                    pic_rect = Rect::from_min_max(pos2(right - pw, top), pos2(right, bottom));
+                }
+                let narrow = Rect::from_min_max(outer.cursor().min, pos2(outer.max_rect().right() - if pics.is_empty() { 0.0 } else { pw + 14.0 }, f32::INFINITY));
+                let mut inner = outer.new_child(egui::UiBuilder::new().max_rect(narrow).layout(*outer.layout()));
+                let ui = &mut inner;
+                ui.spacing_mut().item_spacing.y = 0.0;
                 // оригінал
                 let learned = self.st.learned_threads(f, r, &self.draft);
                 let mut src_at: Option<(egui::Pos2, std::sync::Arc<egui::Galley>)> = None;
@@ -2899,6 +2892,9 @@ impl App {
                     ui.add_space(16.0);
                     qa_banners(ui, &iss);
                 }
+                // область займає поля разом із стовпчиком картинок (він може бути довшим)
+                let used = ui.min_rect().union(pic_rect);
+                outer.allocate_rect(used, Sense::hover());
             });
         });
         scroll_fade(&fade_out, ui, BG);

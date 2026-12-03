@@ -535,16 +535,19 @@ fn top_menu(ui: &mut egui::Ui, text: &str, add: impl FnOnce(&mut egui::Ui)) -> b
     let idx = ui.painter().add(egui::Shape::Noop);
     let w = ui.painter().layout_no_wrap(text.to_string(), ip(12.5), TEXT).size().x + 22.0;
     let btn = egui::Button::new(RichText::new(text).size(12.5).color(TEXT)).frame(false).min_size(vec2(w, 28.0));
+    // тіло меню викликається лише поки список відкрито: так видно, що він відкритий (`r.inner` для цього ненадійний)
+    let mut shown = false;
     let r = egui::menu::menu_custom_button(ui, btn, |ui| {
+        shown = true;
         menu_style(ui);
         add(ui);
     });
     // назва для доступності відрізняється від сторінок налаштувань з тими самими словами («Файл», «Вигляд»)
     r.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Меню {text}")));
-    if r.response.hovered() || r.inner.is_some() {
-        ui.painter().set(idx, egui::Shape::rect_filled(r.response.rect, CornerRadius::same(8), if r.inner.is_some() { over_ground_at(r.response.rect.center(), 0.12) } else { over_ground_at(r.response.rect.center(), 0.07) }));
+    if r.response.hovered() || shown {
+        ui.painter().set(idx, egui::Shape::rect_filled(r.response.rect, CornerRadius::same(8), if shown { over_ground_at(r.response.rect.center(), 0.12) } else { over_ground_at(r.response.rect.center(), 0.07) }));
     }
-    r.inner.is_some()
+    shown
 }
 
 /// Випадний список під кнопкою: відкривається кліком, закривається кліком у списку чи поза ним.
@@ -6461,6 +6464,40 @@ mod ui_tests {
         let mut again = App::default();
         again.st.open_game(&data).unwrap();
         assert_eq!(again.st.target_of(0, 0), "Перший переклад");
+    }
+
+    fn center_of(h: &Harness<'static, App>, label: &str) -> egui::Pos2 {
+        let b = h.get_by_label(label).bounding_box().unwrap();
+        egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+    }
+
+    /// Пункти меню спрацьовують від справжнього натискання мишею (а не лише від дії доступності): бургер → слово → пункт.
+    #[test]
+    fn menu_items_work_with_a_real_mouse_click() {
+        let data = game("menumouse");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        let p = center_of(&h, "Головне меню");
+        press_at(&mut h, p);
+        h.run();
+        let p = center_of(&h, "Меню Інструменти");
+        press_at(&mut h, p);
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Оновлення…").is_some(), "меню Інструменти відкрилось");
+        let p = center_of(&h, "Оновлення…");
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run();
+        press_at(&mut h, p);
+        h.run();
+        h.run();
+        assert!(h.state().upd.win, "пункт «Оновлення…» спрацював від кліку мишею");
+        h.run();
+        h.run();
+        assert!(!h.state().menu_row && h.query_by_label("Головне меню").is_some(), "після вибору пункту стрічка повернулась до бургера");
     }
 
     /// Справжнє натискання миші в точці (на відміну від `click()`, що йде через доступність і не змінює фокус).

@@ -267,6 +267,11 @@ pub(crate) fn search_field(ui: &mut egui::Ui, rect: Rect, text: &mut String, hin
     resp
 }
 
+/// Щойно натиснули кнопку миші поза `rect` (клік «деінде»: поле пошуку втрачає фокус і, якщо порожнє, зникає).
+fn click_outside(ui: &egui::Ui, rect: Rect) -> bool {
+    ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p)))
+}
+
 /// Підпис великими літерами з міжлітерним інтервалом `em` (як `text-transform:uppercase; letter-spacing` у вебі).
 pub(crate) fn spaced(ui: &egui::Ui, text: &str, size: f32, color: Color32, em: f32) -> std::sync::Arc<egui::Galley> {
     spaced_w(ui, text, size, 400, color, em)
@@ -659,11 +664,17 @@ impl App {
             };
             let resp = search_field(ui, fin, q, hint, label, &format!("lh-x{win}"));
             let esc = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-            if self.win_focus == Some(win) {
+            let just_opened = self.win_focus == Some(win);
+            if just_opened {
                 resp.request_focus();
                 self.win_focus = None;
             }
-            if esc {
+            // порожнє поле, у яке вже не пишуть, саме зникає — лишається назва картки
+            let idle = !just_opened && !resp.has_focus() && q.is_empty();
+            if click_outside(ui, fin) && resp.has_focus() {
+                resp.surrender_focus();
+            }
+            if esc || idle {
                 self.clear_win_search(win);
             }
         } else {
@@ -1549,8 +1560,9 @@ impl App {
                 ui.add_space(10.0);
                 ui.painter().hline(ui.available_rect_before_wrap().x_range(), ui.cursor().top(), Stroke::new(1.0_f32, LINE));
                 ui.add_space(12.0);
+                let many = v.lines.len() > 1;
                 for line in &v.lines {
-                    self.scene_card(ui, f, line);
+                    self.scene_card(ui, f, line, many);
                     ui.add_space(10.0);
                 }
             });
@@ -1558,9 +1570,10 @@ impl App {
     }
 
     /// Картка репліки: стан, мовець, вид, номер, надсилання; оригінал; поле перекладу (зберігається при виході з поля).
-    fn scene_card(&mut self, ui: &mut egui::Ui, f: usize, line: &state::SceneLine) {
+    fn scene_card(&mut self, ui: &mut egui::Ui, f: usize, line: &state::SceneLine, many: bool) {
+        // кільце показує, яка з кількох реплік поточна; єдина репліка не «світиться» без потреби
         let cur = line.current;
-        let frame = egui::Frame::new().fill(if cur { PANEL2 } else { BG }).stroke(Stroke::new(1.0_f32, if cur { accent_ring() } else { LINE })).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::same(12));
+        let frame = egui::Frame::new().fill(if cur { PANEL2 } else { BG }).stroke(Stroke::new(1.0_f32, if cur && many { accent_ring() } else { LINE })).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::same(12));
         let out = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 8.0;
@@ -1850,11 +1863,17 @@ impl App {
             let resp = inner.add(egui::TextEdit::singleline(&mut self.st.search).hint_text(hint).frame(false).desired_width(text_rect.width()).font(ip(12.5)));
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук рядків таблиці"));
             let esc = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
-            if self.win_focus == Some(1) {
+            let just_opened = self.win_focus == Some(1);
+            if just_opened {
                 resp.request_focus();
                 self.win_focus = None;
             }
-            if esc {
+            // порожнє поле без фокуса саме повертається до підказки
+            let idle = !just_opened && !resp.has_focus() && self.st.search.is_empty();
+            if click_outside(ui, fin) && resp.has_focus() {
+                resp.surrender_focus();
+            }
+            if esc || idle {
                 self.clear_win_search(1);
             }
             if !self.st.search.is_empty() {

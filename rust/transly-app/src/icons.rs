@@ -117,9 +117,3 @@ pub fn button(ui: &mut egui::Ui, name: &str, tip: &str, on: bool, color: Color32
     paint(ui, Rect::from_center_size(rect.center(), Vec2::splat(16.0)), name, if on { Color32::WHITE } else { color });
     resp.on_hover_text(tip)
 }
-
-/// Зображення піктограми (для `Button::image`).
-pub fn image(name: &str, color: Color32, size: f32) -> egui::Image<'static> {
-    let (uri, bytes) = asset(name);
-    egui::Image::from_bytes(uri, bytes).tint(color).fit_to_exact_size(Vec2::splat(size))
-}

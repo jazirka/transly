@@ -492,6 +492,22 @@ pub(crate) fn pane_of_rail(rail: usize) -> Pane {
     }
 }
 
+/// Слово головного меню у верхній стрічці: без фону, фон лише при наведенні й поки меню відкрито; пункти — з `add` (як у меню-рядку).
+fn top_menu(ui: &mut egui::Ui, text: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let idx = ui.painter().add(egui::Shape::Noop);
+    let w = ui.painter().layout_no_wrap(text.to_string(), ip(12.5), TEXT).size().x + 22.0;
+    let btn = egui::Button::new(RichText::new(text).size(12.5).color(TEXT)).frame(false).min_size(vec2(w, 28.0));
+    let r = egui::menu::menu_custom_button(ui, btn, |ui| {
+        menu_style(ui);
+        add(ui);
+    });
+    // назва для доступності відрізняється від сторінок налаштувань з тими самими словами («Файл», «Вигляд»)
+    r.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Меню {text}")));
+    if r.response.hovered() || r.inner.is_some() {
+        ui.painter().set(idx, egui::Shape::rect_filled(r.response.rect, CornerRadius::same(8), if r.inner.is_some() { over_ground_at(r.response.rect.center(), 0.12) } else { over_ground_at(r.response.rect.center(), 0.07) }));
+    }
+}
+
 /// Випадний список під кнопкою: відкривається кліком, закривається кліком у списку чи поза ним.
 fn pop(ui: &egui::Ui, resp: &egui::Response, id: &str, add: impl FnOnce(&mut egui::Ui)) {
     let pid = ui.make_persistent_id(id);
@@ -1059,19 +1075,9 @@ impl App {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let can = self.st.is_open();
-                // головне меню (логотипа більше немає: перше в рядку; місце меню ще обирається, див. макети верхньої панелі)
-                let menu_resp = egui::menu::menu_custom_button(ui, egui::Button::image(icons::image("menu", MUTE, 16.0)).frame(false).min_size(vec2(28.0, 28.0)), |ui| {
-                    menu_style(ui);
-                    ui.menu_button("Файл", |ui| self.menu_file(ui));
-                    ui.menu_button("Перехід", |ui| self.menu_goto(ui));
-                    ui.menu_button("Вигляд", |ui| self.menu_view(ui));
-                    ui.menu_button("Інструменти", |ui| self.menu_tools(ui));
-                });
-                menu_resp.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Головне меню"));
-                menu_resp.response.on_hover_text("Головне меню");
                 // проєкт
                 // усе зліва від перемикача режимів вміщується в межах до нього: довгі назви проєкту й гілки скорочуються
-                let budget = (layout::seg_x_at(self.panel_w.0) - 10.0 - ui.cursor().left()).max(60.0);
+                let budget = 400.0_f32;
                 let (proj_extra, branch_extra) = (62.0, 54.0);
                 let proj_max = if can { ((budget - proj_extra - branch_extra - 4.0) * 0.6).max(30.0) } else { (budget - proj_extra).max(30.0) };
                 let name = fit_text(ui, &self.st.project.as_ref().map_or("Transly".to_string(), transly_core::projname::project_title), proj_max);
@@ -1090,21 +1096,41 @@ impl App {
                 });
                 // гілка
                 if can {
-                    let br_budget = (layout::seg_x_at(self.panel_w.0) - 10.0 - ui.cursor().left() - branch_extra).max(30.0);
+                    let br_budget = 110.0_f32;
                     let br = fit_text(ui, &self.st.current_branch(), br_budget);
                     let resp = pill(ui, None, Some("branch"), &br, true, false);
                     if resp.clicked() {
                         self.br_win = Some(String::new());
                     }
                 }
-                // перемикач режимів переїхав у шлях заголовка середньої секції (див. `file_header`)
+                // головне меню: слова «Файл · Перехід · Вигляд · Інструменти» (варіант 9 власника); у вузькому вікні — одне «Меню ▾» з тими самими розділами
+                ui.add_space(8.0);
+                let narrow = ctx.screen_rect().width() < 1180.0;
+                // кнопки меню стоять просто в рядку (обгортка `menu::bar` займала б усе вільне місце, і решта стрічки зникала б)
+                ui.scope(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().button_padding = vec2(9.0, 4.0);
+                    if narrow {
+                        top_menu(ui, "Меню", |ui| {
+                            ui.menu_button("Файл", |ui| self.menu_file(ui));
+                            ui.menu_button("Перехід", |ui| self.menu_goto(ui));
+                            ui.menu_button("Вигляд", |ui| self.menu_view(ui));
+                            ui.menu_button("Інструменти", |ui| self.menu_tools(ui));
+                        });
+                    } else {
+                        top_menu(ui, "Файл", |ui| self.menu_file(ui));
+                        top_menu(ui, "Перехід", |ui| self.menu_goto(ui));
+                        top_menu(ui, "Вигляд", |ui| self.menu_view(ui));
+                        top_menu(ui, "Інструменти", |ui| self.menu_tools(ui));
+                    }
+                });
                 ui.add_space(10.0);
                 if can {
                     let p = self.st.progress();
                     let pc = |n: usize| (n * 100).checked_div(p.total).unwrap_or(0);
                     let sw = ctx.screen_rect().width();
                     // у вузькому вікні прогрес поступається: спершу текст стискається до відсотка, потім шкала коротшає (перемикач режимів — ніколи)
-                    let (r, _) = ui.allocate_exact_size(vec2(if sw > 1180.0 { 120.0 } else if sw > 1050.0 { 100.0 } else { 70.0 }, 5.0), Sense::hover());
+                    let (r, _) = ui.allocate_exact_size(vec2(if sw > 1500.0 { 110.0 } else if sw > 1180.0 { 80.0 } else { 60.0 }, 5.0), Sense::hover());
                     ui.painter().rect_filled(r, CornerRadius::same(R1), TRACK);
                     let mut x = r.left();
                     for (n, col) in [(p.approved, OK), (p.sent, INFO), (p.draft, WARN)] {
@@ -1114,12 +1140,33 @@ impl App {
                     }
                     let done = p.draft + p.sent + p.approved;
                     let full = format!("Перекладено {}% ({} з {}) · надіслано {}% · вичитано {}%", pc(done), fmt_n(done), fmt_n(p.total), pc(p.sent), pc(p.approved));
-                    if sw > 1180.0 {
+                    if sw > 1560.0 {
                         ui.label(RichText::new(full).monospace().size(10.0).color(MUTE));
-                    } else if sw > 1050.0 {
+                    } else if sw > 1000.0 {
                         ui.label(RichText::new(format!("{}%", pc(done))).monospace().size(10.0).color(MUTE)).on_hover_text(full);
                     } else {
                         ui.add(egui::Label::new("").sense(Sense::hover())).on_hover_text(full);
+                    }
+                }
+                // поле «Шукати й переходити» (Ctrl+K) посередині: бере вільне місце між ліворуч і правою групою кнопок
+                if can {
+                    let free = ui.available_width() - 380.0;
+                    if free >= 150.0 {
+                        let w = free.min(260.0);
+                        ui.add_space(10.0);
+                        let (r, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::click());
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Шукати й переходити"));
+                        ui.painter().rect_filled(r, CornerRadius::same(9), over_ground_at(r.center(), 0.0).gamma_multiply(0.6));
+                        ui.painter().rect_stroke(r, CornerRadius::same(9), Stroke::new(1.0_f32, if resp.hovered() { LINE } else { Color32::from_rgb(0x30, 0x34, 0x3a) }), egui::StrokeKind::Inside);
+                        icons::paint(ui, Rect::from_center_size(pos2(r.left() + 16.0, r.center().y), vec2(13.0, 13.0)), "search", MUTE);
+                        ui.painter().text(pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, "Шукати й переходити", ip(12.5), DIM);
+                        let kg = ui.painter().layout_no_wrap("Ctrl+K".to_string(), mp(10.5), MUTE);
+                        let kr = Rect::from_min_size(pos2(r.right() - 8.0 - kg.size().x - 10.0, r.center().y - 9.0), vec2(kg.size().x + 10.0, 18.0));
+                        ui.painter().rect_stroke(kr, CornerRadius::same(5), Stroke::new(1.0_f32, Color32::from_rgb(0x4a, 0x4d, 0x54)), egui::StrokeKind::Inside);
+                        ui.painter().galley(pos2(kr.left() + 5.0, kr.center().y - kg.size().y / 2.0), kg, MUTE);
+                        if resp.on_hover_text("Пошук скрізь: файли, рядки, терміни (Ctrl+K)").clicked() {
+                            self.search_win = Some((String::new(), 0));
+                        }
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1127,7 +1174,7 @@ impl App {
                     if icons::button(ui, "keys", "Гарячі клавіші", false, MUTE).clicked() {
                         self.keys_win = !self.keys_win;
                     }
-                    let resp = icons::button(ui, "menu", "Дії: масові дії, скасування, автозаповнення, пошук і заміна", false, MUTE);
+                    let resp = icons::button(ui, "sliders", "Дії: масові дії, скасування, автозаповнення, пошук і заміна", false, MUTE);
                     pop(ui, &resp, "actpop", |ui| self.menu_actions(ui));
                     // сповіщення: як у старому дзвоник між «Запустити» і «Дії», з числом пунктів
                     let bell = icons::button(ui, "bell", "Сповіщення: що потребує уваги й що змінили інші", false, MUTE);
@@ -1141,7 +1188,7 @@ impl App {
                             self.run_selected();
                         }
                         let (name, ic) = [("Збірка (файл)", "file"), ("Збірка (гра)", "game"), ("Поточна сцена", "flag")][self.run_cfg];
-                        let resp = pill(ui, None, Some(ic), name, true, true);
+                        let resp = pill(ui, None, Some(ic), name, true, false);
                         pop(ui, &resp, "cfgpop", |ui| {
                             for (i, (name, sub)) in [("Збірка (файл)", "Записати переклад у файли гри (з вибором параметрів)"), ("Збірка (гра)", "Записати переклад із чернетками й запустити гру"), ("Поточна сцена", "Те саме, але гра починається зі сцени вибраного рядка")].iter().enumerate() {
                                 if ui.selectable_label(self.run_cfg == i, *name).on_hover_text(*sub).clicked() {
@@ -1150,6 +1197,21 @@ impl App {
                             }
                         });
                     });
+                    // щит QA: скільки рядків із помилками в проєкті (червоним), клік відкриває те саме, що дзвоник; без помилок — тиха зелена пташка
+                    if can {
+                        let errs: usize = self.st.inbox.items.iter().filter(|i| i.kind == transly_core::inbox::InboxKind::Error).map(|i| i.rows.len()).sum();
+                        let label = if errs == 0 { "QA чисто".to_string() } else { format!("{errs} {}", transly_core::plural::plural_form(errs as i64, ["помилка", "помилки", "помилок"])) };
+                        let ink = if errs == 0 { OK } else { Color32::from_rgb(0xff, 0xb3, 0xb8) };
+                        let g = ui.painter().layout_no_wrap(label.clone(), ip(12.5), ink);
+                        let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 14.0 + 16.0 + 7.0, 28.0), Sense::click());
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("QA: {label}")));
+                        if resp.hovered() {
+                            ui.painter().rect_filled(r, CornerRadius::same(8), over_ground_at(r.center(), 0.07));
+                        }
+                        icons::paint(ui, Rect::from_center_size(pos2(r.left() + 7.0 + 8.0, r.center().y), vec2(15.0, 15.0)), if errs == 0 { "check" } else { "warn" }, ink);
+                        ui.painter().galley(pos2(r.left() + 7.0 + 16.0 + 7.0, r.center().y - g.size().y / 2.0), g, ink);
+                        pop_right(ui, &resp.on_hover_text("Помилки QA в проєкті: клік показує, що потребує уваги"), "qapop", 340.0, |ui| self.inbox_menu(ui));
+                    }
                 });
             });
         });
@@ -4911,10 +4973,9 @@ mod ui_tests {
             let r = h.get_by_label(label).bounding_box().unwrap();
             assert_eq!(((r.y0 + r.y1) / 2.0, r.x1 - r.x0, r.y1 - r.y0), (58.0, 28.0, 28.0), "{label}: {r:?}");
         }
-        // кнопка ≡ — на одній вертикалі з кнопками лівої смужки (x 6…34, центр 20), центр по висоті 20
-        let menu = h.get_by_label("Головне меню").bounding_box().unwrap();
-        let strip = h.get_by_label("Панель: Файли гри").bounding_box().unwrap();
-        assert_eq!((menu.x0, menu.x1 - menu.x0, (menu.y0 + menu.y1) / 2.0), (strip.x0, 28.0, 20.0), "{menu:?} {strip:?}");
+        // слова головного меню стоять у верхній стрічці по центру її висоти (20)
+        let menu = h.get_by_label("Меню Файл").bounding_box().unwrap();
+        assert_eq!((menu.y0 + menu.y1) / 2.0, 20.0, "{menu:?}");
         // довга назва проєкту скорочується, і шлях режиму в заголовку полотна лишається
         h.state_mut().st.project.as_mut().unwrap().name = "Дуже-дуже довга назва проєкту, що не вміщується".into();
         h.state_mut().st.project.as_mut().unwrap().settings.remove("folderName");
@@ -6123,6 +6184,49 @@ mod ui_tests {
         h.run();
         h.run();
         h.render().unwrap().save(out.join("t1-toasts.png")).unwrap();
+    }
+
+    /// Відкрите слово головного меню не забирає решту верхньої стрічки: проєкт, гілка, поле пошуку, QA й збірка лишаються на місці.
+    #[test]
+    fn opening_a_main_menu_word_keeps_the_rest_of_the_top_bar() {
+        let data = game("menukeep");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        let keep = |h: &Harness<'static, App>| {
+            for l in ["main", "Шукати й переходити", "Збірка (файл)", "QA: QA чисто", "Меню Перехід", "Меню Інструменти"] {
+                assert!(h.query_by_label(l).is_some(), "{l} зник");
+            }
+        };
+        keep(&h);
+        h.get_by_label("Меню Файл").click();
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Зберегти проєкт").is_some(), "меню розкрилось");
+        keep(&h);
+    }
+
+    /// Тимчасовий знімок: головне меню відкрито.
+    #[test]
+    #[ignore]
+    fn menu_open_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let data = game("menushot");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.state_mut().chrome_own = true;
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("m0-closed.png")).unwrap();
+        h.get_by_label("Меню Файл").click();
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("m1-open.png")).unwrap();
     }
 
     /// Огляд розміток на довгих текстах і вузькому вікні: `TRANSLY_SHOTS=<тека> cargo test -p transly-app layout_audit_shots -- --ignored`.

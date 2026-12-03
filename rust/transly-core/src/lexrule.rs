@@ -301,6 +301,57 @@ pub fn render(bind: &Bind, rules: &IndexMap<String, Rule>, over: Overrides) -> S
     }
 }
 
+/// Відрізок готового перекладу, взятий із запису глосарія (позиції в символах результату).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seg {
+    pub start: usize,
+    pub end: usize,
+    /// Частину перевизначено вручну (текст не з глосарія).
+    pub over: bool,
+    pub en: String,
+}
+
+/// Те саме, що `render`, але разом із відрізками, взятими із записів: за ними малюється підкреслення складових у таблиці.
+pub fn render_spans(bind: &Bind, rules: &IndexMap<String, Rule>, over: Overrides) -> (String, Vec<Seg>) {
+    fn walk(b: &Bind, rules: &IndexMap<String, Rule>, over: Overrides, out: &mut String, n: &mut usize, segs: &mut Vec<Seg>) {
+        let push = |t: &str, out: &mut String, n: &mut usize| {
+            out.push_str(t);
+            *n += t.chars().count();
+        };
+        match b {
+            Bind::Lit { dst, .. } => push(dst, out, n),
+            Bind::Num { text, .. } | Bind::Free { text, .. } => push(text, out, n),
+            Bind::Ref { span, found, case } => {
+                let o = over_for(over, *span);
+                let t = o.clone().unwrap_or_else(|| apply_case(&found.uk, *case));
+                let start = *n;
+                push(&t, out, n);
+                segs.push(Seg { start, end: *n, over: o.is_some(), en: found.en.clone() });
+            }
+            Bind::Group { rule, items } => {
+                let order: Vec<usize> = match rules.get(rule).map(|r| r.order.clone()) {
+                    Some(o) if o.len() == items.len() && o.iter().all(|i| *i < items.len()) => o,
+                    _ => (0..items.len()).collect(),
+                };
+                for i in order {
+                    walk(&items[i], rules, over, out, n, segs);
+                }
+            }
+            Bind::Many { sep_dst, groups, .. } => {
+                for (i, g) in groups.iter().enumerate() {
+                    if i > 0 {
+                        push(sep_dst, out, n);
+                    }
+                    walk(g, rules, over, out, n, segs);
+                }
+            }
+        }
+    }
+    let (mut out, mut n, mut segs) = (String::new(), 0, Vec::new());
+    walk(bind, rules, over, &mut out, &mut n, &mut segs);
+    (out, segs)
+}
+
 /// Плоский склад (частини з позиціями) для запису в `Cmp`: літерали правила, записи глосарія й нечислові фрагменти.
 pub fn parts_of(bind: &Bind) -> Vec<Part> {
     let mut out = Vec::new();
@@ -427,6 +478,21 @@ mod tests {
         assert!(parse("r:one", "Guard [Wing]", &rules, &res).is_none());
         assert!(parse("r:one", "Torso [Guard]", &rules, &res).is_none(), "вид слота має збігатися");
         assert!(parse("r:one", "Guard Torso", &rules, &res).is_none());
+    }
+
+    #[test]
+    fn render_spans_mark_the_text_taken_from_records() {
+        let p = project();
+        let res = ProjectResolver::new(&p);
+        let rules = base_rules();
+        let b = parse("r:one", "Guard [Torso]", &rules, &res).unwrap();
+        let (text, segs) = render_spans(&b, &rules, &[]);
+        assert_eq!(text, "Вартовий [Тулуб]");
+        assert_eq!(segs.iter().map(|s| (s.start, s.end, s.over)).collect::<Vec<_>>(), vec![(0, 8, false), (10, 15, false)]);
+        let over = vec![Part { span: [7, 12], source: PartRef::Term { en: "torso".into(), id: None }, over: Some("Торс".into()), det: false }];
+        let (text, segs) = render_spans(&b, &rules, &over);
+        assert_eq!(text, "Вартовий [Торс]");
+        assert_eq!(segs.iter().map(|s| (s.start, s.end, s.over)).collect::<Vec<_>>(), vec![(0, 8, false), (10, 14, true)]);
     }
 
     #[test]

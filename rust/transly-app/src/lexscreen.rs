@@ -344,3 +344,33 @@ impl App {
         }
     }
 }
+
+/// Підкреслення складових у таблиці (вибір власника, варіант З3): суцільне — взято з глосарія, хвиля — перевизначено вручну,
+/// пунктир — від'єднано. Малюється лише для відрізків в одному рядку тексту.
+pub(crate) fn paint_lex_underlines(painter: &egui::Painter, galley: &egui::Galley, origin: egui::Pos2, segs: &[transly_core::lexrule::Seg], state: transly_core::lex::LinkState) {
+    use egui::text::CCursor;
+    for s in segs {
+        let (a, b) = (galley.pos_from_ccursor(CCursor::new(s.start)), galley.pos_from_ccursor(CCursor::new(s.end)));
+        if (a.bottom() - b.bottom()).abs() > 1.0 || b.left() <= a.left() {
+            continue;
+        }
+        let y = origin.y + a.bottom() + 1.5;
+        let (x0, x1) = (origin.x + a.left(), origin.x + b.left());
+        if s.over {
+            let mut pts = Vec::new();
+            let mut x = x0;
+            let mut up = true;
+            while x < x1 {
+                pts.push(pos2(x, y + if up { -1.2 } else { 1.2 }));
+                x += 2.0;
+                up = !up;
+            }
+            pts.push(pos2(x1, y));
+            painter.add(egui::Shape::line(pts, Stroke::new(1.3_f32, WARN)));
+        } else if state == transly_core::lex::LinkState::Detached {
+            painter.extend(egui::Shape::dashed_line(&[pos2(x0, y), pos2(x1, y)], Stroke::new(1.5_f32, MUTE), 3.0, 2.0));
+        } else {
+            painter.hline(x0..=x1, y, Stroke::new(2.0_f32, VIOLET));
+        }
+    }
+}

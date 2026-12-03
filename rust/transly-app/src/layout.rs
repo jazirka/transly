@@ -2228,7 +2228,14 @@ impl App {
                     } else {
                         if let Some(gg) = gtgt {
                             let ink = if ghost.is_some() { GHOST_INK } else if tgt.is_empty() { DIM } else { TEXT };
-                            ui.painter().with_clip_rect(tcell).galley(pos2(tcell.left() + 8.0, text_top), gg, ink);
+                            // складові, взяті з глосарія, підкреслені (стан зв'язку; не плутається зі станом перекладу — круглою крапкою)
+                            let lex = if tgt.is_empty() { None } else { self.st.lex_segments(f, r) };
+                            let origin = pos2(tcell.left() + 8.0, text_top);
+                            let clipped = ui.painter().with_clip_rect(tcell);
+                            if let Some((segs, state)) = &lex {
+                                crate::lexscreen::paint_lex_underlines(&clipped, &gg, origin, segs, *state);
+                            }
+                            clipped.galley(origin, gg, ink);
                         }
                         if let Some(g) = &ghost {
                             // примара: пунктирна смуга зліва клітинки, звідки вона — у підказці

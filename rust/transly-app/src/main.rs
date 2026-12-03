@@ -6665,6 +6665,12 @@ mod ui_tests {
         h.run();
         h.run();
         h.render().unwrap().save(out.join("g3-preview.png")).unwrap();
+        h.get_by_label("Застосувати").click();
+        h.run();
+        h.state_mut().lex_open = false;
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("g4-table.png")).unwrap();
     }
 
     /// Справжнє натискання миші в точці (на відміну від `click()`, що йде через доступність і не змінює фокус).

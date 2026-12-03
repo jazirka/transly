@@ -223,6 +223,8 @@ pub struct AppState {
     /// Розібраний файл бази даних, з якого щойно брали картинки рядка: (назва файлу, JSON).
     db_cache: std::cell::RefCell<Option<(String, serde_json::Value)>>,
     names_cache: std::cell::RefCell<Option<(usize, transly_core::gamenames::GameNameIndex)>>,
+    /// Розв'язувач записів для підкреслення складових (перебудовується, коли змінилась версія змін)
+    lex_res: std::cell::RefCell<Option<(u64, std::rc::Rc<transly_core::lexrule::ProjectResolver>)>>,
     /// Індекс слів оригіналів для підрахунку вживання записів глосарія і підрахунки за поточним `rev`.
     usage_cache: std::cell::RefCell<UsageCache>,
     /// Групи однакових оригіналів, найбільші першими (для набору рядків із цим `stamp`).
@@ -293,7 +295,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -2167,6 +2169,34 @@ impl AppState {
         self.rev += 1;
         self.dirty = true;
         format!("Складено з частин глосарія: {n} (чернетки)")
+    }
+
+    /// Складові рядка, взяті з глосарія, і стан зв'язку (для підкреслення в таблиці). `None`, коли рядок не складений, правило чи оригінал
+    /// не збігаються або текст правили руками (тоді підкреслювати нічого).
+    pub fn lex_segments(&self, f: usize, r: usize) -> Option<(Vec<transly_core::lexrule::Seg>, transly_core::lex::LinkState)> {
+        let p = self.project.as_ref()?;
+        let name = &self.views.get(f)?.name;
+        let u = self.views.get(f)?.units.get(r)?;
+        let e = p.files.get(name)?.get(&u.key)?;
+        let c = transly_core::lex::cmp_of(&e.extra)?;
+        let rule_id = c.rule.as_deref()?;
+        let lex = transly_core::lex::lex_of(p);
+        if !lex.rules.get(rule_id).is_some_and(|r| !r.off) {
+            return None;
+        }
+        let res = {
+            let mut cache = self.lex_res.borrow_mut();
+            if cache.as_ref().is_none_or(|(rev, _)| *rev != self.rev) {
+                *cache = Some((self.rev, std::rc::Rc::new(transly_core::lexrule::ProjectResolver::new(p))));
+            }
+            cache.as_ref().map(|(_, r)| r.clone())?
+        };
+        let b = transly_core::lexrule::parse(rule_id, &u.source, &lex.rules, res.as_ref())?;
+        let (text, segs) = transly_core::lexrule::render_spans(&b, &lex.rules, &c.parts);
+        if text != e.target {
+            return None;
+        }
+        Some((segs, transly_core::lex::link_state(&c, &e.target)))
     }
 
     /// Залежності запису глосарія (рядки зі складом, правила, сутність) за ключем `en`.

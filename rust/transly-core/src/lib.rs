@@ -37,6 +37,7 @@ pub mod links;
 pub mod manifest;
 pub mod js;
 pub mod jump;
+pub mod lex;
 pub mod merge;
 pub mod mine;
 pub mod model;

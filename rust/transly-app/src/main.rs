@@ -47,6 +47,15 @@ fn main() -> eframe::Result {
 }
 
 /// Одне сповіщення: текст, скільки живе (с) і скільки вже, чи є в нього «Скасувати».
+/// Поява сповіщення (с), гасіння перед зникненням (с) і відстань, з якої воно виїжджає зліва (px).
+const TOAST_IN: f32 = 0.22;
+const TOAST_OUT: f32 = 0.30;
+const TOAST_SLIDE: f32 = 28.0;
+
+fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
+
 #[derive(Clone, Debug)]
 struct ToastItem {
     text: String,
@@ -522,6 +531,11 @@ fn pop(ui: &egui::Ui, resp: &egui::Response, id: &str, add: impl FnOnce(&mut egu
 
 /// Те саме, що `pop`, але список вирівняно за правим краєм кнопки й має задану ширину (так у вебі відкривається дзвоник): відступ від кнопки 6.
 fn pop_right(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+    pop_right_at(ui, resp, id, width, false, add);
+}
+
+/// `pop_right`, але список можна відкрити вгору (для кнопок у нижньому рядку).
+fn pop_right_at(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, up: bool, add: impl FnOnce(&mut egui::Ui)) {
     let pid = ui.make_persistent_id(id);
     if resp.clicked() {
         ui.memory_mut(|m| m.toggle_popup(pid));
@@ -531,7 +545,7 @@ fn pop_right(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: im
     }
     let frame = egui::Frame::popup(ui.style());
     let inner = width - frame.total_margin().sum().x;
-    let area = egui::Area::new(pid).kind(egui::UiKind::Popup).order(egui::Order::Foreground).fixed_pos(resp.rect.right_bottom() + vec2(0.0, 6.0)).pivot(Align2::RIGHT_TOP).show(ui.ctx(), |ui| {
+    let area = egui::Area::new(pid).kind(egui::UiKind::Popup).order(egui::Order::Foreground).fixed_pos(if up { resp.rect.right_top() - vec2(0.0, 6.0) } else { resp.rect.right_bottom() + vec2(0.0, 6.0) }).pivot(if up { Align2::RIGHT_BOTTOM } else { Align2::RIGHT_TOP }).show(ui.ctx(), |ui| {
         frame.show(ui, |ui| {
             menu_style(ui);
             ui.set_width(inner);
@@ -1197,21 +1211,6 @@ impl App {
                             }
                         });
                     });
-                    // щит QA: скільки рядків із помилками в проєкті (червоним), клік відкриває те саме, що дзвоник; без помилок — тиха зелена пташка
-                    if can {
-                        let errs: usize = self.st.inbox.items.iter().filter(|i| i.kind == transly_core::inbox::InboxKind::Error).map(|i| i.rows.len()).sum();
-                        let label = if errs == 0 { "QA чисто".to_string() } else { format!("{errs} {}", transly_core::plural::plural_form(errs as i64, ["помилка", "помилки", "помилок"])) };
-                        let ink = if errs == 0 { OK } else { Color32::from_rgb(0xff, 0xb3, 0xb8) };
-                        let g = ui.painter().layout_no_wrap(label.clone(), ip(12.5), ink);
-                        let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 14.0 + 16.0 + 7.0, 28.0), Sense::click());
-                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("QA: {label}")));
-                        if resp.hovered() {
-                            ui.painter().rect_filled(r, CornerRadius::same(8), over_ground_at(r.center(), 0.07));
-                        }
-                        icons::paint(ui, Rect::from_center_size(pos2(r.left() + 7.0 + 8.0, r.center().y), vec2(15.0, 15.0)), if errs == 0 { "check" } else { "warn" }, ink);
-                        ui.painter().galley(pos2(r.left() + 7.0 + 16.0 + 7.0, r.center().y - g.size().y / 2.0), g, ink);
-                        pop_right(ui, &resp.on_hover_text("Помилки QA в проєкті: клік показує, що потребує уваги"), "qapop", 340.0, |ui| self.inbox_menu(ui));
-                    }
                 });
             });
         });
@@ -1276,7 +1275,7 @@ impl App {
         let mut pick: Option<usize> = (enter && n > 0).then_some(sel);
         let mut open = !esc;
         let names = self.st.file_names();
-        egui::Window::new("Пошук скрізь").title_bar(false).anchor(Align2::CENTER_TOP, vec2(0.0, 70.0)).fixed_size(vec2(560.0, 0.0)).frame(egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(12)).inner_margin(egui::Margin::same(12))).show(ctx, |ui| {
+        egui::Window::new("Пошук скрізь").title_bar(false).anchor(Align2::CENTER_TOP, vec2(0.0, 70.0)).fixed_size(vec2(560.0, 0.0)).frame(egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(12)).shadow(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: Color32::from_black_alpha(153) }).inner_margin(egui::Margin::same(12))).show(ctx, |ui| {
             let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text("Файл, рядок чи термін").desired_width(f32::INFINITY).font(ip(14.0)).margin(vec2(10.0, 8.0)));
             te.request_focus();
             ui.add_space(8.0);
@@ -1401,15 +1400,25 @@ impl App {
             self.toast_hover = false;
             return;
         }
-        // лінія часу рухається плавно; у тестах — рідко, щоб кадри доходили до спокою
-        ctx.request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 50 }));
+        // поява й зникнення — плавні (кадр на 16 мс); решту часу кадри не потрібні, лише відлік. У тестах — рідко, щоб кадри доходили до спокою
+        let animating = self.toasts.iter().any(|t| t.age < TOAST_IN || t.life - t.age < TOAST_OUT);
+        ctx.request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else if animating { 16 } else { 250 }));
         let mut undo = false;
         let mut close: Option<usize> = None;
         let mut hover = false;
         let items = self.toasts.clone();
-        egui::Area::new(egui::Id::new("toast")).anchor(Align2::LEFT_BOTTOM, vec2(12.0, -36.0)).order(egui::Order::Foreground).show(ctx, |ui| {
+        let paused = self.toast_hover;
+        egui::Area::new(egui::Id::new("toast")).anchor(Align2::LEFT_BOTTOM, vec2(12.0 - TOAST_SLIDE, -36.0)).order(egui::Order::Foreground).show(ctx, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
             for (i, t) in items.iter().enumerate() {
+              // виїжджає зліва й проявляється; перед зникненням гасне (під курсором стоїть на місці)
+              let appear = ease_out((t.age / TOAST_IN).clamp(0.0, 1.0));
+              let fade = if paused { 1.0 } else { ((t.life - t.age) / TOAST_OUT).clamp(0.0, 1.0) };
+              ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.add_space(TOAST_SLIDE * appear);
+                ui.set_opacity(appear * fade);
+                ui.vertical(|ui| {
                 let kind = toast_kind(&t.text);
                 let (head, rest) = toast_split(&t.text);
                 let tint = match kind {
@@ -1423,6 +1432,9 @@ impl App {
                 let bg = (!rest.is_empty()).then(|| ui.painter().layout(rest.to_string(), ip(12.5), TEXT, tw));
                 let act_h = if t.undoable { 26.0 } else { 0.0 };
                 let h = (11.0 + hg.size().y + bg.as_ref().map_or(0.0, |g| 3.0 + g.size().y) + act_h + 13.0).max(46.0);
+                // тінь як у вебі: 0 10px 30px rgba(0,0,0,.5)
+                let at = ui.next_widget_position();
+                ui.painter().add(egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: Color32::from_black_alpha(128) }.as_shape(Rect::from_min_size(at, vec2(w, h)), CornerRadius::same(12)));
                 let r = crate::stshell::banner_box(ui, tint, w, h);
                 if ui.rect_contains_pointer(r) {
                     hover = true;
@@ -1462,11 +1474,8 @@ impl App {
                 if xresp.clicked() {
                     close = Some(i);
                 }
-                // лінія часу: скільки лишилось до зникнення
-                let track = Rect::from_min_max(pos2(r.left() + 3.0, r.bottom() - 3.0), pos2(r.right() - 6.0, r.bottom() - 1.0));
-                let left = (1.0 - t.age / t.life).clamp(0.0, 1.0);
-                ui.painter().rect_filled(track, CornerRadius::same(1), theme::over(theme::over(BG, tint, 0.14), Color32::WHITE, 0.08));
-                ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * left, track.height())), CornerRadius::same(1), theme::over(theme::over(BG, tint, 0.14), Color32::WHITE, 0.40));
+                });
+              });
             }
         });
         self.toast_hover = hover;
@@ -1827,7 +1836,8 @@ impl App {
                         (WARN, "Є незбережені зміни".to_string())
                     } else if let Some(ms) = self.st.saved_ms {
                         let t = chrono::DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&chrono::Local).format("%H:%M:%S").to_string()).unwrap_or_default();
-                        (OK, format!("Збережено о {t}"))
+                        let copy = transly_core::stamps::ago(ms as f64, chrono::Utc::now().timestamp_millis() as f64);
+                        (OK, format!("Збережено о {t} · копія {copy}"))
                     } else {
                         (OK, "Проєкт відкрито".to_string())
                     };
@@ -1838,7 +1848,7 @@ impl App {
                     if let Some(f) = self.st.file {
                         ui.label(small(self.st.format_label(f).to_string(), MUTE));
                         let stem = self.st.file_names().get(f).cloned().unwrap_or_default().trim_end_matches(".json").to_string();
-                        let mut here = format!("Файл: {stem}");
+                        let mut here = stem;
                         if let Some(r) = self.st.row {
                             let st = match self.st.row_view(f, r).2 {
                                 RowStatus::Untranslated => "без перекладу",
@@ -1849,16 +1859,9 @@ impl App {
                             here += &format!(" · рядок {} з {} · {st}", r + 1, self.st.row_count(f));
                         }
                         ui.label(small(here, MUTE));
-                        let bad = self.st.file_issues(f).iter().filter(|i| i.2).count();
-                        if bad > 0 {
-                            ui.label(small(format!("{bad} проблем QA"), BAD));
-                        }
-                    }
-                    if let Some(ms) = self.st.saved_ms {
-                        ui.label(small(format!("Копія: {}", transly_core::stamps::ago(ms as f64, now)), MUTE));
                     }
                     match self.st.last_build() {
-                        Some((at, rows)) => ui.label(small(format!("Збірка: {} · {} рядків", transly_core::stamps::ago(at as f64, now), fmt_n(rows)), MUTE)),
+                        Some((at, rows)) => ui.label(small(if rows > 0 { format!("Збірка {} · {} рядків", transly_core::stamps::ago(at as f64, now), fmt_n(rows)) } else { format!("Збірка {}", transly_core::stamps::ago(at as f64, now)) }, MUTE)),
                         None => ui.label(small("Збірки ще не було".into(), MUTE)),
                     };
                 } else {
@@ -1866,13 +1869,31 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
+                    if self.st.is_open() {
+                        self.qa_chip(ui);
+                    }
                     // знайдено нову збірку — одна кнопка: завантажити, підмінити файл і запустити знову
                     if self.upd.latest.as_ref().is_some_and(|l| l.newer && l.asset.is_some()) {
                         let busy = self.upd.rx.is_some();
                         let g = ui.painter().layout_no_wrap(if busy { "Оновлюю…".to_string() } else { "Є нова версія · Оновити".to_string() }, ip(11.5), Color32::WHITE);
-                        let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 20.0), Sense::click());
-                        ui.painter().rect_filled(r, CornerRadius::same(8), if busy { over_color(BG, accent(), 0.5) } else if resp.hovered() { accent_hover() } else { accent_solid() });
-                        ui.painter().galley(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g, Color32::WHITE);
+                        let lead = if busy { 18.0 } else { 0.0 };
+                        let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0 + lead, 20.0), Sense::click());
+                        let base = if busy { over_color(BG, accent(), 0.5) } else if resp.hovered() { accent_hover() } else { accent_solid() };
+                        ui.painter().rect_filled(r, CornerRadius::same(8), base);
+                        if busy {
+                            // «Оновлюю…»: світла смуга біжить кнопкою, ліворуч крутиться коло
+                            let t = ui.input(|i| i.time) as f32;
+                            let p = (t * 0.9).fract();
+                            let cx = r.left() - 20.0 + (r.width() + 40.0) * p;
+                            let band = Rect::from_min_max(pos2(cx - 18.0, r.top()), pos2(cx + 18.0, r.bottom())).intersect(r);
+                            ui.painter().with_clip_rect(r).rect_filled(band, CornerRadius::ZERO, theme::over(base, Color32::WHITE, 0.16));
+                            let c = pos2(r.left() + 10.0 + 4.0, r.center().y);
+                            let a0 = t * 5.5;
+                            let pts: Vec<egui::Pos2> = (0..=14).map(|k| { let a = a0 + k as f32 * 0.28; c + vec2(a.cos(), a.sin()) * 5.0 }).collect();
+                            ui.painter().add(egui::Shape::line(pts, Stroke::new(1.6_f32, Color32::WHITE)));
+                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 16 }));
+                        }
+                        ui.painter().galley(pos2(r.left() + 10.0 + lead, r.center().y - g.size().y / 2.0), g, Color32::WHITE);
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, !busy, "Оновити застосунок"));
                         if resp.on_hover_text("Завантажити нову збірку, замінити файл і запустити застосунок знову (проєкт буде збережено)").clicked() && !busy {
                             self.update_download();
@@ -1880,19 +1901,32 @@ impl App {
                     }
                     if self.st.is_open() {
                         let mins = ((now as i64 - self.st.session_start) / 60000).max(0);
-                        ui.label(small(format!("Сесія: {} рядків змінено · {mins} хв", self.st.session_edits), MUTE));
+                        ui.label(small(format!("Сесія: {} змін · {mins} хв", self.st.session_edits), MUTE));
                         if let Some(f) = self.st.file {
                             let n = self.st.row_count(f);
                             let c = self.st.filter_counts(f);
-                            ui.label(small(format!("Файл: {} / {} вичитано · {} чекають вичитки", c[4], n, c[3]), MUTE));
+                            ui.label(small(format!("Вичитано {} з {} · чекають {}", c[4], n, c[3]), MUTE));
                         }
-                    }
-                    if !self.message.is_empty() {
-                        ui.label(small(self.message.clone(), MUTE));
                     }
                 });
             });
         });
+    }
+
+    /// Щит QA в нижньому рядку: скільки рядків із помилками в проєкті (червоним); без помилок — тиха зелена пташка. Клік відкриває список угору.
+    fn qa_chip(&mut self, ui: &mut egui::Ui) {
+        let errs: usize = self.st.inbox.items.iter().filter(|i| i.kind == transly_core::inbox::InboxKind::Error).map(|i| i.rows.len()).sum();
+        let label = if errs == 0 { "QA чисто".to_string() } else { format!("{errs} {}", transly_core::plural::plural_form(errs as i64, ["помилка", "помилки", "помилок"])) };
+        let ink = if errs == 0 { OK } else { Color32::from_rgb(0xff, 0xb3, 0xb8) };
+        let g = ui.painter().layout_no_wrap(label.clone(), ip(11.5), ink);
+        let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 10.0 + 13.0 + 5.0, 20.0), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("QA: {label}")));
+        if resp.hovered() {
+            ui.painter().rect_filled(r, CornerRadius::same(6), GHOST_HOVER);
+        }
+        icons::paint(ui, Rect::from_center_size(pos2(r.left() + 5.0 + 6.5, r.center().y), vec2(13.0, 13.0)), if errs == 0 { "check" } else { "warn" }, ink);
+        ui.painter().galley(pos2(r.left() + 5.0 + 13.0 + 5.0, r.center().y - g.size().y / 2.0), g, ink);
+        pop_right_at(ui, &resp.on_hover_text("Помилки QA в проєкті: клік показує, що потребує уваги"), "qapop", 340.0, true, |ui| self.inbox_menu(ui));
     }
 
     fn bottom(&mut self, ctx: &egui::Context) {

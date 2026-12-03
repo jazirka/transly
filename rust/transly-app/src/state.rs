@@ -2069,20 +2069,17 @@ impl AppState {
     }
 
     /// Пропозиції правил, виведені з перекладених рядків (динамічний глосарій). Рахується з рядків, нічого не зберігає.
-    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
     pub fn lex_proposals(&self) -> Vec<transly_core::lexinfer::RuleProposal> {
         let Some(p) = self.project.as_ref() else { return vec![] };
         transly_core::lexinfer::infer(p, &self.views)
     }
 
     /// Правила проєкту (для показу й вибору).
-    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
     pub fn lex_rules(&self) -> Vec<transly_core::lex::Rule> {
         self.project.as_ref().map(|p| transly_core::lex::lex_of(p).rules.into_values().collect()).unwrap_or_default()
     }
 
     /// Резервна копія файлу проєкту перед першим прийняттям правила: `project.json.bak-glossary-<мс>` поруч.
-    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
     fn backup_before_glossary(&self) {
         let Some(dir) = self.dir.as_ref() else { return };
         let path = folder_project_path(dir);
@@ -2092,7 +2089,6 @@ impl AppState {
     }
 
     /// Приймає пропозицію: нові записи, правило й прив'язки рядків. **Текст перекладу не змінюється.**
-    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
     pub fn lex_adopt(&mut self, prop: &transly_core::lexinfer::RuleProposal) -> String {
         if self.project.is_none() {
             return "Проєкт не відкрито".into();
@@ -2116,14 +2112,12 @@ impl AppState {
     }
 
     /// План оновлення залежних рядків після зміни запису чи правила.
-    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
     pub fn lex_refresh_plan(&self, include_proofread: bool) -> transly_core::lexsync::RefreshPlan {
         let Some(p) = self.project.as_ref() else { return Default::default() };
         transly_core::lexsync::refresh(p, &self.views, include_proofread)
     }
 
     /// Застосовує план оновлення однією дією журналу (її можна скасувати).
-    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
     pub fn lex_apply_refresh(&mut self, plan: &transly_core::lexsync::RefreshPlan) -> String {
         if plan.changes.is_empty() {
             return "Нічого оновлювати".into();
@@ -2140,14 +2134,12 @@ impl AppState {
     }
 
     /// Складені переклади для неперекладених рядків (за правилами проєкту).
-    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
     pub fn lex_generated(&self) -> Vec<transly_core::lexinfer::Generated> {
         let Some(p) = self.project.as_ref() else { return vec![] };
         transly_core::lexinfer::generate(p, &self.views, &|_, _| vec![])
     }
 
     /// Записує обрані складені переклади чернетками однією дією журналу.
-    #[allow(dead_code)] // інтерфейс динамічного глосарія підключається наступним кроком
     pub fn lex_apply_generated(&mut self, picked: &[transly_core::lexinfer::Generated]) -> String {
         let now = now_ms();
         let mut changes = Vec::new();
@@ -2175,6 +2167,39 @@ impl AppState {
         self.rev += 1;
         self.dirty = true;
         format!("Складено з частин глосарія: {n} (чернетки)")
+    }
+
+    /// Залежності запису глосарія (рядки зі складом, правила, сутність) за ключем `en`.
+    pub fn lex_term_deps(&self, en: &str) -> transly_core::lex::TermDeps {
+        self.project.as_ref().map(|p| transly_core::lex::term_deps(p, en)).unwrap_or_default()
+    }
+
+    /// Скільки рядків складено за кожним правилом: `id правила → кількість`.
+    pub fn lex_rule_counts(&self) -> std::collections::HashMap<String, usize> {
+        let mut m = std::collections::HashMap::new();
+        let Some(p) = self.project.as_ref() else { return m };
+        for entries in p.files.values() {
+            for e in entries.values() {
+                if let Some(r) = transly_core::lex::cmp_of(&e.extra).and_then(|c| c.rule) {
+                    *m.entry(r).or_insert(0) += 1;
+                }
+            }
+        }
+        m
+    }
+
+    /// Вмикає чи вимикає правило (`off`); вимкнене правило не оновлює рядки й не складає нових.
+    pub fn lex_set_rule_off(&mut self, id: &str, off: bool) {
+        let Some(p) = self.project.as_mut() else { return };
+        let mut lex = transly_core::lex::lex_of(p);
+        if let Some(r) = lex.rules.get_mut(id) {
+            r.off = off;
+            r.mt = now_ms();
+            if transly_core::lex::set_lex(p, &lex).is_ok() {
+                self.rev += 1;
+                self.dirty = true;
+            }
+        }
     }
 
     /// Переходить на `delta` рядків у списку, що проходить фільтр і пошук (межі не перескакує). Повертає, чи рядок змінився.

@@ -10,6 +10,7 @@ mod dialog;
 mod icons;
 mod stshell;
 mod layout;
+mod lexscreen;
 mod links_dialog;
 mod pictures;
 mod plugins;
@@ -219,6 +220,13 @@ struct App {
     right_secs: [[bool; 4]; 2],
     /// Розділ «Картинки»: вибрана плитка, збільшення на місці (×2) і повноекранний перегляд.
     pic_sel: usize,
+    /// Екран «Глосарій» на весь центр, вибраний запис, пошук, поле правки, приховані пропозиції, перегляд оновлення
+    lex_open: bool,
+    lex_sel: Option<String>,
+    lex_q: String,
+    lex_edit: String,
+    lex_hidden: std::collections::HashSet<String>,
+    lex_preview: Option<lexscreen::LexPreview>,
     /// Рядок, для якого вибрано `pic_sel` (при зміні рядка вибір скидається на першу картинку)
     pic_sel_row: (usize, usize),
     /// Ліва колонка: «Файли» разом із «Рядками» чи «Сценами» (файли зверху), частка висоти верхньої картки.
@@ -388,7 +396,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), lex_preview: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1001,6 +1009,7 @@ impl App {
         self.keys_window(ctx);
         self.search_window(ctx);
         self.mine_window(ctx);
+        self.lex_preview_window(ctx);
         self.toast_ui(ctx);
         // токен записується у сховище, коли його перестали набирати
         if self.token != self.token_stored && !ctx.wants_keyboard_input() {
@@ -1104,6 +1113,9 @@ impl App {
         if self.st.is_open() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
             self.focus = false;
             self.scene_mode = false;
+        }
+        if self.st.is_open() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F4)) {
+            self.lex_open = !self.lex_open;
         }
         if self.st.is_open() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F3)) {
             self.focus = false;
@@ -1712,6 +1724,10 @@ impl App {
 
     fn menu_tools(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
+            if mi(ui, "Глосарій…  (F4)", self.st.is_open()).clicked() {
+                self.lex_open = true;
+                ui.close_menu();
+            }
             ui.menu_button("Масові дії", |ui| self.menu_actions(ui));
             menu_sep(ui);
             if mi(ui, if self.st.syncing() { "Синхронізація триває…" } else { "Синхронізація через GitHub…" }, self.st.is_open()).clicked() {
@@ -3716,7 +3732,7 @@ impl App {
         let mut open = true;
         dlg("Гарячі клавіші").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             egui::Grid::new("keys").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
-                for (k, what) in [("Ctrl+Enter", "надіслати рядок і перейти до наступного"), ("Ctrl+S", "зберегти проєкт"), ("F1 / F2 / F3", "режими «Таблиця» / «Редагування» / «Сцена»"), ("↑ / ↓", "попередній / наступний рядок (поки не набираєте текст)"), ("Ctrl+F", "пошук у вікні, де ви працюєте"), ("/", "пошук і фільтри таблиці")] {
+                for (k, what) in [("Ctrl+Enter", "надіслати рядок і перейти до наступного"), ("Ctrl+S", "зберегти проєкт"), ("F1 / F2 / F3", "режими «Таблиця» / «Редагування» / «Сцена»"), ("F4", "екран «Глосарій»"), ("↑ / ↓", "попередній / наступний рядок (поки не набираєте текст)"), ("Ctrl+F", "пошук у вікні, де ви працюєте"), ("/", "пошук і фільтри таблиці")] {
                     ui.label(RichText::new(k).monospace().color(TEXT));
                     ui.label(RichText::new(what).color(MUTE));
                     ui.end_row();
@@ -6551,6 +6567,104 @@ mod ui_tests {
         h.run();
         h.run();
         assert!(!h.state().menu_row && h.query_by_label("Головне меню").is_some(), "після вибору пункту стрічка повернулась до бургера");
+    }
+
+    /// Екран «Глосарій» на весь центр: пропозиція правила приймається кнопкою (текст не змінюється), зміна запису відкриває
+    /// перегляд «було → стане», застосування оновлює залежний рядок.
+    #[test]
+    fn the_glossary_screen_adopts_a_rule_and_previews_a_term_change() {
+        let base = std::env::temp_dir().join(format!("transly-ui-lexscreen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
+        std::fs::write(data.join("Actors.json"), format!("[null,{},{},{}]", row(1, "Guard [Torso]"), row(2, "Guard [Head]"), row(3, "Guard [Leg]"))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        for (src, dst) in [("Guard [Torso]", "Вартовий [Тулуб]"), ("Guard [Head]", "Вартовий [Голова]"), ("Guard [Leg]", "Вартовий [Нога]")] {
+            let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == src).unwrap();
+            app.st.edit(0, r, dst);
+        }
+        let _ = app.st.bulk_send(None);
+        app.st.file = Some(0);
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.state_mut().lex_open = true;
+        h.run();
+        h.run();
+        // пропозиція видна й приймається
+        h.get_by_label("Прийняти").click();
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.lex_rules().len(), 1, "правило прийнято");
+        assert!(h.state().message.starts_with("Правило"), "{}", h.state().message);
+        let tor = (0..h.state().st.row_count(0)).find(|r| h.state().st.source_of(0, *r) == "Guard [Torso]").unwrap();
+        assert_eq!(h.state().st.target_of(0, tor), "Вартовий [Тулуб]", "переклад не змінився");
+        // вибір запису й зміна перекладу → перегляд зачеплених рядків
+        h.get_by_label_contains("Запис: torso").click();
+        h.run();
+        h.run();
+        let te = h.get_by_label("Переклад запису");
+        te.click();
+        h.state_mut().lex_edit = "Торс".into();
+        h.run();
+        h.get_by_label("Зберегти").click();
+        h.run();
+        h.run();
+        assert!(h.state().lex_preview.is_some(), "відкрито перегляд");
+        assert_eq!(h.state().lex_preview.as_ref().unwrap().plan.changes.len(), 1);
+        h.get_by_label("Застосувати").click();
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.target_of(0, tor), "Вартовий [Торс]", "залежний рядок оновлено за зв'язком");
+        assert!(h.state().lex_preview.is_none());
+        // Esc закриває екран
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+        h.run();
+        assert!(!h.state().lex_open, "Esc закрив екран");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Знімок екрана «Глосарій»: `TRANSLY_SHOTS=<тека> cargo test -p transly-app lex_screen_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn lex_screen_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-lexshot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
+        std::fs::write(data.join("Actors.json"), format!("[null,{},{},{},{},{}]", row(1, "Guard [Torso]"), row(2, "Guard [Head]"), row(3, "Guard [Leg]"), row(4, "Gentleman [Head]"), row(5, "Gentleman [Torso]"))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        for (src, dst) in [("Guard [Torso]", "Вартовий [Тулуб]"), ("Guard [Head]", "Вартовий [Голова]"), ("Guard [Leg]", "Вартовий [Нога]")] {
+            let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == src).unwrap();
+            app.st.edit(0, r, dst);
+        }
+        let _ = app.st.bulk_send(None);
+        app.st.file = Some(0);
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.state_mut().lex_open = true;
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("g1-proposal.png")).unwrap();
+        h.get_by_label("Прийняти").click();
+        h.run();
+        h.state_mut().st.add_term("Gentleman", "Джентльмен");
+        h.get_by_label_contains("Запис: torso").click();
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("g2-adopted.png")).unwrap();
+        h.state_mut().lex_edit = "Торс".into();
+        h.get_by_label("Зберегти").click();
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("g3-preview.png")).unwrap();
     }
 
     /// Справжнє натискання миші в точці (на відміну від `click()`, що йде через доступність і не змінює фокус).

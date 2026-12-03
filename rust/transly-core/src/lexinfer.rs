@@ -99,8 +99,8 @@ pub fn infer(p: &SavedProject, views: &[FileView]) -> Vec<RuleProposal> {
         let Some(entries) = p.files.get(&v.name) else { continue };
         for u in &v.units {
             let Some(e) = entries.get(&u.key) else { continue };
-            if !translated(e) {
-                continue;
+            if !translated(e) || crate::lex::cmp_of(&e.extra).is_some() {
+                continue; // уже прив'язаний рядок нічого нового не каже
             }
             let (Some(src), Some(dst)) = (skeleton(&u.source), skeleton(&e.target)) else { continue };
             if src.words.len() != dst.words.len() || src.words.len() < 2 {
@@ -179,9 +179,13 @@ pub fn infer(p: &SavedProject, views: &[FileView]) -> Vec<RuleProposal> {
             continue;
         }
         new_terms.sort_by(|a, b| b.rows.cmp(&a.rows).then(a.en.cmp(&b.en)));
+        let mut n_ref = 0;
         let name = slots.iter().map(|s| match s {
             Slot::Lit { text, .. } => text.clone(),
-            Slot::Ref { kind, .. } => format!("{{{kind}}}"),
+            Slot::Ref { .. } => {
+                n_ref += 1;
+                format!("{{{n_ref}}}")
+            }
             _ => String::new(),
         }).collect::<String>();
         out.push(RuleProposal { name, slots, files, new_terms, rows: ok.clone(), mismatched: bad, support: ok.len(), confidence });
@@ -409,7 +413,7 @@ mod tests {
         let r = &props[0];
         assert_eq!(r.support, 3);
         assert!((r.confidence - 1.0).abs() < 1e-9);
-        assert_eq!(r.name, "{enemies-1} [{enemies-2}]");
+        assert_eq!(r.name, "{1} [{2}]");
         let terms: Vec<(&str, &str)> = r.new_terms.iter().map(|t| (t.en.as_str(), t.uk.as_str())).collect();
         assert!(terms.contains(&("guard", "Вартовий")) && terms.contains(&("torso", "Тулуб")) && terms.contains(&("head", "Голова")) && terms.contains(&("right arm", "Права рука")), "{terms:?}");
     }

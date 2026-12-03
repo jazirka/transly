@@ -1,0 +1,346 @@
+//! Екран «Глосарій» (динамічний реляційний глосарій): записи, правила, пропозиції й залежності на весь центр, а також вікно
+//! попереднього перегляду зміни «було → стане». Логіка — `transly-core` (`lex*.rs`), тут лише інтерфейс.
+
+use super::*;
+use crate::layout::{card_top, search_field, CARD_LINE};
+
+/// Попередній перегляд оновлення залежних рядків.
+pub(crate) struct LexPreview {
+    pub title: String,
+    pub plan: transly_core::lexsync::RefreshPlan,
+    pub include_proofread: bool,
+}
+
+fn why_text(w: transly_core::lexsync::Why) -> &'static str {
+    use transly_core::lexsync::Why::*;
+    match w {
+        Locked => "заблоковано",
+        Detached => "від’єднано",
+        ManualEdit => "текст правили руками",
+        SourceChanged => "оригінал змінився",
+        SourceGone => "рядка вже нема",
+        NoRule => "правило вимкнене чи видалене",
+        Unresolvable => "оригінал більше не розбирається",
+        Proofread => "вичитаний",
+    }
+}
+
+fn col_head(ui: &mut egui::Ui, text: &str, n: Option<usize>) {
+    let g = ui.painter().layout_no_wrap(text.to_uppercase(), ipw(11.5, 600), MUTE);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+    ui.painter().galley(pos2(r.left() + 12.0, r.center().y - g.size().y / 2.0), g.clone(), MUTE);
+    if let Some(n) = n {
+        ui.painter().text(pos2(r.left() + 12.0 + g.size().x + 8.0, r.center().y), Align2::LEFT_CENTER, n.to_string(), ip(11.5), DIM);
+    }
+    ui.painter().hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0_f32, LINE));
+}
+
+impl App {
+    /// Центр у режимі «Глосарій»: шапка з пошуком і три колонки.
+    pub(crate) fn lex_screen(&mut self, ui: &mut egui::Ui) {
+        // шапка
+        let (h, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+        ui.painter().rect_filled(h, card_top(), PANEL);
+        ui.painter().hline(h.x_range(), h.bottom(), Stroke::new(1.0_f32, LINE));
+        let g = crate::layout::head_title(ui, "Глосарій");
+        ui.painter().galley(pos2(h.left() + 14.0, h.center().y - g.size().y / 2.0), g, MUTE);
+        let close_r = Rect::from_center_size(pos2(h.right() - 20.0, h.center().y), vec2(24.0, 24.0));
+        let close = ui.interact(close_r, ui.id().with("lex-close"), Sense::click()).on_hover_text("Закрити глосарій (Esc)");
+        close.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Закрити глосарій"));
+        if close.hovered() {
+            ui.painter().rect_filled(close_r, CornerRadius::same(8), GHOST_HOVER);
+        }
+        icons::paint(ui, Rect::from_center_size(close_r.center(), vec2(12.0, 12.0)), "close", if close.hovered() { TEXT } else { MUTE });
+        let sr = Rect::from_min_max(pos2(h.left() + 110.0, h.top() + 5.0), pos2((close_r.left() - 8.0).min(h.left() + 110.0 + 320.0), h.bottom() - 5.0));
+        let mut q = std::mem::take(&mut self.lex_q);
+        search_field(ui, sr, &mut q, "Пошук запису", "Пошук у глосарії", "lex-q");
+        self.lex_q = q;
+        if close.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) && !ui.memory(|m| m.focused().is_some()) {
+            self.lex_open = false;
+            return;
+        }
+        let body = ui.available_rect_before_wrap();
+        let (w1, w2) = ((body.width() * 0.34).floor(), (body.width() * 0.28).floor());
+        let c1 = Rect::from_min_size(body.min, vec2(w1, body.height()));
+        let c2 = Rect::from_min_size(pos2(body.left() + w1, body.top()), vec2(w2, body.height()));
+        let c3 = Rect::from_min_max(pos2(body.left() + w1 + w2, body.top()), body.max);
+        for x in [c2.left(), c3.left()] {
+            ui.painter().vline(x, body.y_range(), Stroke::new(1.0_f32, LINE));
+        }
+        let mut u1 = ui.new_child(egui::UiBuilder::new().max_rect(c1));
+        u1.set_clip_rect(c1.intersect(ui.clip_rect()));
+        self.lex_terms_col(&mut u1);
+        let mut u2 = ui.new_child(egui::UiBuilder::new().max_rect(c2));
+        u2.set_clip_rect(c2.intersect(ui.clip_rect()));
+        self.lex_rules_col(&mut u2);
+        let mut u3 = ui.new_child(egui::UiBuilder::new().max_rect(c3));
+        u3.set_clip_rect(c3.intersect(ui.clip_rect()));
+        self.lex_side_col(&mut u3);
+        ui.allocate_rect(body, Sense::hover());
+    }
+
+    fn lex_terms_col(&mut self, ui: &mut egui::Ui) {
+        let terms = self.st.glossary_terms();
+        let q = self.lex_q.trim().to_lowercase();
+        let shown: Vec<&transly_core::glossary::GlossaryTerm> = terms.iter().filter(|t| q.is_empty() || t.en.to_lowercase().contains(&q) || t.uk.to_lowercase().contains(&q)).collect();
+        col_head(ui, "Записи", Some(terms.len()));
+        let mut pick: Option<String> = None;
+        let edit_h = if self.lex_sel.is_some() { 76.0 } else { 0.0 };
+        let list = Rect::from_min_max(ui.cursor().min, pos2(ui.max_rect().right(), ui.max_rect().bottom() - edit_h));
+        let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list));
+        let fade = egui::ScrollArea::vertical().id_salt("lex-terms").auto_shrink([false; 2]).show_rows(&mut lui, 30.0, shown.len(), |ui, range| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for i in range {
+                let t = shown[i];
+                let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+                let sel = self.lex_sel.as_deref() == Some(t.en.to_lowercase().as_str());
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, format!("Запис: {} → {}", t.en, t.uk)));
+                if sel {
+                    ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), CornerRadius::same(7), self.chosen(Pane::Rows).0);
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), CornerRadius::same(7), ROW_HOVER);
+                }
+                let en = fit_font(ui, &t.en, r.width() * 0.42, ip(12.5));
+                let eg = ui.painter().layout_no_wrap(en, ip(12.5), TEXT);
+                let ew = eg.size().x;
+                ui.painter().galley(pos2(r.left() + 14.0, r.center().y - eg.size().y / 2.0), eg, TEXT);
+                ui.painter().text(pos2(r.left() + 14.0 + ew + 6.0, r.center().y), Align2::LEFT_CENTER, "→", ip(12.5), DIM);
+                let uk = fit_font(ui, &t.uk, r.width() - 14.0 - ew - 40.0, ip(12.5));
+                ui.painter().text(pos2(r.left() + 14.0 + ew + 22.0, r.center().y), Align2::LEFT_CENTER, uk, ip(12.5), TEXT);
+                if resp.clicked() {
+                    pick = Some(t.en.to_lowercase());
+                }
+            }
+        });
+        crate::layout::scroll_fade(&fade, &lui, BG);
+        if let Some(k) = pick {
+            self.lex_sel = Some(k.clone());
+            self.lex_edit = terms.iter().find(|t| t.en.to_lowercase() == k).map(|t| t.uk.clone()).unwrap_or_default();
+        }
+        // правка перекладу вибраного запису: після збереження показується перегляд зачеплених рядків
+        if let Some(sel) = self.lex_sel.clone() {
+            let r = Rect::from_min_max(pos2(ui.max_rect().left(), ui.max_rect().bottom() - edit_h), ui.max_rect().max);
+            ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0_f32, LINE));
+            let mut eui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(12.0, 8.0))));
+            eui.label(RichText::new(format!("Переклад запису «{sel}»")).size(11.5).color(MUTE));
+            let mut save = false;
+            eui.horizontal(|ui| {
+                let te = ui.add(egui::TextEdit::singleline(&mut self.lex_edit).desired_width(ui.available_width() - 96.0).font(ip(13.0)));
+                te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Переклад запису"));
+                if ui.add(egui::Button::new("Зберегти").min_size(vec2(84.0, 26.0))).clicked() || (te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                    save = true;
+                }
+            });
+            if save && !self.lex_edit.trim().is_empty() {
+                let cur = self.st.glossary_terms().into_iter().find(|t| t.en.to_lowercase() == sel);
+                if let Some(c) = cur {
+                    if c.uk != self.lex_edit.trim() {
+                        let form = transly_core::termedit::TermForm { en: c.en.clone(), uk: self.lex_edit.trim().to_string(), ..Default::default() };
+                        self.message = self.st.save_term_form(&form, Some(&c.en));
+                        let plan = self.st.lex_refresh_plan(false);
+                        if !plan.changes.is_empty() || !plan.skipped.is_empty() {
+                            self.lex_preview = Some(LexPreview { title: format!("«{}»: зміна зачепить залежні рядки", c.en), plan, include_proofread: false });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn lex_rules_col(&mut self, ui: &mut egui::Ui) {
+        let rules = self.st.lex_rules();
+        let counts = self.st.lex_rule_counts();
+        col_head(ui, "Правила", Some(rules.len()));
+        if rules.is_empty() {
+            crate::layout::empty_note(ui, "Правил ще нема.\nПрийміть пропозицію справа.");
+            return;
+        }
+        let mut toggle: Option<(String, bool)> = None;
+        let mut refresh = false;
+        let fade = egui::ScrollArea::vertical().id_salt("lex-rules").auto_shrink([false; 2]).show(ui, |ui| {
+            for r in &rules {
+                egui::Frame::new().fill(PANEL2).stroke(Stroke::new(1.0_f32, if r.off { LINE } else { CARD_LINE })).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(12, 8)).outer_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 0 }).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let name: String = r.slots.iter().map(|s| match s {
+                        transly_core::lex::Slot::Lit { dst, text } => dst.clone().unwrap_or_else(|| text.clone()),
+                        transly_core::lex::Slot::Ref { kind, .. } => format!("{{{}}}", kind.rsplit('-').next().filter(|n| n.chars().all(|c| c.is_ascii_digit())).unwrap_or(kind)),
+                        transly_core::lex::Slot::Rule { id } => format!("<{id}>"),
+                        transly_core::lex::Slot::Many { id, .. } => format!("<{id}>…"),
+                        transly_core::lex::Slot::Num => "{число}".into(),
+                        transly_core::lex::Slot::Free => "{…}".into(),
+                    }).collect();
+                    ui.label(RichText::new(name).monospace().size(12.0).color(if r.off { DIM } else { TEXT }));
+                    let n = counts.get(&r.id).copied().unwrap_or(0);
+                    ui.label(RichText::new(format!("{} · {}{}", transly_core::plural::plural(n as i64, ["рядок", "рядки", "рядків"]), if r.scope.files.is_empty() { "усі файли".to_string() } else { r.scope.files.join(", ") }, if r.off { " · вимкнено" } else { "" })).size(11.5).color(MUTE));
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(egui::Button::new(if r.off { "Увімкнути" } else { "Вимкнути" })).clicked() {
+                            toggle = Some((r.id.clone(), !r.off));
+                        }
+                        if !r.off && ui.add(egui::Button::new("Оновити залежні")).on_hover_text("Перерахувати рядки, складені за цим правилом").clicked() {
+                            refresh = true;
+                        }
+                    });
+                });
+            }
+        });
+        crate::layout::scroll_fade(&fade, ui, BG);
+        if let Some((id, off)) = toggle {
+            self.st.lex_set_rule_off(&id, off);
+        }
+        if refresh {
+            let plan = self.st.lex_refresh_plan(false);
+            self.lex_preview = Some(LexPreview { title: "Оновлення залежних рядків".into(), plan, include_proofread: false });
+        }
+    }
+
+    fn lex_side_col(&mut self, ui: &mut egui::Ui) {
+        let props: Vec<_> = self.st.lex_proposals().into_iter().filter(|p| !self.lex_hidden.contains(&p.name)).collect();
+        col_head(ui, "Пропозиції", Some(props.len()));
+        let mut adopt: Option<usize> = None;
+        let mut hide: Option<usize> = None;
+        let mut show: Option<usize> = None;
+        let gen = self.st.lex_generated();
+        let mut gen_all = false;
+        egui::ScrollArea::vertical().id_salt("lex-side").auto_shrink([false; 2]).show(ui, |ui| {
+            if props.is_empty() {
+                ui.add_space(8.0);
+                ui.label(RichText::new("Нових закономірностей не знайдено: вони шукаються серед надісланих і вичитаних рядків (від трьох подібних).").size(11.5).color(MUTE));
+            }
+            for (i, p) in props.iter().enumerate() {
+                egui::Frame::new().fill(PANEL2).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(12, 8)).outer_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 0 }).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(RichText::new(&p.name).monospace().size(12.0).color(TEXT));
+                    ui.label(RichText::new(format!("{} · нових записів: {} · збіг {}%", transly_core::plural::plural(p.support as i64, ["рядок", "рядки", "рядків"]), p.new_terms.len(), (p.confidence * 100.0).round() as i64)).size(11.5).color(MUTE));
+                    if !p.new_terms.is_empty() {
+                        let preview: Vec<String> = p.new_terms.iter().take(4).map(|t| format!("{} → {}", t.en, t.uk)).collect();
+                        ui.label(RichText::new(preview.join(" · ")).size(11.5).color(DIM));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if primary_button(ui, "Прийняти").on_hover_text("Прив’язує рядки до правила; текст перекладу не змінюється").clicked() {
+                            adopt = Some(i);
+                        }
+                        if plain_button(ui, "Показати рядки").clicked() {
+                            show = Some(i);
+                        }
+                        if plain_button(ui, "Приховати").clicked() {
+                            hide = Some(i);
+                        }
+                    });
+                });
+            }
+            if !gen.is_empty() {
+                ui.add_space(8.0);
+                col_head(ui, "Складені переклади", Some(gen.len()));
+                for g in gen.iter().take(6) {
+                    ui.label(RichText::new(format!("{} → {}", g.key, g.text)).size(11.5).color(MUTE));
+                }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    if primary_button(ui, &format!("Записати чернетками ({})", gen.len())).clicked() {
+                        gen_all = true;
+                    }
+                });
+            }
+            // залежності вибраного запису
+            if let Some(sel) = self.lex_sel.clone() {
+                let d = self.st.lex_term_deps(&sel);
+                ui.add_space(10.0);
+                col_head(ui, &format!("Де використовується: {sel}"), Some(d.rows.len()));
+                if d.rows.is_empty() {
+                    ui.label(RichText::new("Складених рядків із цим записом ще нема.").size(11.5).color(MUTE));
+                }
+                for r in d.rows.iter().take(40) {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Перейти до рядка {} {}", r.file, r.key)));
+                    if resp.hovered() {
+                        ui.painter().rect_filled(rect.shrink2(vec2(6.0, 0.0)), CornerRadius::same(6), ROW_HOVER);
+                    }
+                    let state = match r.state {
+                        transly_core::lex::LinkState::Linked => "прив’язаний",
+                        transly_core::lex::LinkState::Overridden => "перевизначений",
+                        transly_core::lex::LinkState::Detached => "від’єднаний",
+                        transly_core::lex::LinkState::Locked => "заблокований",
+                    };
+                    ui.painter().text(pos2(rect.left() + 14.0, rect.center().y), Align2::LEFT_CENTER, format!("{} · {}", r.key, state), ip(11.5), MUTE);
+                    if resp.clicked() {
+                        let rr = vec![transly_core::groups::RowRef { file: r.file.clone(), key: r.key.clone() }];
+                        self.message = self.st.show_rows(&format!("«{sel}»: де використовується"), &rr);
+                        self.lex_open = false;
+                    }
+                }
+            }
+        });
+        if let Some(i) = adopt {
+            let p = props[i].clone();
+            self.message = self.st.lex_adopt(&p);
+        } else if let Some(i) = hide {
+            self.lex_hidden.insert(props[i].name.clone());
+        } else if let Some(i) = show {
+            let rows: Vec<transly_core::groups::RowRef> = props[i].rows.iter().map(|r| transly_core::groups::RowRef { file: r.file.clone(), key: r.key.clone() }).collect();
+            self.message = self.st.show_rows(&format!("Правило {}", props[i].name), &rows);
+            self.lex_open = false;
+        }
+        if gen_all {
+            self.message = self.st.lex_apply_generated(&gen);
+        }
+    }
+
+    /// Вікно попереднього перегляду: «було → стане», конфлікти, вичитані (за вибором).
+    pub(crate) fn lex_preview_window(&mut self, ctx: &egui::Context) {
+        let Some(pv) = self.lex_preview.as_mut() else { return };
+        let mut open = true;
+        let (mut apply, mut cancel, mut toggled) = (false, false, false);
+        let n = pv.plan.changes.len();
+        let title = pv.title.clone();
+        dlg(title).open(&mut open).collapsible(false).default_width(620.0).default_height(460.0).show(ctx, |ui| {
+            let conflicts = pv.plan.conflicts();
+            let proof = pv.plan.skipped.iter().filter(|s| s.why == transly_core::lexsync::Why::Proofread).count();
+            ui.label(RichText::new(format!("Буде оновлено: {n} · конфліктів: {conflicts} · вичитаних: {proof}{}", if proof > 0 && !pv.include_proofread { " (пропущено)" } else { "" })).color(TEXT));
+            ui.add_space(6.0);
+            egui::ScrollArea::vertical().auto_shrink([false; 2]).max_height(300.0).show(ui, |ui| {
+                for (file, key, before, after) in pv.plan.preview.iter().take(200) {
+                    ui.label(RichText::new(format!("{file} · {key}")).size(11.0).color(DIM));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(before).color(MUTE));
+                        ui.label(RichText::new("→").color(DIM));
+                        ui.label(RichText::new(after).color(TEXT).strong());
+                    });
+                    ui.add_space(4.0);
+                }
+                if pv.plan.skipped.iter().any(|s| s.why != transly_core::lexsync::Why::Proofread || !pv.include_proofread) {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Не оновлюється").size(11.5).color(MUTE));
+                    for s in pv.plan.skipped.iter().take(100) {
+                        ui.label(RichText::new(format!("{} · {} — {}{}", s.file, s.key, why_text(s.why), if s.would_be.is_empty() { String::new() } else { format!(" (було б: {})", s.would_be) })).size(11.5).color(DIM));
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            if proof > 0 && ui.checkbox(&mut pv.include_proofread, format!("Включити й вичитані рядки ({proof})")).changed() {
+                toggled = true;
+            }
+            dialog::dlg_footer(ui, |ui| {
+                if primary_button(ui, "Застосувати").clicked() {
+                    apply = true;
+                }
+                if plain_button(ui, "Не оновлювати").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if toggled {
+            let inc = self.lex_preview.as_ref().is_some_and(|p| p.include_proofread);
+            if let Some(pv) = self.lex_preview.as_mut() {
+                pv.plan = self.st.lex_refresh_plan(inc);
+            }
+        }
+        if apply {
+            if let Some(pv) = self.lex_preview.take() {
+                self.message = self.st.lex_apply_refresh(&pv.plan);
+            }
+        } else if cancel || !open {
+            self.lex_preview = None;
+        }
+    }
+}

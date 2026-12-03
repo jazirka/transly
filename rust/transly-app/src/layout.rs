@@ -10,7 +10,7 @@ const CARD_R: u8 = 12;
 const PIC_THUMB_MAX: u32 = 384;
 /// Виділення (біле 15 % на тлі картки) і рамка картки (біле 16 %) суцільними кольорами: без прозорості, щоб рендер у тестах і у вікні збігався.
 const SEL_GRAY: Color32 = Color32::from_rgb(64, 64, 67);
-const CARD_LINE: Color32 = Color32::from_rgb(66, 67, 70);
+pub(crate) const CARD_LINE: Color32 = Color32::from_rgb(66, 67, 70);
 const ROW_H: f32 = 36.0;
 
 /// Додає в `job` слова порівняння: незмінене звичайним кольором, додане зеленим на тлі, видалене червоним закресленим.
@@ -1482,6 +1482,10 @@ impl App {
         egui::CentralPanel::default().frame(card_lr(6, 0)).show(ctx, |ui| {
             ctx.data_mut(|d| d.insert_temp(egui::Id::new("pane-centre"), ui.max_rect()));
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            if self.lex_open {
+                self.lex_screen(ui);
+                return;
+            }
             let Some(f) = self.st.file else {
                 ui.centered_and_justified(|ui| ui.label(RichText::new(if self.st.is_open() { "Виберіть файл зі списку ліворуч" } else { "Відкрийте папку гри: кнопка «Відкрити гру…»" }).color(MUTE)));
                 return;

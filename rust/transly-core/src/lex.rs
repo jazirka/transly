@@ -38,16 +38,44 @@ pub struct Entity {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "lowercase")]
 pub enum Slot {
-    /// Буквальний текст: `[`, `]`, `: `.
-    Lit { text: String },
-    /// Запис чи сутність заданого виду (`kind`).
-    Ref { kind: String },
+    /// Буквальний текст: `[`, `]`, `: `. `text` шукається в оригіналі, `dst` (коли задано) ставиться в переклад замість нього:
+    /// так зміна оформлення («[ ]» → «( )») не торкається розпізнавання оригіналу.
+    Lit {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dst: Option<String>,
+    },
+    /// Запис чи сутність заданого виду (`kind`; порожній — будь-який запис); `case` — регістр перекладу.
+    Ref {
+        kind: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        case: Option<Case>,
+    },
     /// Інше правило (вкладений шаблон).
     Rule { id: String },
+    /// Кілька підряд вкладених правил із роздільником (`sep` в оригіналі, `dst` у перекладі).
+    Many {
+        id: String,
+        sep: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dst: Option<String>,
+    },
     /// Число з оригіналу.
     Num,
     /// Довільний фрагмент оригіналу, що копіюється як є.
     Free,
+}
+
+/// Регістр перекладу складової.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Case {
+    /// Як у записі глосарія.
+    Keep,
+    Lower,
+    Upper,
+    /// Перша літера велика, решта як є.
+    Capital,
 }
 
 /// Де правило діє. Порожній список — «усюди».
@@ -67,6 +95,9 @@ pub struct Rule {
     pub id: String,
     pub name: String,
     pub slots: Vec<Slot>,
+    /// Порядок складових у перекладі: індекси слотів (порожній — як в оригіналі). «A [B]» → «B (A)» — `[2, 1, 0]` тощо.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<usize>,
     #[serde(default, skip_serializing_if = "is_default_scope")]
     pub scope: Scope,
     /// Більше = раніше (за рівності обмежень).
@@ -379,7 +410,7 @@ pub fn term_deps(p: &SavedProject, en: &str) -> TermDeps {
         }
     }
     let rules = match kind {
-        Some(kd) => lex.rules.values().filter(|r| !r.off && r.slots.iter().any(|s| matches!(s, Slot::Ref { kind } if *kind == kd))).map(|r| r.id.clone()).collect(),
+        Some(kd) => lex.rules.values().filter(|r| !r.off && r.slots.iter().any(|s| matches!(s, Slot::Ref { kind, .. } if *kind == kd))).map(|r| r.id.clone()).collect(),
         None => vec![],
     };
     TermDeps { rows, rules, entity: ent }
@@ -392,7 +423,7 @@ mod tests {
     use serde_json::json;
 
     fn rule(id: &str, slots: Vec<Slot>) -> Rule {
-        Rule { id: id.into(), name: id.into(), slots, scope: Scope::default(), priority: 0, parent: None, off: false, mt: 1, extra: Map::new() }
+        Rule { id: id.into(), name: id.into(), slots, scope: Scope::default(), order: vec![], priority: 0, parent: None, off: false, mt: 1, extra: Map::new() }
     }
 
     fn sample_lex() -> Lex {
@@ -400,7 +431,7 @@ mod tests {
         l.entities.insert("e:aaaaaa".into(), Entity { id: "e:aaaaaa".into(), kind: "enemy".into(), name: "guard".into(), aliases: vec!["watchman".into()], mt: 5, extra: Map::new() });
         l.rules.insert(
             "r:bbbbbb".into(),
-            Rule { scope: Scope { kinds: vec!["enemy".into()], files: vec!["Enemies.json".into()], groups: vec![] }, priority: 3, ..rule("r:bbbbbb", vec![Slot::Ref { kind: "enemy".into() }, Slot::Lit { text: " [".into() }, Slot::Ref { kind: "bodypart".into() }, Slot::Lit { text: "]".into() }]) },
+            Rule { scope: Scope { kinds: vec!["enemy".into()], files: vec!["Enemies.json".into()], groups: vec![] }, priority: 3, ..rule("r:bbbbbb", vec![Slot::Ref { kind: "enemy".into(), case: None }, Slot::Lit { text: " [".into(), dst: None }, Slot::Ref { kind: "bodypart".into(), case: None }, Slot::Lit { text: "]".into(), dst: None }]) },
         );
         l
     }
@@ -508,7 +539,7 @@ mod tests {
         let mut m: IndexMap<String, Rule> = IndexMap::new();
         m.insert("a".into(), rule("a", vec![Slot::Rule { id: "b".into() }]));
         m.insert("b".into(), rule("b", vec![Slot::Rule { id: "c".into() }]));
-        m.insert("c".into(), rule("c", vec![Slot::Lit { text: "x".into() }]));
+        m.insert("c".into(), rule("c", vec![Slot::Lit { text: "x".into(), dst: None }]));
         assert_eq!(find_cycle(&m), None);
         m.insert("c".into(), rule("c", vec![Slot::Rule { id: "a".into() }]));
         let cyc = find_cycle(&m).expect("цикл a→b→c→a");
@@ -594,8 +625,8 @@ mod tests {
         let mut r = seq();
         let ent = ensure_entity(&mut p, "enemy", "guard", 1, &mut r).unwrap();
         let mut lex = lex_of(&p);
-        lex.rules.insert("r:one".into(), rule("r:one", vec![Slot::Ref { kind: "enemy".into() }, Slot::Lit { text: " [".into() }, Slot::Ref { kind: "bodypart".into() }, Slot::Lit { text: "]".into() }]));
-        lex.rules.insert("r:off".into(), Rule { off: true, ..rule("r:off", vec![Slot::Ref { kind: "enemy".into() }]) });
+        lex.rules.insert("r:one".into(), rule("r:one", vec![Slot::Ref { kind: "enemy".into(), case: None }, Slot::Lit { text: " [".into(), dst: None }, Slot::Ref { kind: "bodypart".into(), case: None }, Slot::Lit { text: "]".into(), dst: None }]));
+        lex.rules.insert("r:off".into(), Rule { off: true, ..rule("r:off", vec![Slot::Ref { kind: "enemy".into(), case: None }]) });
         set_lex(&mut p, &lex).unwrap();
         let mk_row = |target: &str, parts: Vec<Part>, lock: bool| {
             let mut e = Entry::blank();

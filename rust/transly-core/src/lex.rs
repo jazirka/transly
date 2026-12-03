@@ -284,6 +284,107 @@ pub fn find_cycle(rules: &IndexMap<String, Rule>) -> Option<Vec<String>> {
     None
 }
 
+/// Присвоює `id` записам глосарія, що його ще не мають (тих, що вже мають, не чіпає). Повертає, скільком присвоєно. Викликається
+/// «ліниво», коли запис уперше потрібен системі (не при кожному відкритті проєкту), щоб не міняти проєкт без причини.
+pub fn ensure_term_ids(p: &mut SavedProject, rand: &mut impl FnMut() -> u32) -> usize {
+    let mut used: HashSet<String> = p.terms.iter().filter_map(term_id).collect();
+    let mut n = 0;
+    for t in p.terms.iter_mut() {
+        let Some(o) = t.as_object_mut() else { continue };
+        if o.get("id").and_then(|v| v.as_str()).is_some() {
+            continue;
+        }
+        let id = loop {
+            let c = make_id('t', ((rand() as u64) << 16) ^ rand() as u64);
+            if used.insert(c.clone()) {
+                break c;
+            }
+        };
+        o.insert("id".into(), Value::String(id));
+        n += 1;
+    }
+    n
+}
+
+fn en_key(term: &Value) -> String {
+    term.get("en").and_then(|v| v.as_str()).map(|s| js::trim(s).to_lowercase()).unwrap_or_default()
+}
+
+/// Запис за `id`.
+pub fn term_by_id<'a>(p: &'a SavedProject, id: &str) -> Option<&'a Value> {
+    p.terms.iter().find(|t| term_id(t).as_deref() == Some(id))
+}
+
+/// Створює сутність заданого виду з запису-основи (за ключем `en`) і прив'язує запис до неї (`ent`); якщо запис уже має
+/// сутність, повертає її. `None`, коли запису нема. Запису без `id` присвоюється.
+pub fn ensure_entity(p: &mut SavedProject, kind: &str, term_en: &str, now: i64, rand: &mut impl FnMut() -> u32) -> Option<String> {
+    let key = js::trim(term_en).to_lowercase();
+    let pos = p.terms.iter().position(|t| en_key(t) == key)?;
+    if let Some(e) = term_entity(&p.terms[pos]) {
+        return Some(e);
+    }
+    ensure_term_ids(p, rand);
+    let mut lex = lex_of(p);
+    let id = loop {
+        let c = make_id('e', ((rand() as u64) << 16) ^ rand() as u64);
+        if !lex.entities.contains_key(&c) {
+            break c;
+        }
+    };
+    lex.entities.insert(id.clone(), Entity { id: id.clone(), kind: kind.to_string(), name: key, aliases: vec![], mt: now, extra: Map::new() });
+    set_lex(p, &lex).ok()?;
+    p.terms[pos].as_object_mut()?.insert("ent".into(), Value::String(id.clone()));
+    Some(id)
+}
+
+/// Рядок проєкту: файл і ключ.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DepRow {
+    pub file: String,
+    pub key: String,
+    pub state: LinkState,
+}
+
+/// Від чого й від кого залежить запис глосарія (все рахується зі складів рядків і правил, нічого не зберігається окремо).
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct TermDeps {
+    /// Рядки, складені з цього запису (прямо чи через його сутність), зі станом зв'язку.
+    pub rows: Vec<DepRow>,
+    /// Правила, що можуть використати запис (за видом запису чи сутності).
+    pub rules: Vec<String>,
+    /// Сутність запису, якщо є.
+    pub entity: Option<String>,
+}
+
+/// Залежності запису за ключем `en` (будь-який регістр). Порожні, коли запису нема.
+pub fn term_deps(p: &SavedProject, en: &str) -> TermDeps {
+    let key = js::trim(en).to_lowercase();
+    let Some(term) = p.terms.iter().find(|t| en_key(t) == key) else { return TermDeps::default() };
+    let id = term_id(term);
+    let ent = term_entity(term);
+    let lex = lex_of(p);
+    let kind = term.get("kind").and_then(|v| v.as_str()).map(String::from).or_else(|| ent.as_ref().and_then(|e| lex.entities.get(e)).map(|e| e.kind.clone()));
+    let mut rows = Vec::new();
+    for (file, entries) in &p.files {
+        for (k, e) in entries {
+            let Some(c) = cmp_of(&e.extra) else { continue };
+            let hit = c.parts.iter().any(|part| match &part.source {
+                PartRef::Term { en: pe, id: pid } => (id.is_some() && *pid == id) || js::trim(pe).to_lowercase() == key,
+                PartRef::Entity { id: eid } => ent.as_deref() == Some(eid.as_str()),
+                PartRef::Lit { .. } => false,
+            });
+            if hit {
+                rows.push(DepRow { file: file.clone(), key: k.clone(), state: link_state(&c, &e.target) });
+            }
+        }
+    }
+    let rules = match kind {
+        Some(kd) => lex.rules.values().filter(|r| !r.off && r.slots.iter().any(|s| matches!(s, Slot::Ref { kind } if *kind == kd))).map(|r| r.id.clone()).collect(),
+        None => vec![],
+    };
+    TermDeps { rows, rules, entity: ent }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -442,4 +543,84 @@ mod tests {
         assert_eq!(term_id(&json!({"en": "guard"})), None);
         assert_eq!(term_entity(&json!({"en": "guard", "ent": "e:aaaaaa"})), Some("e:aaaaaa".into()));
     }
+
+    fn project_with_terms() -> SavedProject {
+        let mut p = empty_project("T", "en", "uk");
+        p.terms = vec![json!({"en": "guard", "uk": "Вартовий", "mt": 1, "kind": "enemy"}), json!({"en": "torso", "uk": "Тулуб", "mt": 1, "kind": "bodypart"}), json!({"en": "head", "uk": "Голова", "mt": 1, "id": "t:keep00"})];
+        p
+    }
+
+    fn seq() -> impl FnMut() -> u32 {
+        let mut n = 7u32;
+        move || {
+            n = n.wrapping_mul(1664525).wrapping_add(1013904223);
+            n >> 8
+        }
+    }
+
+    #[test]
+    fn term_ids_are_assigned_once_and_survive_renames_and_saves() {
+        let mut p = project_with_terms();
+        let mut r = seq();
+        assert_eq!(ensure_term_ids(&mut p, &mut r), 2, "лише тим, що без id");
+        assert_eq!(term_id(&p.terms[2]).as_deref(), Some("t:keep00"), "наявний id не чіпаємо");
+        let ids: HashSet<String> = p.terms.iter().filter_map(term_id).collect();
+        assert_eq!(ids.len(), 3, "усі різні");
+        assert_eq!(ensure_term_ids(&mut p, &mut r), 0, "вдруге нічого");
+        // перейменування запису (en змінюється) лишає id
+        let id = term_id(&p.terms[0]).unwrap();
+        crate::termedit::save_term(&mut p, &crate::termedit::TermForm { en: "sentinel".into(), uk: "Вартовий".into(), ..Default::default() }, 5, Some("guard")).unwrap();
+        assert_eq!(term_by_id(&p, &id).and_then(|t| t.get("en")).and_then(|v| v.as_str()), Some("sentinel"));
+    }
+
+    #[test]
+    fn an_entity_is_created_once_and_linked_to_its_term() {
+        let mut p = project_with_terms();
+        let mut r = seq();
+        let e = ensure_entity(&mut p, "enemy", "Guard", 9, &mut r).expect("сутність");
+        assert_eq!(ensure_entity(&mut p, "enemy", "guard", 10, &mut r), Some(e.clone()), "вдруге та сама");
+        let lex = lex_of(&p);
+        assert_eq!(lex.entities[&e].kind, "enemy");
+        assert_eq!(lex.entities[&e].name, "guard");
+        assert_eq!(term_entity(&p.terms[0]), Some(e));
+        assert!(term_id(&p.terms[0]).is_some(), "запису присвоєно id");
+        assert_eq!(ensure_entity(&mut p, "enemy", "нема такого", 11, &mut r), None);
+    }
+
+    #[test]
+    fn term_dependencies_are_read_from_row_compositions_and_rules() {
+        use crate::model::{Entry, Status};
+        let mut p = project_with_terms();
+        let mut r = seq();
+        let ent = ensure_entity(&mut p, "enemy", "guard", 1, &mut r).unwrap();
+        let mut lex = lex_of(&p);
+        lex.rules.insert("r:one".into(), rule("r:one", vec![Slot::Ref { kind: "enemy".into() }, Slot::Lit { text: " [".into() }, Slot::Ref { kind: "bodypart".into() }, Slot::Lit { text: "]".into() }]));
+        lex.rules.insert("r:off".into(), Rule { off: true, ..rule("r:off", vec![Slot::Ref { kind: "enemy".into() }]) });
+        set_lex(&mut p, &lex).unwrap();
+        let mk_row = |target: &str, parts: Vec<Part>, lock: bool| {
+            let mut e = Entry::blank();
+            e.target = target.into();
+            e.status = Status::Draft;
+            let c = Cmp { rule: Some("r:one".into()), parts, src_hash: "s".into(), out_hash: js::hash_text(target), lock, off: vec![], extra: Map::new() };
+            set_cmp(&mut e.extra, &c);
+            e
+        };
+        let by_term = vec![Part { span: [0, 5], source: PartRef::Term { en: "Guard".into(), id: None }, over: None, det: false }];
+        let by_entity = vec![Part { span: [0, 5], source: PartRef::Entity { id: ent }, over: None, det: false }];
+        let other = vec![Part { span: [0, 5], source: PartRef::Term { en: "torso".into(), id: None }, over: None, det: false }];
+        let mut files = IndexMap::new();
+        let mut f: crate::model::Translations = IndexMap::new();
+        f.insert("[1].name".into(), mk_row("Вартовий [Тулуб]", by_term, false));
+        f.insert("[2].name".into(), mk_row("Вартовий [Голова]", by_entity, true));
+        f.insert("[3].name".into(), mk_row("Тулуб", other, false));
+        f.insert("[4].name".into(), Entry::blank());
+        files.insert("Enemies.json".to_string(), f);
+        p.files = files;
+        let d = term_deps(&p, "GUARD");
+        assert_eq!(d.rows.iter().map(|r| (r.key.as_str(), r.state)).collect::<Vec<_>>(), vec![("[1].name", LinkState::Linked), ("[2].name", LinkState::Locked)]);
+        assert_eq!(d.rules, vec!["r:one".to_string()], "вимкнене правило не рахується");
+        assert!(d.entity.is_some());
+        assert_eq!(term_deps(&p, "нема"), TermDeps::default());
+    }
+
 }

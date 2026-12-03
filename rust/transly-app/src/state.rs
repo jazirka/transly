@@ -728,6 +728,17 @@ pub fn now_ms() -> i64 {
     }
 }
 
+/// Ручні винятки на складеному рядку (динамічний глосарій). Інтерфейс для них (меню на рядку) додається наступним кроком.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq)]
+pub enum LexAction {
+    Lock(bool),
+    Detach([usize; 2]),
+    Override([usize; 2], String),
+    Restore([usize; 2]),
+    RuleOff(bool),
+}
+
 impl AppState {
     pub fn is_open(&self) -> bool {
         self.project.is_some()
@@ -2197,6 +2208,54 @@ impl AppState {
             return None;
         }
         Some((segs, transly_core::lex::link_state(&c, &e.target)))
+    }
+
+    /// Складові складеного рядка (для вибору, що від'єднати чи перевизначити).
+    #[allow(dead_code)]
+    pub fn lex_row_parts(&self, f: usize, r: usize) -> Vec<transly_core::lexrule::Seg> {
+        let (Some(p), Some(v)) = (self.project.as_ref(), self.views.get(f)) else { return vec![] };
+        let Some(u) = v.units.get(r) else { return vec![] };
+        transly_core::lexedit::parts_of_row(p, &self.views, &v.name, &u.key).unwrap_or_default()
+    }
+
+    /// Ручний виняток на рядку; записується однією дією журналу (її можна скасувати).
+    #[allow(dead_code)]
+    pub fn lex_row_action(&mut self, f: usize, r: usize, action: LexAction) -> String {
+        use transly_core::lexedit as ed;
+        let now = now_ms();
+        let (Some(p), Some(v)) = (self.project.as_ref(), self.views.get(f)) else { return "Проєкт не відкрито".into() };
+        let Some(u) = v.units.get(r) else { return "Рядка нема".into() };
+        let (file, key) = (v.name.clone(), u.key.clone());
+        let res = match &action {
+            LexAction::Lock(l) => ed::lock(p, &self.views, &file, &key, *l),
+            LexAction::Detach(s) => ed::detach_part(p, &self.views, &file, &key, *s),
+            LexAction::Override(s, t) => ed::override_part(p, &self.views, &file, &key, *s, t, now),
+            LexAction::Restore(s) => ed::restore_part(p, &self.views, &file, &key, *s, now),
+            LexAction::RuleOff(o) => ed::set_rule_off_for_row(p, &self.views, &file, &key, *o),
+        };
+        let next = match res {
+            Ok(n) => n,
+            Err(ed::EditError::NotComposed) => return "Цей рядок не складений із глосарія".into(),
+            Err(ed::EditError::SourceChanged) => return "Оригінал змінився: склад застарів".into(),
+            Err(_) => return "Не вдалося змінити склад рядка".into(),
+        };
+        let text = next.target.clone();
+        let who = self.who();
+        let change = transly_core::journal::RowChange { file, key, text, next, what: None };
+        let p = self.project.as_mut().expect("проєкт відкрито");
+        let id = commit_rows(&mut p.files, &[change], "lexedit", &who, now, None, &mut Self::seeded_rand());
+        self.note_undo(&id);
+        self.rev += 1;
+        self.dirty = true;
+        match action {
+            LexAction::Lock(true) => "Рядок заблоковано від автоматичних змін".into(),
+            LexAction::Lock(false) => "Рядок розблоковано".into(),
+            LexAction::Detach(_) => "Складову від’єднано від глосарія".into(),
+            LexAction::Override(..) => "Складову перевизначено".into(),
+            LexAction::Restore(_) => "Успадкування від глосарія повернуто".into(),
+            LexAction::RuleOff(true) => "Правило вимкнене для цього рядка".into(),
+            LexAction::RuleOff(false) => "Правило знову діє для цього рядка".into(),
+        }
     }
 
     /// Залежності запису глосарія (рядки зі складом, правила, сутність) за ключем `en`.
@@ -4330,6 +4389,59 @@ menu.quit=Quit game
         assert_eq!(s.target_of(0, torso), "Вартовий [Торс]");
         assert!(s.undo_last().starts_with("Скасовано"));
         assert_eq!(s.target_of(0, torso), "Вартовий [Тулуб]", "скасування повернуло текст");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn manual_exceptions_on_a_composed_row_are_undoable_and_survive_updates() {
+        let base = std::env::temp_dir().join(format!("transly-app-lexedit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
+        std::fs::write(data.join("Actors.json"), format!("[null,{},{},{}]", row(1, "Guard [Torso]"), row(2, "Guard [Head]"), row(3, "Guard [Leg]"))).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let at = |s: &AppState, name: &str| (0..s.row_count(0)).find(|r| s.source_of(0, *r) == name).unwrap();
+        for (src, dst) in [("Guard [Torso]", "Вартовий [Тулуб]"), ("Guard [Head]", "Вартовий [Голова]"), ("Guard [Leg]", "Вартовий [Нога]")] {
+            let r = at(&s, src);
+            s.edit(0, r, dst);
+        }
+        let _ = s.bulk_send(None);
+        let props = s.lex_proposals();
+        s.lex_adopt(&props[0]);
+        let r = at(&s, "Guard [Torso]");
+        let torso = s.lex_row_parts(0, r).into_iter().find(|x| x.en == "torso").expect("складова").src;
+        assert!(s.lex_row_action(0, r, LexAction::Override(torso, "Корпус".into())).contains("перевизначено"));
+        assert_eq!(s.target_of(0, r), "Вартовий [Корпус]");
+        // зміна головного слова: перевизначення лишається
+        let form = transly_core::termedit::TermForm { en: "Guard".into(), uk: "Сторож".into(), ..Default::default() };
+        let _ = s.save_term_form(&form, Some("Guard"));
+        let plan = s.lex_refresh_plan(false);
+        let _ = s.lex_apply_refresh(&plan);
+        assert_eq!(s.target_of(0, r), "Сторож [Корпус]");
+        // скасування повертає попередній стан (оновлення, потім перевизначення)
+        assert!(s.undo_last().starts_with("Скасовано"));
+        assert_eq!(s.target_of(0, r), "Вартовий [Корпус]");
+        // перевизначення на іншому рядку скасовується одразу після дії
+        let r2 = at(&s, "Guard [Head]");
+        let head = s.lex_row_parts(0, r2).into_iter().find(|x| x.en == "head").expect("складова").src;
+        let before = s.target_of(0, r2);
+        assert!(s.lex_row_action(0, r2, LexAction::Override(head, "Макітра".into())).contains("перевизначено"));
+        assert_ne!(s.target_of(0, r2), before);
+        assert!(s.undo_last().starts_with("Скасовано"));
+        assert_eq!(s.target_of(0, r2), before, "скасування повернуло текст");
+        assert!(s.lex_row_action(0, r, LexAction::Lock(true)).contains("заблоковано"));
+        let (a, b, c) = (s.lex_row_parts(0, r).first().map(|x| x.src), s.lex_row_parts(0, r).last().map(|x| x.src), 0);
+        let _ = c;
+        if let (Some(a), Some(b)) = (a, b) {
+            // від'єднання, повернення успадкування, вимкнення правила для рядка
+            assert!(s.lex_row_action(0, r, LexAction::Detach(a)).contains("від’єднано"));
+            assert!(s.lex_row_action(0, r, LexAction::Restore(a)).contains("повернуто"));
+            assert!(s.lex_row_action(0, r, LexAction::RuleOff(true)).contains("вимкнене"));
+            assert!(s.lex_row_action(0, r, LexAction::RuleOff(false)).contains("знову діє"));
+            let _ = b;
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 

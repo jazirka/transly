@@ -645,7 +645,12 @@ pub fn merge_projects(a0: &SavedProject, b0: &SavedProject, since: i64) -> Proje
         }
     }
     for k in keys {
-        if let Some(v) = merge_unknown(a.extra.get(k), b.extra.get(k), epoch) {
+        // розділ динамічного глосарія зливається за законами (за `id` і `mt`), а не «перший перемагає»
+        let merged = match (k.as_str(), a.extra.get(k), b.extra.get(k)) {
+            ("lex", Some(x), Some(y)) => Some(crate::lex::merge_lex(x, y, epoch)),
+            _ => merge_unknown(a.extra.get(k), b.extra.get(k), epoch),
+        };
+        if let Some(v) = merged {
             extra.insert(k.clone(), v);
         }
     }

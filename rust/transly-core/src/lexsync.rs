@@ -84,7 +84,7 @@ pub fn refresh(p: &SavedProject, views: &[FileView], include_proofread: bool) ->
                 plan.skipped.push(skip(Why::Detached, ""));
                 continue;
             }
-            let Some(rule_id) = c.rule.as_deref().filter(|r| lex.rules.get(*r).is_some_and(|r| !r.off)) else {
+            let Some(rule_id) = c.rule.as_deref().filter(|r| lex.rules.get(*r).is_some_and(|r| !r.off) && !c.off.iter().any(|o| o == r)) else {
                 plan.skipped.push(skip(Why::NoRule, ""));
                 continue;
             };

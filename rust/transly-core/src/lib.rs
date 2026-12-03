@@ -38,6 +38,7 @@ pub mod manifest;
 pub mod js;
 pub mod jump;
 pub mod lex;
+pub mod lexedit;
 pub mod lexinfer;
 pub mod lexrule;
 pub mod lexsync;

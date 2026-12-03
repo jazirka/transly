@@ -368,6 +368,82 @@ pub fn ensure_entity(p: &mut SavedProject, kind: &str, term_en: &str, now: i64, 
     Some(id)
 }
 
+/// Детермінований порядок двох значень JSON за їхнім текстом (однаковий на всіх пристроях).
+fn json_gt(x: &Value, y: &Value) -> bool {
+    let (sx, sy) = (x.to_string(), y.to_string());
+    sx > sy
+}
+
+fn newer_json<T: Serialize + Clone>(a: &T, b: &T, mt_a: i64, mt_b: i64) -> T {
+    // новіша правка перемагає; за рівності — детермінований вибір за текстом JSON (однаковий на всіх пристроях)
+    if mt_a != mt_b {
+        return if mt_b > mt_a { b.clone() } else { a.clone() };
+    }
+    let (sa, sb) = (serde_json::to_string(a).unwrap_or_default(), serde_json::to_string(b).unwrap_or_default());
+    if sb > sa { b.clone() } else { a.clone() }
+}
+
+/// Злиття двох копій розділу `lex` (дві копії проєкту на різних пристроях). Сутності й правила об'єднуються за `id`, при розбіжності
+/// перемагає новіша правка (`mt`), записи старші за межу скидання (`epoch`) відкидаються. Операція комутативна, асоціативна й
+/// ідемпотентна (як злиття рядків). Складовий розділ новішої версії, ніж знає застосунок, не зливається: лишається той, що новіший.
+pub fn merge_lex(a: &Value, b: &Value, epoch: i64) -> Value {
+    let va = a.get("version").and_then(|v| v.as_i64()).unwrap_or(1);
+    let vb = b.get("version").and_then(|v| v.as_i64()).unwrap_or(1);
+    if va > LEX_VERSION || vb > LEX_VERSION {
+        // чужу розкладку не чіпаємо: лишається та, що з вищою версією (за рівності — детермінований вибір за текстом)
+        return if va != vb { if va > vb { a.clone() } else { b.clone() } } else if json_gt(b, a) { b.clone() } else { a.clone() };
+    }
+    let (Ok(la), Ok(lb)) = (serde_json::from_value::<Lex>(a.clone()), serde_json::from_value::<Lex>(b.clone())) else {
+        // одна з копій зіпсована: беремо ту, що читається (чи детермінований вибір)
+        return if serde_json::from_value::<Lex>(a.clone()).is_ok() { a.clone() } else { b.clone() };
+    };
+    let mut out = Lex { version: la.version.max(lb.version), ..Lex::default() };
+    for (src_a, src_b) in [(&la.entities, &lb.entities)] {
+        let mut ids: Vec<&String> = src_a.keys().chain(src_b.keys()).collect();
+        ids.sort();
+        ids.dedup();
+        for id in ids {
+            let v = match (src_a.get(id), src_b.get(id)) {
+                (Some(x), Some(y)) => newer_json(x, y, x.mt, y.mt),
+                (Some(x), None) => x.clone(),
+                (None, Some(y)) => y.clone(),
+                (None, None) => continue,
+            };
+            if v.mt > epoch {
+                out.entities.insert(id.clone(), v);
+            }
+        }
+    }
+    let mut ids: Vec<&String> = la.rules.keys().chain(lb.rules.keys()).collect();
+    ids.sort();
+    ids.dedup();
+    for id in ids {
+        let v = match (la.rules.get(id), lb.rules.get(id)) {
+            (Some(x), Some(y)) => newer_json(x, y, x.mt, y.mt),
+            (Some(x), None) => x.clone(),
+            (None, Some(y)) => y.clone(),
+            (None, None) => continue,
+        };
+        if v.mt > epoch {
+            out.rules.insert(id.clone(), v);
+        }
+    }
+    // невідомі поля розділу: об'єднання, за конфлікту — детермінований вибір за текстом
+    let mut keys: Vec<&String> = la.extra.keys().chain(lb.extra.keys()).collect();
+    keys.sort();
+    keys.dedup();
+    for k in keys {
+        let v = match (la.extra.get(k), lb.extra.get(k)) {
+            (Some(x), Some(y)) => if json_gt(y, x) { y.clone() } else { x.clone() },
+            (Some(x), None) => x.clone(),
+            (None, Some(y)) => y.clone(),
+            (None, None) => continue,
+        };
+        out.extra.insert(k.clone(), v);
+    }
+    serde_json::to_value(&out).unwrap_or_else(|_| a.clone())
+}
+
 /// Рядок проєкту: файл і ключ.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DepRow {
@@ -652,6 +728,68 @@ mod tests {
         assert_eq!(d.rules, vec!["r:one".to_string()], "вимкнене правило не рахується");
         assert!(d.entity.is_some());
         assert_eq!(term_deps(&p, "нема"), TermDeps::default());
+    }
+
+
+    fn lex_with(entities: &[(&str, &str, i64)], rules: &[(&str, i64, bool)]) -> Value {
+        let mut l = Lex::default();
+        for (id, name, mt) in entities {
+            l.entities.insert((*id).into(), Entity { id: (*id).into(), kind: "enemy".into(), name: (*name).into(), aliases: vec![], mt: *mt, extra: Map::new() });
+        }
+        for (id, mt, off) in rules {
+            l.rules.insert((*id).into(), Rule { off: *off, mt: *mt, ..rule(id, vec![Slot::Num]) });
+        }
+        serde_json::to_value(&l).unwrap()
+    }
+
+    #[test]
+    fn lex_merge_unions_both_sides_and_the_newer_edit_wins() {
+        let a = lex_with(&[("e:1", "guard", 5)], &[("r:1", 10, false), ("r:only_a", 3, false)]);
+        let b = lex_with(&[("e:1", "sentinel", 9), ("e:2", "gentleman", 2)], &[("r:1", 7, true)]);
+        let m = merge_lex(&a, &b, 0);
+        let l: Lex = serde_json::from_value(m.clone()).unwrap();
+        assert_eq!(l.entities.len(), 2, "обидві сутності");
+        assert_eq!(l.entities["e:1"].name, "sentinel", "новіша правка (9 > 5)");
+        assert_eq!(l.rules.len(), 2);
+        assert!(!l.rules["r:1"].off, "правило r:1: 10 новіше за 7");
+        // записи старші за межу скидання відкидаються
+        let m = merge_lex(&a, &b, 8);
+        let l: Lex = serde_json::from_value(m).unwrap();
+        assert_eq!(l.entities.keys().collect::<Vec<_>>(), vec!["e:1"]);
+        assert_eq!(l.rules.keys().collect::<Vec<_>>(), vec!["r:1"]);
+    }
+
+    #[test]
+    fn lex_merge_obeys_the_merge_laws() {
+        let a = lex_with(&[("e:1", "a", 5), ("e:3", "c", 4)], &[("r:1", 10, false)]);
+        let b = lex_with(&[("e:1", "b", 5), ("e:2", "d", 2)], &[("r:1", 10, true), ("r:2", 1, false)]);
+        let c = lex_with(&[("e:2", "e", 8)], &[("r:3", 6, false)]);
+        let m = |x: &Value, y: &Value| merge_lex(x, y, 0);
+        assert_eq!(m(&a, &b), m(&b, &a), "комутативність (навіть за однакового mt)");
+        assert_eq!(m(&m(&a, &b), &c), m(&a, &m(&b, &c)), "асоціативність");
+        assert_eq!(m(&a, &a), m(&a, &a), "ідемпотентність");
+        assert_eq!(m(&m(&a, &b), &b), m(&a, &b));
+    }
+
+    #[test]
+    fn lex_merge_leaves_a_newer_layout_untouched() {
+        let new = json!({"version": 99, "entities": {}, "rules": {}, "future": 1});
+        let old = lex_with(&[("e:1", "a", 5)], &[]);
+        assert_eq!(merge_lex(&new, &old, 0), new);
+        assert_eq!(merge_lex(&old, &new, 0), new);
+    }
+
+    #[test]
+    fn the_project_merge_keeps_rules_from_both_devices() {
+        use crate::project::merge_projects;
+        let mut a = empty_project("T", "en", "uk");
+        let mut b = empty_project("T", "en", "uk");
+        a.extra.insert("lex".into(), lex_with(&[], &[("r:a", 1000, false)]));
+        b.extra.insert("lex".into(), lex_with(&[], &[("r:b", 2000, false)]));
+        let m = merge_projects(&a, &b, 0).project;
+        assert_eq!(lex_of(&m).rules.keys().cloned().collect::<Vec<_>>(), vec!["r:a".to_string(), "r:b".to_string()]);
+        let m2 = merge_projects(&b, &a, 0).project;
+        assert_eq!(lex_of(&m2), lex_of(&m), "порядок не важливий");
     }
 
 }

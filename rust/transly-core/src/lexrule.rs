@@ -306,6 +306,8 @@ pub fn render(bind: &Bind, rules: &IndexMap<String, Rule>, over: Overrides) -> S
 pub struct Seg {
     pub start: usize,
     pub end: usize,
+    /// Де ця складова стояла в оригіналі (позиції в символах).
+    pub src: [usize; 2],
     /// Частину перевизначено вручну (текст не з глосарія).
     pub over: bool,
     pub en: String,
@@ -326,7 +328,7 @@ pub fn render_spans(bind: &Bind, rules: &IndexMap<String, Rule>, over: Overrides
                 let t = o.clone().unwrap_or_else(|| apply_case(&found.uk, *case));
                 let start = *n;
                 push(&t, out, n);
-                segs.push(Seg { start, end: *n, over: o.is_some(), en: found.en.clone() });
+                segs.push(Seg { start, end: *n, src: *span, over: o.is_some(), en: found.en.clone() });
             }
             Bind::Group { rule, items } => {
                 let order: Vec<usize> = match rules.get(rule).map(|r| r.order.clone()) {

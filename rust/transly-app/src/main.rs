@@ -5683,6 +5683,25 @@ mod ui_tests {
 
     /// Вимір на великому проєкті (100 тис. рядків): скільки забирають сповіщення й пошук конструкцій. `cargo test -p transly-app --release big_inbox -- --ignored --nocapture`.
     /// Резидентна пам'ять процесу (КБ→МБ) зі `/proc/self/status`; поза Linux повертає 0.
+    /// Лічильник живих байтів: відрізняє те, що справді тримає програма, від того, що розподільник не повернув системі.
+    struct Counting;
+    static LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    unsafe impl std::alloc::GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: std::alloc::Layout) -> *mut u8 {
+            LIVE.fetch_add(l.size(), std::sync::atomic::Ordering::Relaxed);
+            unsafe { std::alloc::System.alloc(l) }
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: std::alloc::Layout) {
+            LIVE.fetch_sub(l.size(), std::sync::atomic::Ordering::Relaxed);
+            unsafe { std::alloc::System.dealloc(p, l) }
+        }
+    }
+    #[global_allocator]
+    static A: Counting = Counting;
+    fn live_mb() -> f32 {
+        LIVE.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1_048_576.0
+    }
+
     fn rss_mb() -> f32 {
         std::fs::read_to_string("/proc/self/status").ok().and_then(|t| t.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1).and_then(|n| n.parse::<f32>().ok()))).map_or(0.0, |kb| kb / 1024.0)
     }
@@ -5700,7 +5719,7 @@ mod ui_tests {
         let t = std::time::Instant::now();
         app.st.open_game(&data).unwrap();
         println!("  відкрито: {} рядків за {:.2} с", app.st.row_count(0), t.elapsed().as_secs_f32());
-        println!("  ПАМ'ЯТЬ після відкриття: {:.0} МБ", rss_mb());
+        println!("  ПАМ'ЯТЬ після відкриття: {:.0} МБ (живих у купі {:.0} МБ)", rss_mb(), live_mb());
         let t = std::time::Instant::now();
         for r in (0..app.st.row_count(0)).step_by(3) {
             app.st.edit(0, r, "Переклад рядка");

@@ -794,6 +794,7 @@ fn plain_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let t = std::time::Instant::now();
+        self.st.save_wait();
         if self.st.dirty {
             let _ = self.st.save_project();
         }
@@ -905,14 +906,26 @@ impl App {
         // автозбереження: не рідше за раз на 20 с, коли є зміни
         if self.st.dirty && self.last_save.elapsed().as_secs() >= 20 {
             let t = std::time::Instant::now();
-            self.message = match self.st.save_project() {
-                Ok(_) => "Автозбережено".into(),
-                Err(e) => e,
-            };
-            self.last_save = std::time::Instant::now();
-            if t.elapsed().as_millis() >= 150 {
-                perf_log(&format!("автозбереження {} мс", t.elapsed().as_millis()));
+            if let Err(e) = self.st.save_start() {
+                self.message = e;
             }
+            self.last_save = std::time::Instant::now();
+            if t.elapsed().as_millis() >= 100 {
+                perf_log(&format!("запуск автозбереження (копія даних) {} мс", t.elapsed().as_millis()));
+            }
+        }
+        // кінець фонового збереження: повідомлення й рядок стану оновлюються, вікно ніколи не чекало диска
+        if let Some(res) = self.st.save_poll() {
+            match res {
+                Ok(_) => self.message = "Автозбережено".into(),
+                Err(e) => {
+                    self.message = format!("Не вдалося зберегти проєкт: {e}");
+                    perf_log(&format!("помилка збереження: {e}"));
+                }
+            }
+        }
+        if self.st.saving() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 100 }));
         }
         ctx.request_repaint_after(std::time::Duration::from_secs(5));
         // тло оболонки під картками й між ними
@@ -1435,6 +1448,10 @@ impl App {
         if self.st.syncing() {
             items.push(ToastItem { text: "Синхронізація: обмін змінами з іншими".into(), age: 0.0, life: f32::INFINITY, undoable: false, busy: true });
         }
+        // збереження, що триває понад секунду (великий проєкт чи повільний диск), теж видно окремою карткою
+        if self.st.saving_for().is_some_and(|d| d.as_secs_f32() > 1.0) {
+            items.push(ToastItem { text: "Зберігаю проєкт: записую зміни на диск".into(), age: 0.0, life: f32::INFINITY, undoable: false, busy: true });
+        }
         let n_busy = items.len();
         items.extend(self.toasts.iter().cloned());
         if items.is_empty() {
@@ -1896,7 +1913,9 @@ impl App {
                 let now = chrono::Utc::now().timestamp_millis() as f64;
                 if self.st.is_open() {
                     // збереження
-                    let (dot, text) = if self.st.dirty {
+                    let (dot, text) = if self.st.saving() {
+                        (INFO, "Зберігаю…".to_string())
+                    } else if self.st.dirty {
                         (WARN, "Є незбережені зміни".to_string())
                     } else if let Some(ms) = self.st.saved_ms {
                         let t = chrono::DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&chrono::Local).format("%H:%M:%S").to_string()).unwrap_or_default();
@@ -1908,7 +1927,7 @@ impl App {
                     let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
                     ui.painter().circle_filled(r.center(), 3.5, dot);
                     ui.add_space(-8.0);
-                    ui.label(small(text, if dot == OK { OK } else { WARN }));
+                    ui.label(small(text, if dot == OK { OK } else if dot == INFO { MUTE } else { WARN }));
                     if let Some(f) = self.st.file {
                         ui.label(small(self.st.format_label(f).to_string(), MUTE));
                         let stem = self.st.file_names().get(f).cloned().unwrap_or_default().trim_end_matches(".json").to_string();
@@ -5844,6 +5863,20 @@ mod ui_tests {
         app.st.open_game(&data).unwrap();
         println!("  відкрито: {} рядків за {:.2} с", app.st.row_count(0), t.elapsed().as_secs_f32());
         println!("  ПАМ'ЯТЬ після відкриття: {:.0} МБ (живих у купі {:.0} МБ)", rss_mb(), live_mb());
+        app.st.edit(0, 0, "x");
+        let t = std::time::Instant::now();
+        app.st.save_project().unwrap();
+        println!("  збереження проєкту (100 тис. рядків): {:.0} мс", t.elapsed().as_secs_f32() * 1000.0);
+        app.st.edit(0, 1, "y");
+        let t = std::time::Instant::now();
+        app.st.save_start().unwrap();
+        println!("  фонове збереження: вікно чекає лише {:.0} мс (перший раз зі знімком)", t.elapsed().as_secs_f32() * 1000.0);
+        app.st.save_wait();
+        app.st.edit(0, 2, "z");
+        let t = std::time::Instant::now();
+        app.st.save_start().unwrap();
+        println!("  фонове збереження, повторне: вікно чекає лише {:.0} мс", t.elapsed().as_secs_f32() * 1000.0);
+        app.st.save_wait();
         let t = std::time::Instant::now();
         for r in (0..app.st.row_count(0)).step_by(3) {
             app.st.edit(0, r, "Переклад рядка");
@@ -6395,6 +6428,39 @@ mod ui_tests {
         h.run();
         h.run();
         h.render().unwrap().save(out.join("t1-toasts.png")).unwrap();
+    }
+
+    /// Автозбереження йде у фоні: вікно не чекає запису, результат забирається пізніше, проєкт на диску повний (з знімком рядків гри), а зміни під час запису зберігаються наступним кроком.
+    #[test]
+    fn autosave_runs_in_the_background_and_writes_a_complete_project() {
+        let data = game("bgsave");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.edit(0, 0, "Перший переклад");
+        assert!(app.st.dirty);
+        app.st.save_start().unwrap();
+        assert!(app.st.saving() && !app.st.dirty, "запис пішов у фон, зміни вважаються зафіксованими");
+        // зміна під час запису: наступне збереження стартує само
+        app.st.edit(0, 1, "Другий переклад");
+        app.st.save_start().unwrap();
+        let mut done = 0;
+        for _ in 0..400 {
+            if app.st.save_poll().is_some_and(|r| r.is_ok()) {
+                done += 1;
+            }
+            if !app.st.saving() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(done >= 1 && !app.st.saving() && !app.st.dirty, "збережено");
+        let path = state::folder_project_path(app.st.dir.as_ref().unwrap());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("Перший переклад") && text.contains("Другий переклад") && text.contains("\"snapshot\""));
+        // файл читається назад як проєкт
+        let mut again = App::default();
+        again.st.open_game(&data).unwrap();
+        assert_eq!(again.st.target_of(0, 0), "Перший переклад");
     }
 
     /// Справжнє натискання миші в точці (на відміну від `click()`, що йде через доступність і не змінює фокус).

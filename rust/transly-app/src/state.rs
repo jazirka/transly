@@ -263,6 +263,12 @@ pub struct AppState {
     pub last_note: String,
     qa_cache: std::cell::RefCell<QaCache>,
     pub game_raw: Vec<(String, String)>,
+    /// Збереження проєкту в окремому потоці: результат (шлях чи помилка) забирає `save_poll`
+    save_rx: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
+    save_again: bool,
+    save_started: Option<std::time::Instant>,
+    /// Знімок рядків гри вже як текст JSON: рядки гри між збереженнями не змінюються, тож збирається раз (скидається, коли гру перечитано)
+    snapshot_text: Option<std::sync::Arc<String>>,
     pub dirty: bool,
     pub filter: Filter,
     pub search: String,
@@ -287,7 +293,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -297,7 +303,7 @@ fn project_path(dir: &Path, name: &str) -> PathBuf {
 }
 
 /// Назва файлу проєкту береться з теки гри (не з назви проєкту, яку можна змінити чи імпортувати зі старої програми): так проєкт пишеться туди ж, звідки відкривається.
-fn folder_project_path(dir: &Path) -> PathBuf {
+pub(crate) fn folder_project_path(dir: &Path) -> PathBuf {
     let name = name_from_folder(&dir.to_string_lossy());
     project_path(dir, &if name.is_empty() { "Новий проєкт".to_string() } else { name })
 }
@@ -829,6 +835,7 @@ impl AppState {
             reconcile(&v.units, entries, now_ms());
         }
         self.views = views;
+        self.snapshot_text = None;
         *self.link_index.borrow_mut() = None;
         *self.links_cache.borrow_mut() = None;
         self.file = cur.and_then(|n| self.views.iter().position(|v| v.name == n)).or(if self.views.is_empty() { None } else { Some(0) });
@@ -929,6 +936,7 @@ impl AppState {
         let n = views.len();
         self.game_raw = files;
         self.views = views;
+        self.snapshot_text = None;
         *self.link_index.borrow_mut() = None;
         *self.links_cache.borrow_mut() = None;
         self.project = Some(project);
@@ -3595,7 +3603,95 @@ impl AppState {
     }
 
     /// Записує `transly-project.json` поруч із текою гри (не всередині неї).
+    /// Іде збереження в окремому потоці.
+    pub fn saving(&self) -> bool {
+        self.save_rx.is_some()
+    }
+
+    /// Скільки триває поточне збереження.
+    pub fn saving_for(&self) -> Option<std::time::Duration> {
+        self.save_rx.as_ref().and(self.save_started).map(|t| t.elapsed())
+    }
+
+    fn snapshot_text(&mut self) -> std::sync::Arc<String> {
+        if let Some(t) = &self.snapshot_text {
+            return t.clone();
+        }
+        let snap: indexmap::IndexMap<&str, &[Unit]> = self.views.iter().map(|v| (v.name.as_str(), v.units.as_slice())).collect();
+        let t = std::sync::Arc::new(serde_json::to_string(&snap).unwrap_or_else(|_| "{}".into()));
+        self.snapshot_text = Some(t.clone());
+        t
+    }
+
+    /// Запускає збереження проєкту у фоні (вікно не чекає запису на диск): у потік іде копія даних. Ще не завершене збереження не дублюється, а запам'ятовується «ще раз».
+    pub fn save_start(&mut self) -> Result<(), String> {
+        if self.save_rx.is_some() {
+            self.save_again = true;
+            return Ok(());
+        }
+        let snap = self.snapshot_text();
+        let (Some(p), Some(dir)) = (self.project.as_ref(), &self.dir) else { return Err("Проєкт не відкрито".into()) };
+        let path = folder_project_path(dir);
+        let mut copy = p.clone();
+        copy.snapshot = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = (|| {
+                let mut text = serialize(&copy);
+                // знімок рядків гри вписується в кінець (порядок ключів у JSON не важливий)
+                if text.ends_with('}') {
+                    text.pop();
+                    text.push_str(",\"snapshot\":");
+                    text.push_str(&snap);
+                    text.push('}');
+                }
+                // спершу тимчасовий файл, потім заміна: збій посеред запису не псує проєкт
+                let tmp = path.with_extension("json.tmp");
+                std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+                std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+                Ok(path.to_string_lossy().to_string())
+            })();
+            let _ = tx.send(res);
+        });
+        self.save_rx = Some(rx);
+        self.save_started = Some(std::time::Instant::now());
+        self.dirty = false;
+        Ok(())
+    }
+
+    /// Забирає результат фонового збереження, коли воно скінчилось; після помилки зміни знову вважаються незбереженими. Якщо за час запису були нові зміни, одразу запускає наступне.
+    pub fn save_poll(&mut self) -> Option<Result<String, String>> {
+        let res = match self.save_rx.as_ref()?.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("Збереження перервано".to_string()),
+        };
+        self.save_rx = None;
+        self.save_started = None;
+        match &res {
+            Ok(_) => self.saved_ms = Some(now_ms()),
+            Err(_) => self.dirty = true,
+        }
+        if std::mem::take(&mut self.save_again) && self.dirty {
+            let _ = self.save_start();
+        }
+        Some(res)
+    }
+
+    /// Дочекатися кінця фонового збереження (перед синхронним, на виході).
+    pub fn save_wait(&mut self) {
+        if let Some(rx) = self.save_rx.take() {
+            match rx.recv() {
+                Ok(Ok(_)) => self.saved_ms = Some(now_ms()),
+                _ => self.dirty = true,
+            }
+            self.save_started = None;
+            self.save_again = false;
+        }
+    }
+
     pub fn save_project(&mut self) -> Result<String, String> {
+        self.save_wait();
         let (Some(p), Some(dir)) = (self.project.as_mut(), &self.dir) else { return Err("Проєкт не відкрито".into()) };
         let path = folder_project_path(dir);
         let snap: indexmap::IndexMap<&str, &[Unit]> = self.views.iter().map(|v| (v.name.as_str(), v.units.as_slice())).collect();

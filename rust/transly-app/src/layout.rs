@@ -6,6 +6,8 @@ use super::*;
 use state::Pic;
 
 const CARD_R: u8 = 12;
+/// Найбільша сторона мініатюри картинки гри в таблиці й плитках (повний розмір — лише у великому перегляді).
+const PIC_THUMB_MAX: u32 = 384;
 /// Виділення (біле 15 % на тлі картки) і рамка картки (біле 16 %) суцільними кольорами: без прозорості, щоб рендер у тестах і у вікні збігався.
 const SEL_GRAY: Color32 = Color32::from_rgb(64, 64, 67);
 const CARD_LINE: Color32 = Color32::from_rgb(66, 67, 70);
@@ -2464,18 +2466,42 @@ impl App {
         if let Some(t) = self.pic_tex.get(&key) {
             return t.clone();
         }
-        let tex = self.build_pic(ctx, pic, &key);
+        let tex = self.build_pic(ctx, pic, &key, PIC_THUMB_MAX);
+        // кеш не росте безмежно: коли картинок забагато, він скидається й набирається знову з того, що на екрані
+        if self.pic_tex.len() >= 200 {
+            self.pic_tex.clear();
+        }
         self.pic_tex.insert(key, tex.clone());
         tex
     }
 
-    fn build_pic(&self, ctx: &egui::Context, pic: &Pic, key: &str) -> Option<egui::TextureHandle> {
+    /// Повнорозмірна текстура для великого перегляду: одна на раз, звільняється, коли перегляд закрито чи картинка змінилась.
+    pub(crate) fn pic_texture_full(&mut self, ctx: &egui::Context, pic: &Pic) -> Option<egui::TextureHandle> {
+        let key = format!("full:{pic:?}");
+        if let Some((k, t)) = &self.pic_full {
+            if *k == key {
+                return Some(t.clone());
+            }
+        }
+        let tex = self.build_pic(ctx, pic, &key, u32::MAX)?;
+        self.pic_full = Some((key, tex.clone()));
+        Some(tex)
+    }
+
+    fn build_pic(&self, ctx: &egui::Context, pic: &Pic, key: &str, cap: u32) -> Option<egui::TextureHandle> {
         let load = |rel: &str| self.st.game_image(rel).and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
         let crop = |img: &image::RgbaImage, x: u32, y: u32, w: u32, h: u32| -> Option<egui::ColorImage> {
             if w == 0 || h == 0 || x + w > img.width() || y + h > img.height() {
                 return None;
             }
             let sub = image::imageops::crop_imm(img, x, y, w, h).to_image();
+            // у таблиці й плитках повні 1920×1080 ні до чого: зменшуємо (кожна повна картинка — це ≈8 МБ у пам'яті двічі)
+            if w.max(h) > cap {
+                let k = cap as f32 / w.max(h) as f32;
+                let (nw, nh) = (((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1));
+                let small = image::imageops::resize(&sub, nw, nh, image::imageops::FilterType::Triangle);
+                return Some(egui::ColorImage::from_rgba_unmultiplied([nw as usize, nh as usize], small.as_raw()));
+            }
             Some(egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], sub.as_raw()))
         };
         let color = match pic {

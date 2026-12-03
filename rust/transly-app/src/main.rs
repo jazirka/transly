@@ -73,6 +73,21 @@ fn toast_life(text: &str, kind: u8, undoable: bool) -> f32 {
     (base + extra + if undoable { 2.0 } else { 0.0 }).min(15.0)
 }
 
+/// Рядок у `perf.log` (до 200 КБ, далі файл починається заново); у тестах нічого не пише.
+fn perf_log(line: &str) {
+    if cfg!(test) {
+        return;
+    }
+    let Some(path) = state::local_file("perf.log") else { return };
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 200_000) {
+        let _ = std::fs::remove_file(&path);
+    }
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(f, "{} {line}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+    }
+}
+
 /// Вид сповіщення за текстом: 2 — помилка, 1 — успіх, 0 — звичайне.
 fn toast_kind(text: &str) -> u8 {
     let t = text.to_lowercase();
@@ -158,6 +173,8 @@ struct App {
     was_edit: u8,
     /// Картинки гри (піктограми, обличчя, вороги) як текстури; None — файлу в теці гри немає.
     pic_tex: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    /// Повнорозмірна картинка великого перегляду (одна; звільняється з його закриттям)
+    pic_full: Option<(String, egui::TextureHandle)>,
     /// Вікно «Тексти плагінів»: вибрані назви команд.
     plug_win: Option<std::collections::BTreeSet<String>>,
     upd: UpdUi,
@@ -360,7 +377,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, pic_inline: false, left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, pics_auto: Default::default(), comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, pic_inline: false, left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, pics_auto: Default::default(), comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -776,9 +793,11 @@ fn plain_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        let t = std::time::Instant::now();
         if self.st.dirty {
             let _ = self.st.save_project();
         }
+        perf_log(&format!("вихід: збереження {} мс", t.elapsed().as_millis()));
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -855,7 +874,17 @@ impl App {
     }
 
     /// Один кадр інтерфейсу (окремо від `eframe`, щоб його можна було ганяти в тестах).
+    /// Кадр із сторожем: повільні кадри (понад 250 мс) і автозбереження дописуються в `perf.log` поруч із налаштуваннями (`%LOCALAPPDATA%\\Transly`), щоб причину гальм можна було прочитати з файлу.
     fn frame(&mut self, ctx: &egui::Context) {
+        let t = std::time::Instant::now();
+        self.frame_inner(ctx);
+        let ms = t.elapsed().as_millis();
+        if ms >= 250 {
+            perf_log(&format!("кадр {ms} мс (рядків у файлі {}, вікно {:?})", self.st.file.map_or(0, |f| self.st.row_count(f)), ctx.screen_rect().size()));
+        }
+    }
+
+    fn frame_inner(&mut self, ctx: &egui::Context) {
         theme::sync_weights(ctx);
         // ширини колонок цього кадру: закрита колонка не займає місця, і полотно розтягується
         let right_open = self.right_secs[usize::from(self.focus && !self.scene_mode)].iter().any(|b| *b);
@@ -875,11 +904,15 @@ impl App {
         }
         // автозбереження: не рідше за раз на 20 с, коли є зміни
         if self.st.dirty && self.last_save.elapsed().as_secs() >= 20 {
+            let t = std::time::Instant::now();
             self.message = match self.st.save_project() {
                 Ok(_) => "Автозбережено".into(),
                 Err(e) => e,
             };
             self.last_save = std::time::Instant::now();
+            if t.elapsed().as_millis() >= 150 {
+                perf_log(&format!("автозбереження {} мс", t.elapsed().as_millis()));
+            }
         }
         ctx.request_repaint_after(std::time::Duration::from_secs(5));
         // тло оболонки під картками й між ними
@@ -4278,6 +4311,38 @@ mod ui_tests {
         assert!(h.state().pic_tex.get("picture:potion_big").is_some_and(|t| t.is_none()));
     }
 
+    /// Великі картинки в таблиці й плитках зменшуються (економія пам'яті: повна 1920×1080 — це ≈8 МБ двічі), а великий перегляд бере повний розмір.
+    #[test]
+    fn big_pictures_are_shrunk_for_tiles_and_full_size_only_in_the_viewer() {
+        let base = std::env::temp_dir().join(format!("transly-ui-picthumb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(root.join("img").join("pictures")).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"Potion","description":"Heals","iconIndex":0,"note":"<Picture: huge>"}]"#).unwrap();
+        image::RgbaImage::from_pixel(1920, 1080, image::Rgba([30, 120, 200, 255])).save(root.join("img").join("pictures").join("huge.png")).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let fi = app.st.file_names().iter().position(|n| n == "Items.json").unwrap();
+        app.st.file = Some(fi);
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let size = h.state().pic_tex.get("picture:huge").and_then(|t| t.as_ref()).map(|t| t.size()).expect("мініатюра є");
+        assert_eq!(size, [384, 216], "мініатюра зменшена зі збереженням пропорцій");
+        h.get_by_label("Відкрити картинку на весь екран").click();
+        h.run();
+        h.run();
+        let full = h.state().pic_full.as_ref().map(|(_, t)| t.size()).expect("повний розмір у перегляді");
+        assert_eq!(full, [1920, 1080]);
+        h.get_by_label("Закрити (Esc)").click();
+        h.run();
+        h.run();
+        assert!(h.state().pic_full.is_none(), "повна текстура звільнена після закриття");
+    }
+
     /// Картинки рядка: розділ «Картинки» справа вмикається сам, коли вибрано рядок із картинками; плитки-мініатюри перемикають прев'ю, у таблиці є колонка мініатюр,
     /// «⤢» відкриває повний екран, де стрілки листають, «+»/«−»/×N міняють масштаб, а Esc закриває.
     #[test]
@@ -5704,6 +5769,65 @@ mod ui_tests {
 
     fn rss_mb() -> f32 {
         std::fs::read_to_string("/proc/self/status").ok().and_then(|t| t.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| l.split_whitespace().nth(1).and_then(|n| n.parse::<f32>().ok()))).map_or(0.0, |kb| kb / 1024.0)
+    }
+
+    /// Вимір на проєкті, схожому на справжній (178 файлів: карти, CommonEvents 5,6 тис., Troops 8,7 тис.): час кадрів і пам'ять. `cargo test -p transly-app --release big_project_frames -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn big_project_frames() {
+        let base = std::env::temp_dir().join(format!("transly-ui-bigproj-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("Termina").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let head = r#"{"code":101,"indent":0,"parameters":["",0,0,2,"Narrator"]}"#;
+        let cmd = |t: &str| format!(r#"{{"code":401,"indent":0,"parameters":["{t}"]}}"#);
+        let ev = |i: usize, lines: usize| {
+            let l: Vec<String> = (0..lines).map(|k| cmd(&format!("Line {k} of event {i}: the wind howls through the broken windows and you feel watched \\C[2]by something\\C[0]."))).collect();
+            format!(r#"{{"id":{i},"name":"Ev{i}","list":[{head},{},{{"code":0,"indent":0,"parameters":[]}}]}}"#, l.join(","))
+        };
+        let common: Vec<String> = (1..=5600).map(|i| ev(i, 1)).collect();
+        std::fs::write(data.join("CommonEvents.json"), format!("[null,{}]", common.join(","))).unwrap();
+        let troops: Vec<String> = (1..=2900).map(|i| format!(r#"{{"id":{i},"name":"Troop {i}","members":[],"pages":[{{"conditions":{{}},"span":0,"list":[{head},{},{},{},{{"code":0,"indent":0,"parameters":[]}}]}}]}}"#, cmd(&format!("Troop {i} says hello number one")), cmd(&format!("Troop {i} says hello number two")), cmd(&format!("Troop {i} says hello number three")))).collect();
+        std::fs::write(data.join("Troops.json"), format!("[null,{}]", troops.join(","))).unwrap();
+        for m in 1..=170 {
+            let evs: Vec<String> = (1..=30).map(|e| {
+                let l: Vec<String> = (0..4).map(|k| cmd(&format!("Map {m} event {e} line {k}: the wind howls through the broken windows."))).collect();
+                format!(r#"{{"id":{e},"name":"EV{e}","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{head},{},{{"code":0,"indent":0,"parameters":[]}}]}}]}}"#, l.join(","))
+            }).collect();
+            std::fs::write(data.join(format!("Map{m:03}.json")), format!(r#"{{"displayName":"Map {m}","events":[null,{}]}}"#, evs.join(","))).unwrap();
+        }
+        let mut app = App::default();
+        let t = std::time::Instant::now();
+        let r = app.st.open_game(&data);
+        println!("  open_game: {r:?}");
+        println!("  відкрито за {:.2} с; пам'ять {:.0} МБ (куча {:.0} МБ)", t.elapsed().as_secs_f32(), rss_mb(), live_mb());
+        let mut h = harness(app);
+        let frame = |h: &mut Harness<'static, App>, what: &str| {
+            let t = std::time::Instant::now();
+            h.run();
+            println!("  {what}: {:.0} мс; пам'ять {:.0} МБ (куча {:.0} МБ)", t.elapsed().as_secs_f32() * 1000.0, rss_mb(), live_mb());
+        };
+        frame(&mut h, "перший кадр");
+        for i in 0..4 {
+            frame(&mut h, &format!("кадр {}", i + 2));
+        }
+        let n = h.state().st.file_names().len();
+        println!("  файлів {n}");
+        let troops_i = h.state().st.file_names().iter().position(|n| n.starts_with("Troops")).unwrap();
+        h.state_mut().st.file = Some(troops_i);
+        h.state_mut().st.row = Some(0);
+        frame(&mut h, "відкрито Troops");
+        for i in 0..4 {
+            frame(&mut h, &format!("Troops кадр {}", i + 2));
+        }
+        // вихід: збереження змін і знищення стану не мають зависати
+        h.state_mut().st.edit(troops_i, 0, "Зміна перед виходом");
+        let t = std::time::Instant::now();
+        eframe::App::on_exit(h.state_mut(), None);
+        println!("  on_exit зі збереженням: {:.0} мс", t.elapsed().as_secs_f32() * 1000.0);
+        let t = std::time::Instant::now();
+        drop(h);
+        println!("  знищення застосунку: {:.0} мс", t.elapsed().as_secs_f32() * 1000.0);
     }
 
     #[test]

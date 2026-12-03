@@ -263,10 +263,14 @@ impl App {
 
     /// Повноекранний перегляд: стрілки й ←/→ листають картинки рядка, «+», «−», колесо, ×1 ×2 ×4 ×8 міняють масштаб, «Вмістити», фон, Esc закриває.
     pub(crate) fn pic_viewer(&mut self, ctx: &egui::Context) {
-        let Some(mut v) = self.pic_view else { return };
+        let Some(mut v) = self.pic_view else {
+            self.pic_full = None;
+            return;
+        };
         let items = self.current_pics(ctx);
         if items.is_empty() {
             self.pic_view = None;
+            self.pic_full = None;
             return;
         }
         v.idx = v.idx.min(items.len() - 1);
@@ -277,7 +281,7 @@ impl App {
         let wheel = ctx.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta).y);
         let stage_h = screen.height() - 46.0 - 46.0;
         let stage_w = screen.width();
-        let (t_idx, tex) = (v.idx, items[v.idx].1.clone());
+        let (t_idx, tex) = (v.idx, self.pic_texture_full(ctx, &items[v.idx].0).unwrap_or_else(|| items[v.idx].1.clone()));
         let sz = tex.size_vec2();
         let fit = fit_scale(sz, vec2(stage_w - 40.0, stage_h - 40.0));
         let k = if v.zoom <= 0.0 { fit } else { v.zoom };

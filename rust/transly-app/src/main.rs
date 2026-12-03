@@ -650,6 +650,9 @@ pub(crate) fn menu_style(ui: &mut egui::Ui) {
     v.widgets.hovered.weak_bg_fill = over_color(PANEL, Color32::WHITE, 0.07);
     v.widgets.hovered.bg_fill = over_color(PANEL, Color32::WHITE, 0.07);
     v.widgets.open.weak_bg_fill = over_color(PANEL, Color32::WHITE, 0.07);
+    // вибраний пункт: ледь помітна заливка кольору теми й текст кольору теми (а не суцільна яскрава смуга)
+    v.selection.bg_fill = over_color(PANEL, accent(), 0.16);
+    v.selection.stroke = Stroke::new(1.0_f32, accent_text());
 }
 
 /// Розділювач у меню (`.msep`): лінія 1 `#43454a`, поля 5 зверху й знизу, 8 з боків.
@@ -1210,8 +1213,6 @@ impl App {
                     if icons::button(ui, "keys", "Гарячі клавіші", false, MUTE).clicked() {
                         self.keys_win = !self.keys_win;
                     }
-                    let resp = icons::button(ui, "sliders", "Дії: масові дії, скасування, автозаповнення, пошук і заміна", false, MUTE);
-                    pop(ui, &resp, "actpop", |ui| self.menu_actions(ui));
                     // сповіщення: як у старому дзвоник між «Запустити» і «Дії», з числом пунктів
                     let bell = icons::button(ui, "bell", "Сповіщення: що потребує уваги й що змінили інші", false, MUTE);
                     let (count, bad) = self.st.inbox.badge();
@@ -1679,6 +1680,8 @@ impl App {
 
     fn menu_tools(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
+            ui.menu_button("Масові дії", |ui| self.menu_actions(ui));
+            menu_sep(ui);
             if mi(ui, if self.st.syncing() { "Синхронізація триває…" } else { "Синхронізація через GitHub…" }, self.st.is_open()).clicked() {
                 self.act_sync();
                 ui.close_menu();
@@ -1961,26 +1964,28 @@ impl App {
                     // знайдено нову збірку — одна кнопка: завантажити, підмінити файл і запустити знову
                     if self.upd.latest.as_ref().is_some_and(|l| l.newer && l.asset.is_some()) {
                         let busy = self.upd.rx.is_some();
-                        let g = ui.painter().layout_no_wrap(if busy { "Оновлюю…".to_string() } else { "Є нова версія · Оновити".to_string() }, ip(11.5), Color32::WHITE);
-                        let lead = if busy { 18.0 } else { 0.0 };
-                        let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0 + lead, 20.0), Sense::click());
-                        let base = if busy { over_color(BG, accent(), 0.5) } else if resp.hovered() { accent_hover() } else { accent_solid() };
-                        ui.painter().rect_filled(r, CornerRadius::same(8), base);
-                        if busy {
-                            // «Оновлюю…»: світла смуга біжить кнопкою, ліворуч крутиться коло
-                            let t = ui.input(|i| i.time) as f32;
-                            let p = (t * 0.9).fract();
-                            let cx = r.left() - 20.0 + (r.width() + 40.0) * p;
-                            let band = Rect::from_min_max(pos2(cx - 18.0, r.top()), pos2(cx + 18.0, r.bottom())).intersect(r);
-                            ui.painter().with_clip_rect(r).rect_filled(band, CornerRadius::ZERO, theme::over(base, Color32::WHITE, 0.16));
-                            let c = pos2(r.left() + 10.0 + 4.0, r.center().y);
-                            let a0 = t * 5.5;
-                            let pts: Vec<egui::Pos2> = (0..=14).map(|k| { let a = a0 + k as f32 * 0.28; c + vec2(a.cos(), a.sin()) * 5.0 }).collect();
-                            ui.painter().add(egui::Shape::line(pts, Stroke::new(1.6_f32, Color32::WHITE)));
-                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 16 }));
-                        }
-                        ui.painter().galley(pos2(r.left() + 10.0 + lead, r.center().y - g.size().y / 2.0), g, Color32::WHITE);
+                        // у стилі рядка стану: текст кольору теми зі значком, без заливки; під час оновлення — маленьке коло, що крутиться
+                        let label = if busy { "Оновлюю…" } else { "Є нова версія · Оновити" };
+                        let g = ui.painter().layout_no_wrap(label.to_string(), ip(11.0), accent_text());
+                        let lead = 15.0;
+                        let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + lead + 8.0, 20.0), Sense::click());
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, !busy, "Оновити застосунок"));
+                        if resp.hovered() && !busy {
+                            ui.painter().rect_filled(r, CornerRadius::same(6), GHOST_HOVER);
+                        }
+                        let c = pos2(r.left() + 4.0 + 5.0, r.center().y);
+                        if busy {
+                            let t = ui.input(|i| i.time) as f32;
+                            let pts: Vec<egui::Pos2> = (0..=14).map(|k| { let a = t * 5.5 + k as f32 * 0.28; c + vec2(a.cos(), a.sin()) * 4.5 }).collect();
+                            ui.painter().add(egui::Shape::line(pts, Stroke::new(1.5_f32, accent_text())));
+                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 16 }));
+                        } else {
+                            ui.painter().circle_filled(c, 3.0, accent_text());
+                        }
+                        ui.painter().galley(pos2(r.left() + 4.0 + lead, r.center().y - g.size().y / 2.0), g.clone(), accent_text());
+                        if resp.hovered() && !busy {
+                            ui.painter().hline((r.left() + 4.0 + lead)..=(r.left() + 4.0 + lead + g.size().x), r.center().y + g.size().y / 2.0, Stroke::new(1.0_f32, accent_text()));
+                        }
                         if resp.on_hover_text("Завантажити нову збірку, замінити файл і запустити застосунок знову (проєкт буде збережено)").clicked() && !busy {
                             self.update_download();
                         }

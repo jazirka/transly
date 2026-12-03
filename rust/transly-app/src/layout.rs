@@ -120,8 +120,18 @@ fn mini_icon(ui: &mut egui::Ui, center: egui::Pos2, name: &str, id: &str) -> egu
     if resp.hovered() {
         ui.painter().rect_filled(r, CornerRadius::same(8), GHOST_HOVER);
     }
-    icons::paint(ui, Rect::from_center_size(center, vec2(14.0, 14.0)), name, if resp.hovered() { TEXT } else { MUTE });
+    let ink = if resp.hovered() { TEXT } else { MUTE };
+    if name == "minus" {
+        paint_dash(ui, center, ink);
+    } else {
+        icons::paint(ui, Rect::from_center_size(center, vec2(14.0, 14.0)), name, ink);
+    }
     resp
+}
+
+/// «—» суцільним штрихом тієї ж ваги, що й крапки «⋮» (значок-штрих малювався блідіше за круглі крапки).
+fn paint_dash(ui: &egui::Ui, c: egui::Pos2, ink: Color32) {
+    ui.painter().rect_filled(Rect::from_center_size(c, vec2(10.0, 2.8)), CornerRadius::same(1), ink);
 }
 
 /// «Таблетка» нитки: крапка кольору терміна, слово → переклад (або «ще не перекладено» курсивом).
@@ -603,7 +613,7 @@ impl App {
             if hide.hovered() {
                 ui.painter().rect_filled(hide_r, CornerRadius::same(8), GHOST_HOVER);
             }
-            icons::paint(ui, Rect::from_center_size(hide_r.center(), vec2(14.0, 14.0)), "minus", if hide.hovered() { TEXT } else { MUTE });
+            paint_dash(ui, hide_r.center(), if hide.hovered() { TEXT } else { MUTE });
         }
         let hide_clicked = hide.clicked();
         let mut left_edge = h.right() - 32.0;
@@ -1657,46 +1667,7 @@ impl App {
             self.win_focus = Some(1);
         }
         let searching = table && (self.win_search[1] || !q_empty);
-        let pop_id = ui.make_persistent_id("fh-pop");
-        let show_menu = table && (ui.rect_contains_pointer(hd) || searching || ui.memory(|m| m.is_popup_open(pop_id)));
-        let mut right_edge = hd.right() - 8.0;
-        if table {
-            let c = pos2(hd.right() - 20.0, hd.center().y);
-            let r = Rect::from_center_size(c, vec2(24.0, 24.0));
-            let resp = ui.interact(r, ui.id().with("fh-menu"), Sense::click());
-            if show_menu {
-                if resp.hovered() {
-                    ui.painter().rect_filled(r, CornerRadius::same(8), GHOST_HOVER);
-                }
-                let ink = if resp.hovered() { TEXT } else { MUTE };
-                for dy in [-4.5_f32, 0.0, 4.5] {
-                    ui.painter().circle_filled(c + vec2(0.0, dy), 1.4, ink);
-                }
-                if !q_empty {
-                    ui.painter().circle_filled(pos2(r.right() - 3.0, r.top() + 5.0), 3.0, accent());
-                }
-            }
-            let resp = resp.on_hover_text("Пошук у цьому вікні");
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Меню вікна «Таблиця»: пошук"));
-            let mut act = 0u8;
-            pop(ui, &resp, "fh-pop", |ui| {
-                if mi(ui, "Знайти  (Ctrl+F)", true).clicked() {
-                    act = 1;
-                }
-                if mi(ui, "Скинути пошук", !q_empty || self.win_search[1]).clicked() {
-                    act = 2;
-                }
-            });
-            match act {
-                1 => {
-                    self.win_search[1] = true;
-                    self.win_focus = Some(1);
-                }
-                2 => self.clear_win_search(1),
-                _ => {}
-            }
-            right_edge = c.x - 18.0;
-        }
+        let right_edge = hd.right() - 8.0;
         // єдине поле пошуку й фільтрів (мітки в самому полі); відкрите накриває назву
         let mut title_limit = right_edge;
         if table {
@@ -1726,7 +1697,9 @@ impl App {
         let pill = Rect::from_min_size(pos2(x, hd.center().y - 12.0), vec2(8.0 + 14.0 + 6.0 + mg.size().x + 6.0 + 10.0 + 8.0, 24.0));
         let presp = ui.interact(pill, ui.id().with("mode-pill"), Sense::click());
         presp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Режим перегляду"));
-        pc.rect_filled(pill, CornerRadius::same(7), if presp.hovered() { over_color(PANEL, Color32::WHITE, 0.14) } else { over_color(PANEL, Color32::WHITE, 0.08) });
+        if presp.hovered() {
+            pc.rect_filled(pill, CornerRadius::same(7), over_color(PANEL, Color32::WHITE, 0.10));
+        }
         if pc.clip_rect().intersects(pill) {
             icons::paint(ui, Rect::from_center_size(pos2(pill.left() + 8.0 + 7.0, pill.center().y), vec2(14.0, 14.0)), mic, Color32::WHITE);
             pc.galley(pos2(pill.left() + 8.0 + 14.0 + 6.0, pill.center().y - mg.size().y / 2.0), mg.clone(), Color32::WHITE);
@@ -1913,6 +1886,8 @@ impl App {
         }
         // вибір фільтра
         let counts = self.st.filter_counts(f);
+        let any_filter = self.st.filter != Filter::All || self.st.speaker_filter.is_some() || self.st.len_filter != 0 || self.st.rows_filter.is_some() || self.st.group_filter.is_some();
+        let mut reset_all = false;
         pop(ui, &add_resp, "tf-pop", |ui| {
             ui.label(RichText::new("Статус").color(MUTE).size(11.0));
             for (i, flt) in Filter::ALL.iter().enumerate() {
@@ -1941,7 +1916,19 @@ impl App {
                     self.st.len_filter = i as u8;
                 }
             }
+            menu_sep(ui);
+            if mi(ui, "Скинути всі фільтри", any_filter).clicked() {
+                reset_all = true;
+            }
         });
+        if reset_all {
+            self.st.filter = Filter::All;
+            self.st.speaker_filter = None;
+            self.st.len_filter = 0;
+            self.st.rows_filter = None;
+            self.st.group_filter = None;
+            ui.memory_mut(|m| m.close_popup());
+        }
         fin.left() - 8.0
     }
 

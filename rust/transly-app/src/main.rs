@@ -990,6 +990,15 @@ impl App {
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F2)) {
             self.focus = !self.focus;
+            self.scene_mode = false;
+        }
+        if self.st.is_open() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
+            self.focus = false;
+            self.scene_mode = false;
+        }
+        if self.st.is_open() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F3)) {
+            self.focus = false;
+            self.scene_mode = true;
         }
         {
             use transly_core::queue::QueueKind;
@@ -1088,23 +1097,7 @@ impl App {
                         self.br_win = Some(String::new());
                     }
                 }
-                // перемикач режимів: прикріплений до лівого верхнього кута полотна (x = межа полотна + 6), без рамки; усе інше підлаштовується під нього
-                ui.add_space((layout::seg_x_at(self.panel_w.0) - ui.cursor().left()).max(4.0));
-                {
-                    let modes = [("table", "Таблиця: усі рядки файлу", !self.focus && !self.scene_mode), ("edit", "Редагування: один рядок", self.focus && !self.scene_mode), ("scene", "Сцена: репліки подій поспіль", self.scene_mode)];
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    for (i, (ic, tip, on)) in modes.into_iter().enumerate() {
-                        let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-                        let resp = layout::rail_button(ui, r, ui.id().with(("seg", i)), ic, on && can, self.lit(Pane::Centre), can);
-                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, can, tip));
-                        if resp.on_hover_text(tip).clicked() {
-                            self.focus = i == 1;
-                            self.scene_mode = i == 2;
-                            self.pane = Pane::Centre;
-                        }
-                    }
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                }
+                // перемикач режимів переїхав у шлях заголовка середньої секції (див. `file_header`)
                 ui.add_space(10.0);
                 if can {
                     let p = self.st.progress();
@@ -3533,7 +3526,7 @@ impl App {
         let mut open = true;
         dlg("Гарячі клавіші").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             egui::Grid::new("keys").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
-                for (k, what) in [("Ctrl+Enter", "надіслати рядок і перейти до наступного"), ("Ctrl+S", "зберегти проєкт"), ("F2", "режим «Редагування»"), ("↑ / ↓", "попередній / наступний рядок (поки не набираєте текст)"), ("Ctrl+F", "пошук у вікні, де ви працюєте"), ("/", "пошук і фільтри таблиці")] {
+                for (k, what) in [("Ctrl+Enter", "надіслати рядок і перейти до наступного"), ("Ctrl+S", "зберегти проєкт"), ("F1 / F2 / F3", "режими «Таблиця» / «Редагування» / «Сцена»"), ("↑ / ↓", "попередній / наступний рядок (поки не набираєте текст)"), ("Ctrl+F", "пошук у вікні, де ви працюєте"), ("/", "пошук і фільтри таблиці")] {
                     ui.label(RichText::new(k).monospace().color(TEXT));
                     ui.label(RichText::new(what).color(MUTE));
                     ui.end_row();
@@ -3591,6 +3584,16 @@ mod ui_tests {
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Hero","nickname":"","profile":"Brave","note":""},{"id":2,"name":"Mage","nickname":"","profile":"Wise","note":""}]"#).unwrap();
         data
+    }
+
+    /// Вибрати режим у списку шляху заголовка середньої секції («Таблиця  (F1)», «Редагування  (F2)», «Сцена  (F3)»).
+    fn pick_mode(h: &mut Harness<'static, App>, label: &str) {
+        h.get_by_label("Режим перегляду").click();
+        h.run();
+        h.get_by_label(label).click();
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Таблиця  (F1)").is_none(), "список режимів закрився після вибору");
     }
 
     fn press(h: &mut Harness<'static, App>, mods: egui::Modifiers, key: egui::Key) {
@@ -4324,14 +4327,11 @@ mod ui_tests {
         let mut h = harness(app);
         h.run();
         assert!(!h.state().focus);
-        h.get_by_label("Редагування: один рядок").click();
-        h.run();
+        pick_mode(&mut h, "Редагування  (F2)");
         assert!(h.state().focus);
-        h.get_by_label("Сцена: репліки подій поспіль").click();
-        h.run();
+        pick_mode(&mut h, "Сцена  (F3)");
         assert!(h.state().scene_mode && !h.state().focus);
-        h.get_by_label("Таблиця: усі рядки файлу").click();
-        h.run();
+        pick_mode(&mut h, "Таблиця  (F1)");
         assert!(!h.state().focus && !h.state().scene_mode);
     }
 
@@ -4864,9 +4864,8 @@ mod ui_tests {
         h.run();
         let w2 = centre(&h);
         assert!(!h.state().left_open && w2 >= w1 + 300.0, "ліва колонка закрита: {w1} → {w2}");
-        // перемикач режимів лишається в куті полотна, що з'їхало ліворуч
-        let sx = h.get_by_label("Таблиця: усі рядки файлу").bounding_box().unwrap().x0;
-        assert_eq!(sx as f32, layout::seg_x_at(0.0));
+        // шлях із режимом лишається в заголовку полотна, що розтягнулось
+        assert!(h.query_by_label("Режим перегляду").is_some());
         // клік по кнопці смужки знову відкриває ліву колонку
         h.get_by_label("Панель: Файли гри").click();
         h.run();
@@ -4901,7 +4900,7 @@ mod ui_tests {
     /// Ліва й права смужки мають першу кнопку на одному рівні з текстом заголовка картки (центр 58, 28×28); перемикач режимів — у верхній панелі,
     /// прикріплений до лівого верхнього кута полотна (x = межа полотна + 6) і не зсувається довгою назвою проєкту.
     #[test]
-    fn the_side_rails_start_level_with_the_header_text_and_the_mode_switch_is_pinned_to_the_canvas_corner() {
+    fn the_side_rails_start_level_with_the_header_text() {
         let data = game("rails");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
@@ -4916,17 +4915,11 @@ mod ui_tests {
         let menu = h.get_by_label("Головне меню").bounding_box().unwrap();
         let strip = h.get_by_label("Панель: Файли гри").bounding_box().unwrap();
         assert_eq!((menu.x0, menu.x1 - menu.x0, (menu.y0 + menu.y1) / 2.0), (strip.x0, 28.0, 20.0), "{menu:?} {strip:?}");
-        let sx = layout::seg_x(1360.0) as f64;
-        for (i, label) in ["Таблиця: усі рядки файлу", "Редагування: один рядок", "Сцена: репліки подій поспіль"].iter().enumerate() {
-            let r = h.get_by_label(label).bounding_box().unwrap();
-            assert_eq!((r.x0, (r.y0 + r.y1) / 2.0, r.x1 - r.x0), (sx + 34.0 * i as f64, 20.0, 28.0), "{label}: {r:?}");
-        }
-        // довга назва проєкту скорочується й перемикач лишається на місці
+        // довга назва проєкту скорочується, і шлях режиму в заголовку полотна лишається
         h.state_mut().st.project.as_mut().unwrap().name = "Дуже-дуже довга назва проєкту, що не вміщується".into();
         h.state_mut().st.project.as_mut().unwrap().settings.remove("folderName");
         h.run();
-        assert_eq!(h.get_by_label("Таблиця: усі рядки файлу").bounding_box().unwrap().x0, sx);
-        h.get_by_label("Редагування: один рядок").click();
+        pick_mode(&mut h, "Редагування  (F2)");
         h.run();
         assert!(h.state().focus && h.state().pane == Pane::Centre);
     }

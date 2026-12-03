@@ -314,16 +314,9 @@ pub(crate) fn panel_widths(window_w: f32, left_open: bool, right_open: bool) -> 
     (left, right)
 }
 
-/// Де стоїть перемикач режимів: смужка значків 34 + ширина лівої колонки + проміжок 6 + відступ 6 (лівий верхній кут полотна). Коли ліву колонку закрито,
-/// кут полотна з'їжджає ліворуч, але перемикач не лівіше за найвужчу ліву колонку (250): там мають вміститися меню, проєкт і гілка.
+/// Скільки місця в верхній стрічці лишається для меню, проєкту й гілки (до кута полотна): смужка значків 34 + ширина лівої колонки (не менше 250) + проміжок 6 + відступ 6.
 pub(crate) fn seg_x_at(left_w: f32) -> f32 {
     34.0 + left_w.max(250.0) + 6.0 + 6.0
-}
-
-/// Те саме для повного вікна з відкритими колонками (для тестів).
-#[cfg(test)]
-pub(crate) fn seg_x(window_w: f32) -> f32 {
-    seg_x_at(panel_widths(window_w, true, true).0)
 }
 
 /// Верх першої кнопки смужки від верху вікна: центр кнопки (28) на рівні тексту заголовка картки (центр 58): 40 + 4 + 14.
@@ -876,7 +869,8 @@ impl App {
                     if ui.rect_contains_pointer(h) && mini_icon(ui, pos2(h.right() - 20.0, h.center().y), "minus", &format!("sec-x{sec}")).on_hover_text("Сховати розділ").clicked() {
                         self.right_secs[mi][*sec] = false;
                     }
-                    if *sec == 3 && !edit {
+                    // «×2» і «⤢» з'являються разом із «—»: лише коли вказівник над заголовком (або «×2» ввімкнено)
+                    if *sec == 3 && !edit && (ui.rect_contains_pointer(h) || self.pic_inline || self.pic_view.is_some()) {
                         self.pictures_header_buttons(ui, h);
                     }
                     match *sec {
@@ -1701,23 +1695,66 @@ impl App {
                 return;
             }
         }
-        // назва режиму, як назви інших карток («ФАЙЛИ ГРИ», «АКТИВНІСТЬ»): «ТАБЛИЦЯ», «РЕДАГУВАННЯ», «СЦЕНА», далі файл
-        let mode = if self.scene_mode { "Сцена" } else if self.focus { "Редагування" } else { "Таблиця" };
+        // шлях «файл › режим ▾ › рядок» замість назви секції (ідея 15 власника): режим — випадний список із F1–F3, третя частина залежить від режиму
         let clip = Rect::from_min_max(hd.min, pos2(title_limit.max(hd.left() + 40.0), hd.bottom()));
-        let tg = head_title(ui, mode);
-        let title_w = tg.size().x;
-        ui.painter().with_clip_rect(clip).galley(pos2(hd.left() + 10.0, hd.center().y - tg.size().y / 2.0), tg, MUTE);
-        let chip = Rect::from_min_size(pos2(hd.left() + 10.0 + title_w + 12.0, hd.center().y - 8.0), vec2(if map.is_some() { 28.0 } else { 20.0 }, 16.0));
-        let (badge, bg, fg, bf) = if map.is_some() { ("MAP", Color32::from_rgb(0x23, 0x3a, 0x2e), Color32::from_rgb(0x7f, 0xd0, 0x8a), 9.0) } else { ("{}", Color32::from_rgb(0x3a, 0x33, 0x23), Color32::from_rgb(0xe5, 0xa0, 0x4b), 11.0) };
         let pc = ui.painter().with_clip_rect(clip);
+        let chip = Rect::from_min_size(pos2(hd.left() + 10.0, hd.center().y - 8.0), vec2(if map.is_some() { 28.0 } else { 20.0 }, 16.0));
+        let (badge, bg, fg, bf) = if map.is_some() { ("MAP", Color32::from_rgb(0x23, 0x3a, 0x2e), Color32::from_rgb(0x7f, 0xd0, 0x8a), 9.0) } else { ("{}", Color32::from_rgb(0x3a, 0x33, 0x23), Color32::from_rgb(0xe5, 0xa0, 0x4b), 11.0) };
         pc.rect_filled(chip, CornerRadius::same(R1), bg);
         pc.text(chip.center(), Align2::CENTER_CENTER, badge, mp(bf), fg);
         let g = ui.painter().layout_no_wrap(stem, ipw(13.0, 500), TEXT);
-        let tx = chip.right() + 8.0;
-        pc.galley(pos2(tx, hd.center().y - g.size().y / 2.0), g.clone(), TEXT);
+        let mut x = chip.right() + 8.0;
+        pc.galley(pos2(x, hd.center().y - g.size().y / 2.0), g.clone(), TEXT);
+        x += g.size().x + 6.0;
+        let sep = |pc: &egui::Painter, x: f32| pc.text(pos2(x, hd.center().y), Align2::LEFT_CENTER, "›", ip(13.0), DIM);
+        sep(&pc, x);
+        x += 14.0;
+        // плашка режиму: значок, назва, стрілка
+        let mode = if self.scene_mode { 2 } else { usize::from(self.focus) };
+        let (mic, mname) = [("table", "Таблиця"), ("edit", "Редагування"), ("scene", "Сцена")][mode];
+        let mg = ui.painter().layout_no_wrap(mname.to_string(), ipw(12.5, 500), Color32::WHITE);
+        let pill = Rect::from_min_size(pos2(x, hd.center().y - 12.0), vec2(8.0 + 14.0 + 6.0 + mg.size().x + 6.0 + 10.0 + 8.0, 24.0));
+        let presp = ui.interact(pill, ui.id().with("mode-pill"), Sense::click());
+        presp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Режим перегляду"));
+        pc.rect_filled(pill, CornerRadius::same(7), if presp.hovered() { over_color(PANEL, Color32::WHITE, 0.14) } else { over_color(PANEL, Color32::WHITE, 0.08) });
+        if pc.clip_rect().intersects(pill) {
+            icons::paint(ui, Rect::from_center_size(pos2(pill.left() + 8.0 + 7.0, pill.center().y), vec2(14.0, 14.0)), mic, Color32::WHITE);
+            pc.galley(pos2(pill.left() + 8.0 + 14.0 + 6.0, pill.center().y - mg.size().y / 2.0), mg.clone(), Color32::WHITE);
+            icons::paint(ui, Rect::from_center_size(pos2(pill.right() - 8.0 - 5.0, pill.center().y), vec2(10.0, 10.0)), "caret", MUTE);
+        }
+        let can_pick = self.st.is_open();
+        pop(ui, &presp, "mode-pop", |ui| {
+            for (i, (ic, label)) in [("table", "Таблиця  (F1)"), ("edit", "Редагування  (F2)"), ("scene", "Сцена  (F3)")].into_iter().enumerate() {
+                let _ = ic;
+                if mi(ui, label, can_pick).clicked() {
+                    self.focus = i == 1;
+                    self.scene_mode = i == 2;
+                    self.pane = Pane::Centre;
+                    ui.memory_mut(|m| m.close_popup());
+                }
+            }
+        });
+        x = pill.right() + 6.0;
+        sep(&pc, x);
+        x += 14.0;
         let rows = self.st.row_count(f);
-        let rg = ui.painter().layout_no_wrap(format!("{} {}", fmt_n(rows), transly_core::plural::plural_form(rows as i64, ["рядок", "рядки", "рядків"])), ip(12.0), MUTE);
-        pc.galley(pos2(tx + g.size().x + 12.0, hd.center().y - rg.size().y / 2.0), rg, MUTE);
+        let third = match mode {
+            1 => match self.st.row {
+                Some(r) => format!("рядок {} з {}", r + 1, fmt_n(rows)),
+                None => format!("{} {}", fmt_n(rows), transly_core::plural::plural_form(rows as i64, ["рядок", "рядки", "рядків"])),
+            },
+            2 => {
+                let list = self.st.scenes_list(f);
+                let cur = self.st.row.and_then(|r| self.st.scene_view(f, r)).map(|v| v.title);
+                match cur.and_then(|t| list.iter().position(|s| s.0 == t)) {
+                    Some(i) => format!("сцена {} з {}", i + 1, list.len()),
+                    None => format!("{} {}", list.len(), transly_core::plural::plural_form(list.len() as i64, ["сцена", "сцени", "сцен"])),
+                }
+            }
+            _ => format!("{} {}", fmt_n(rows), transly_core::plural::plural_form(rows as i64, ["рядок", "рядки", "рядків"])),
+        };
+        let rg = ui.painter().layout_no_wrap(third, ip(12.0), MUTE);
+        pc.galley(pos2(x, hd.center().y - rg.size().y / 2.0), rg, MUTE);
     }
 
     /// Єдине поле заголовка таблиці: пошук рядків і фільтри разом. Активні фільтри стоять у ньому мітками («мовець: Ліна ✕»), «+ фільтр» відкриває вибір
@@ -1769,11 +1806,11 @@ impl App {
             ui.painter().layout_no_wrap(format!("{k} "), ip(12.0), TEXT).size().x + shown as f32 * 6.4 + 33.0
         }).sum::<f32>() + 90.0 + 70.0;
         // у вузькому вікні закрите поле стискає мітки в одну «N фільтрів» (✕ знімає всі); відкрите накриває назву, і мітки видно повністю
-        if !open && tks.len() > 1 && need > x1 - (hd.left() + 230.0) {
+        if !open && tks.len() > 1 && need > x1 - (hd.left() + 300.0) {
             let n = tks.len();
             tks = vec![("", format!("{n} {}", transly_core::plural::plural_form(n as i64, ["фільтр", "фільтри", "фільтрів"])), accent_text(), 99)];
         }
-        let x0 = if open { hd.left() + 8.0 } else { (x1 - need.max(360.0)).max(hd.left() + 230.0).min(x1 - 120.0) };
+        let x0 = if open { hd.left() + 8.0 } else { (x1 - need.max(360.0)).max(hd.left() + 300.0).min(x1 - 120.0) };
         let fin = Rect::from_min_max(pos2(x0, top), pos2(x1, hd.bottom() - 5.0));
         ui.painter().rect_filled(fin, CornerRadius::same(8), BG);
         ui.painter().rect_stroke(fin, CornerRadius::same(8), Stroke::new(1.0_f32, if focused_now { accent_ring() } else { LINE }), StrokeKind::Inside);

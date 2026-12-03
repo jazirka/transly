@@ -129,6 +129,32 @@ fn mini_icon(ui: &mut egui::Ui, center: egui::Pos2, name: &str, id: &str) -> egu
     resp
 }
 
+/// М'який край прокручуваного списку: коли вміст зрізано зверху чи знизу, край гасне в колір тла (замість різкого обрізання рядка).
+pub(crate) fn scroll_fade<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, ui: &egui::Ui, bg: Color32) {
+    let r = out.inner_rect;
+    let off = out.state.offset.y;
+    let max = (out.content_size.y - r.height()).max(0.0);
+    const H: f32 = 16.0;
+    let paint = |top: f32, from: Color32, to: Color32| {
+        let mut mesh = egui::Mesh::default();
+        let (a, b) = (Rect::from_min_size(pos2(r.left(), top), vec2(r.width(), 0.0)), Rect::from_min_size(pos2(r.left(), top + H), vec2(r.width(), 0.0)));
+        mesh.colored_vertex(a.left_top(), from);
+        mesh.colored_vertex(a.right_top(), from);
+        mesh.colored_vertex(b.right_top(), to);
+        mesh.colored_vertex(b.left_top(), to);
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        ui.painter().add(egui::Shape::mesh(mesh));
+    };
+    let clear = Color32::TRANSPARENT;
+    if off > 1.0 {
+        paint(r.top(), bg, clear);
+    }
+    if off < max - 1.0 {
+        paint(r.bottom() - H, clear, bg);
+    }
+}
+
 /// «—» суцільним штрихом тієї ж ваги, що й крапки «⋮» (значок-штрих малювався блідіше за круглі крапки).
 fn paint_dash(ui: &egui::Ui, c: egui::Pos2, ink: Color32) {
     ui.painter().rect_filled(Rect::from_center_size(c, vec2(10.0, 2.8)), CornerRadius::same(1), ink);
@@ -734,7 +760,7 @@ impl App {
             empty_note(ui, "Нічого не знайдено");
             return;
         }
-        egui::ScrollArea::vertical().id_salt("treescroll").auto_shrink([false; 2]).show(ui, |ui| {
+        let fade_out = egui::ScrollArea::vertical().id_salt("treescroll").auto_shrink([false; 2]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(12.0);
             for (title, k) in folders {
@@ -824,6 +850,7 @@ impl App {
                 }
             }
         });
+        scroll_fade(&fade_out, ui, BG);
     }
 
     // ------------------------------------------------------------------ права колонка
@@ -925,7 +952,7 @@ impl App {
         }
         let cmp_on = self.hist_cmp.clone();
         let current = self.st.target_of(f, r);
-        egui::ScrollArea::vertical().id_salt("actscroll").auto_shrink([false; 2]).show(ui, |ui| {
+        let fade_out = egui::ScrollArea::vertical().id_salt("actscroll").auto_shrink([false; 2]).show(ui, |ui| {
             egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 6, bottom: 12 }).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                 let w = ui.available_width();
@@ -1030,6 +1057,7 @@ impl App {
                 }
             });
         });
+        scroll_fade(&fade_out, ui, BG);
         if let Some(i) = cmp_toggle {
             if !self.hist_cmp.remove(&i) {
                 self.hist_cmp.insert(i);
@@ -1162,7 +1190,7 @@ impl App {
         }
         let mut act: Option<Act> = None;
         let (open, closed): (Vec<_>, Vec<_>) = threads.iter().partition(|t| !t.resolved);
-        egui::ScrollArea::vertical().id_salt("cmtscroll").auto_shrink([false; 2]).show(ui, |ui| {
+        let fade_out = egui::ScrollArea::vertical().id_salt("cmtscroll").auto_shrink([false; 2]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             let total = threads.len();
             let mut n = 0;
@@ -1262,6 +1290,7 @@ impl App {
                 }
             }
         });
+        scroll_fade(&fade_out, ui, BG);
         match act {
             Some(Act::Reply(id)) => {
                 self.reply_to = Some(id);
@@ -1331,7 +1360,7 @@ impl App {
             empty_note(ui, "Оберіть рядок");
             return;
         };
-        egui::ScrollArea::vertical().id_salt("relscroll").auto_shrink([false; 2]).show(ui, |ui| {
+        let fade_out = egui::ScrollArea::vertical().id_salt("relscroll").auto_shrink([false; 2]).show(ui, |ui| {
             egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 6, bottom: 12 }).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
                 let iss = if self.scene_mode || self.focus { Vec::new() } else { self.st.issues(f, r, &self.draft) };
@@ -1404,6 +1433,7 @@ impl App {
                 }
             });
         });
+        scroll_fade(&fade_out, ui, BG);
     }
 
     /// Нитки рядка в «Пов’язаному»: картка на кожен запис глосарія, що є в оригіналі (слово, фраза, конструкція з пропуском),
@@ -1511,7 +1541,7 @@ impl App {
         let n = v.lines.len();
         let done = v.lines.iter().filter(|x| x.status != RowStatus::Untranslated).count();
         let approved = v.lines.iter().filter(|x| x.status == RowStatus::Approved).count();
-        egui::ScrollArea::vertical().id_salt("scenescroll").auto_shrink([false; 2]).show(ui, |ui| {
+        let fade_out = egui::ScrollArea::vertical().id_salt("scenescroll").auto_shrink([false; 2]).show(ui, |ui| {
             egui::Frame::new().inner_margin(egui::Margin { left: side, right: side, top: 16, bottom: 28 }).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (hd, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
@@ -1579,6 +1609,7 @@ impl App {
                 }
             });
         });
+        scroll_fade(&fade_out, ui, BG);
     }
 
     /// Картка репліки: стан, мовець, вид, номер, надсилання; оригінал; поле перекладу (зберігається при виході з поля).
@@ -2241,6 +2272,7 @@ impl App {
                     }
                 }
             });
+            scroll_fade(&area_out, ui, BG);
             if remeasured {
                 ui.ctx().request_repaint();
             }
@@ -2323,7 +2355,7 @@ impl App {
         let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 33.8), Sense::hover());
         ui.painter().text(pos2(hr.left() + 8.0, hr.top() + 8.0 + 8.4), Align2::LEFT_CENTER, sum, ip(12.0), MUTE);
         ui.painter().hline(hr.x_range(), hr.bottom() - 0.5, Stroke::new(1.0_f32, LINE));
-        egui::ScrollArea::vertical().id_salt("scenelist").auto_shrink([false; 2]).show(ui, |ui| {
+        let fade_out = egui::ScrollArea::vertical().id_salt("scenelist").auto_shrink([false; 2]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(6.0);
             for (title, first, n) in list {
@@ -2364,6 +2396,7 @@ impl App {
                 }
             }
         });
+        scroll_fade(&fade_out, ui, BG);
     }
 
     /// Рядки-картки: висота 66,8 + проміжок 2; крапка стану, номер, вид (жирно, колір теми), ключ праворуч, оригінал, переклад.
@@ -2379,7 +2412,7 @@ impl App {
                 scroll = scroll.vertical_scroll_offset((p as f32 * row_h - 3.0 * row_h).max(0.0));
             }
         }
-        scroll.show_rows(ui, row_h, total, |ui, range| {
+        let fade_out = scroll.show_rows(ui, row_h, total, |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(0.0);
             for i in range {
@@ -2419,6 +2452,7 @@ impl App {
                 }
             }
         });
+        scroll_fade(&fade_out, ui, BG);
         // сторінки по 50 рядків: «‹ 13 / 14 ›»
         let pages = total.div_ceil(50).max(1);
         if pages <= 1 {
@@ -2618,7 +2652,7 @@ impl App {
         let name = self.st.file_names().get(f).cloned().unwrap_or_default().trim_end_matches(".json").to_string();
         let (src, _tgt, st) = self.st.row_view(f, r);
         let (sl, tl) = self.st.project.as_ref().map_or(("EN".to_string(), "UK".to_string()), |p| (p.source_lang.to_uppercase(), p.target_lang.to_uppercase()));
-        egui::ScrollArea::vertical().id_salt("editc").auto_shrink([false; 2]).show(ui, |ui| {
+        let fade_out = egui::ScrollArea::vertical().id_salt("editc").auto_shrink([false; 2]).show(ui, |ui| {
             // як у старому: колонка не ширша за 716, центрована, поля не менші за 22
             let side = ((ui.available_width() - 716.0) / 2.0).max(22.0).floor() as i8;
             egui::Frame::new().inner_margin(egui::Margin { left: side, right: side, top: 16, bottom: 28 }).show(ui, |ui| {
@@ -2867,5 +2901,6 @@ impl App {
                 }
             });
         });
+        scroll_fade(&fade_out, ui, BG);
     }
 }

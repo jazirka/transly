@@ -104,7 +104,7 @@ impl App {
         kind_color(p)
     }
 
-    /// Картинки рядка в «Редагуванні»: стовпчик справа від оригіналу й поля перекладу. Одне стале місце: вибрана картинка у великій плитці (клік відкриває на весь екран), під нею лічильник «2 з 10» зі стрілками й, коли картинок більше однієї, сітка мініатюр, що прокручується, — клік вибирає. Повертає низ стовпчика.
+    /// Картинки рядка в «Редагуванні»: стовпчик справа від оригіналу й поля перекладу. Одне стале місце: вибрана картинка у великій плитці (клік відкриває на весь екран), під нею лічильник «2 з 10» зі стрілками й ряд із трьох місць: мініатюри, а при більш ніж трьох картинках «+N» (клік відкриває перегляд). Повертає низ стовпчика.
     pub(crate) fn edit_pics_column(&mut self, ui: &mut egui::Ui, items: &[(Pic, egui::TextureHandle)], at: egui::Pos2, w: f32) -> f32 {
         let key = (self.st.file.unwrap_or(0), self.st.row.unwrap_or(0));
         if self.pic_sel_row != key {
@@ -160,38 +160,43 @@ impl App {
         let tg = ui.painter().layout_no_wrap(title, ip(11.5), TEXT);
         ui.painter().galley(pos2(at.x + 2.0, y), tg, TEXT);
         y += 22.0;
-        // сітка мініатюр: коли картинок кілька; вище за 150 прокручується
+        // ряд із трьох місць (варіант 15 власника): перші мініатюри, а коли картинок більше трьох — на третьому «+N»; клік по «+N» відкриває перегляд на всі картинки, де вони гортаються
         if n > 1 {
             let (gap, cols) = (6.0_f32, 3usize);
             let th = ((w - gap * (cols as f32 - 1.0)) / cols as f32).floor();
-            let rows = n.div_ceil(cols);
-            let full_h = rows as f32 * th + (rows as f32 - 1.0) * gap;
-            let view_h = full_h.min(150.0);
-            let area = Rect::from_min_size(pos2(at.x, y), vec2(w, view_h));
             let mut pick: Option<usize> = None;
-            let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(area));
-            egui::ScrollArea::vertical().id_salt("edit-pic-grid").max_height(view_h).auto_shrink([false, false]).show(&mut cui, |ui| {
-                ui.set_width(w);
-                let (origin, _) = ui.allocate_exact_size(vec2(w, full_h), Sense::hover());
-                for (i, (pi, ti)) in items.iter().enumerate() {
-                    let r = Rect::from_min_size(origin.min + vec2((i % cols) as f32 * (th + gap), (i / cols) as f32 * (th + gap)), vec2(th, th));
-                    let resp = ui.interact(r, ui.id().with(("edit-pic-thumb", i)), Sense::click());
-                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Показати: {}", pic_title(pi))));
-                    let resp = resp.on_hover_text(pic_title(pi));
-                    ui.painter().rect_filled(r, CornerRadius::same(6), BG);
-                    paint_tex(&ui.painter().with_clip_rect(r), r.shrink(4.0), ti);
-                    let ring = if i == sel { accent() } else if resp.hovered() { kind_color(pi) } else { LINE };
-                    ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(if i == sel { 1.5 } else { 1.0_f32 }, ring), StrokeKind::Inside);
-                    ui.painter().circle_filled(r.left_top() + vec2(6.0, 6.0), 2.5, kind_color(pi));
-                    if resp.clicked() {
-                        pick = Some(i);
-                    }
+            let mut open_more = false;
+            for (slot, (pi, ti)) in items.iter().enumerate().take(cols) {
+                let r = Rect::from_min_size(pos2(at.x + slot as f32 * (th + gap), y), vec2(th, th));
+                if n > cols && slot == cols - 1 {
+                    let resp = ui.interact(r, ui.id().with("edit-pic-more"), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Ще картинок: {}", n - (cols - 1))));
+                    let resp = resp.on_hover_text("Усі картинки рядка на весь екран").on_hover_cursor(egui::CursorIcon::PointingHand);
+                    ui.painter().rect_filled(r, CornerRadius::same(6), if resp.hovered() { over_color(BG, Color32::WHITE, 0.07) } else { BG });
+                    ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0_f32, if resp.hovered() { MUTE } else { LINE }), StrokeKind::Inside);
+                    ui.painter().text(r.center(), Align2::CENTER_CENTER, format!("+{}", n - (cols - 1)), ipw(13.0, 600), TEXT);
+                    open_more |= resp.clicked();
+                    continue;
                 }
-            });
+                let resp = ui.interact(r, ui.id().with(("edit-pic-thumb", slot)), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Показати: {}", pic_title(pi))));
+                let resp = resp.on_hover_text(pic_title(pi));
+                ui.painter().rect_filled(r, CornerRadius::same(6), BG);
+                paint_tex(&ui.painter().with_clip_rect(r), r.shrink(4.0), ti);
+                let ring = if slot == sel { accent() } else if resp.hovered() { kind_color(pi) } else { LINE };
+                ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(if slot == sel { 1.5 } else { 1.0_f32 }, ring), StrokeKind::Inside);
+                ui.painter().circle_filled(r.left_top() + vec2(6.0, 6.0), 2.5, kind_color(pi));
+                if resp.clicked() {
+                    pick = Some(slot);
+                }
+            }
             if let Some(i) = pick {
                 self.pic_sel = i;
             }
-            y += view_h;
+            if open_more {
+                self.pic_view = Some(PicView { idx: (cols - 1).min(n - 1), zoom: 0.0, bg: 0 });
+            }
+            y += th;
         }
         y
     }

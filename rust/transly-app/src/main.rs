@@ -4451,6 +4451,40 @@ mod ui_tests {
         assert!(h.state().st.pics_of(fi, stick).is_empty());
     }
 
+    /// Коли картинок рядка більше трьох, у ряду під плиткою третє місце — «+N», клік по якому відкриває перегляд на всі картинки.
+    #[test]
+    fn more_than_three_pictures_end_the_row_with_a_plus_n_slot() {
+        let base = std::env::temp_dir().join(format!("transly-ui-picmore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(root.join("img").join("pictures")).unwrap();
+        std::fs::create_dir_all(root.join("img").join("system")).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"Potion","description":"Heals","iconIndex":3,"note":"<Picture: a><Picture: b><Picture: c><Picture: d>"}]"#).unwrap();
+        image::RgbaImage::from_pixel(512, 64, image::Rgba([200, 30, 30, 255])).save(root.join("img").join("system").join("IconSet.png")).unwrap();
+        for n in ["a", "b", "c", "d"] {
+            image::RgbaImage::from_pixel(48, 32, image::Rgba([30, 120, 200, 255])).save(root.join("img").join("pictures").join(format!("{n}.png"))).unwrap();
+        }
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let fi = app.st.file_names().iter().position(|n| n == "Items.json").unwrap();
+        app.st.file = Some(fi);
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.get_by_label_contains("Відкрити: Картинка · a");
+        h.get_by_label_contains("Показати: Картинка · a");
+        h.get_by_label_contains("Показати: Картинка · b");
+        assert!(h.query_by_label_contains("Показати: Картинка · c").is_none(), "третє місце віддано «+N»");
+        h.get_by_label("Ще картинок: 3").click();
+        h.run();
+        h.run();
+        assert_eq!(h.state().pic_view.map(|v| v.idx), Some(2), "перегляд відкрито на третій картинці");
+    }
+
     #[test]
     fn message_codes_are_shown_the_way_the_game_window_shows_them() {
         let who = |n: usize| (n == 1).then(|| "Гарольд".to_string());

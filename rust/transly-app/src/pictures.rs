@@ -104,35 +104,96 @@ impl App {
         kind_color(p)
     }
 
-    /// Картинки рядка в «Редагуванні»: стовпчик плиток справа від оригіналу й поля перекладу (окремої вкладки нема). Плитка має бейдж виду (іконка, обличчя, ворог, картинка); клік відкриває на весь екран. Повертає низ стовпчика.
+    /// Картинки рядка в «Редагуванні»: стовпчик справа від оригіналу й поля перекладу. Одне стале місце: вибрана картинка у великій плитці (клік відкриває на весь екран), під нею лічильник «2 з 10» зі стрілками й, коли картинок більше однієї, сітка мініатюр, що прокручується, — клік вибирає. Повертає низ стовпчика.
     pub(crate) fn edit_pics_column(&mut self, ui: &mut egui::Ui, items: &[(Pic, egui::TextureHandle)], at: egui::Pos2, w: f32) -> f32 {
-        let gap = 8.0_f32;
-        let h = (w * 0.78).round();
-        let mut y = at.y;
-        let mut open: Option<usize> = None;
-        for (i, (p, t)) in items.iter().enumerate() {
-            let r = Rect::from_min_size(pos2(at.x, y), vec2(w, h));
-            let resp = ui.interact(r, ui.id().with(("edit-pic", i)), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Відкрити: {}", pic_title(p))));
-            let resp = resp.on_hover_text(format!("{} · клік відкриває на весь екран", pic_title(p))).on_hover_cursor(egui::CursorIcon::PointingHand);
-            paint_checker(ui.painter(), r, 8.0);
-            paint_tex(&ui.painter().with_clip_rect(r), r.shrink2(vec2(6.0, 8.0)).translate(vec2(0.0, 4.0)), t);
-            ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0_f32, if resp.hovered() { kind_color(p) } else { LINE }), StrokeKind::Inside);
-            let col = kind_color(p);
-            let bg = ui.painter().layout_no_wrap(kind_name(p).to_uppercase(), ipw(9.0, 700), Color32::from_rgb(0x12, 0x13, 0x0f));
-            let bb = Rect::from_min_size(r.min + vec2(1.0, 1.0), bg.size() + vec2(10.0, 4.0));
-            ui.painter().rect_filled(bb, CornerRadius { nw: 5, ne: 0, sw: 0, se: 6 }, col);
-            ui.painter().galley(bb.min + vec2(5.0, 2.0), bg, Color32::PLACEHOLDER);
-            if resp.clicked() {
-                open = Some(i);
+        let key = (self.st.file.unwrap_or(0), self.st.row.unwrap_or(0));
+        if self.pic_sel_row != key {
+            self.pic_sel = 0;
+            self.pic_sel_row = key;
+        }
+        let n = items.len();
+        if self.pic_sel >= n {
+            self.pic_sel = 0;
+        }
+        let sel = self.pic_sel;
+        let (p, t) = &items[sel];
+        // велика плитка
+        let main = Rect::from_min_size(at, vec2(w, 108.0));
+        let resp = ui.interact(main, ui.id().with("edit-pic-main"), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Відкрити: {}", pic_title(p))));
+        let resp = resp.on_hover_text("Клік відкриває на весь екран").on_hover_cursor(egui::CursorIcon::PointingHand);
+        ui.painter().rect_filled(main, CornerRadius::same(8), BG);
+        ui.painter().rect_stroke(main, CornerRadius::same(8), Stroke::new(1.0_f32, if resp.hovered() { kind_color(p) } else { LINE }), StrokeKind::Inside);
+        let inner = main.shrink(10.0);
+        let sz = t.size_vec2();
+        let img = Rect::from_center_size(inner.center(), sz * fit_scale(sz, inner.size()));
+        paint_checker(ui.painter(), img, 6.0);
+        paint_tex(&ui.painter().with_clip_rect(main), img, t);
+        let bg = ui.painter().layout_no_wrap(kind_name(p).to_uppercase(), ipw(9.0, 700), Color32::from_rgb(0x12, 0x13, 0x0f));
+        let bb = Rect::from_min_size(main.min + vec2(1.0, 1.0), bg.size() + vec2(10.0, 4.0));
+        ui.painter().rect_filled(bb, CornerRadius { nw: 7, ne: 0, sw: 0, se: 6 }, kind_color(p));
+        ui.painter().galley(bb.min + vec2(5.0, 2.0), bg, Color32::PLACEHOLDER);
+        if resp.clicked() {
+            self.pic_view = Some(PicView { idx: sel, zoom: 0.0, bg: 0 });
+        }
+        // підпис: «2 з 10», стрілки, назва
+        let mut y = main.bottom() + 6.0;
+        let cap = Rect::from_min_size(pos2(at.x, y), vec2(w, 22.0));
+        let g = ui.painter().layout_no_wrap(format!("{} з {n}", sel + 1), ip(12.0), MUTE);
+        ui.painter().galley(pos2(cap.left() + 2.0, cap.center().y - g.size().y / 2.0), g, MUTE);
+        if n > 1 {
+            for (dx, ic, dir) in [(-36.0_f32, "left", -1i64), (-10.0, "right", 1)] {
+                let br = Rect::from_center_size(pos2(cap.right() + dx, cap.center().y), vec2(22.0, 22.0));
+                let r = ui.interact(br, ui.id().with(("edit-pic-step", dir)), Sense::click());
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, if dir < 0 { "Попередня картинка рядка" } else { "Наступна картинка рядка" }));
+                if r.hovered() {
+                    ui.painter().rect_filled(br, CornerRadius::same(6), GHOST_HOVER);
+                }
+                icons::paint(ui, Rect::from_center_size(br.center(), vec2(12.0, 12.0)), ic, if r.hovered() { TEXT } else { MUTE });
+                if r.clicked() {
+                    self.pic_sel = (sel as i64 + dir).rem_euclid(n as i64) as usize;
+                }
             }
-            y += h + gap;
         }
-        if let Some(i) = open {
-            self.pic_sel = i;
-            self.pic_view = Some(PicView { idx: i, zoom: 0.0, bg: 0 });
+        y += 22.0;
+        let title = fit_font(ui, &pic_title(p), w - 4.0, ip(11.5));
+        let tg = ui.painter().layout_no_wrap(title, ip(11.5), TEXT);
+        ui.painter().galley(pos2(at.x + 2.0, y), tg, TEXT);
+        y += 22.0;
+        // сітка мініатюр: коли картинок кілька; вище за 150 прокручується
+        if n > 1 {
+            let (gap, cols) = (6.0_f32, 3usize);
+            let th = ((w - gap * (cols as f32 - 1.0)) / cols as f32).floor();
+            let rows = n.div_ceil(cols);
+            let full_h = rows as f32 * th + (rows as f32 - 1.0) * gap;
+            let view_h = full_h.min(150.0);
+            let area = Rect::from_min_size(pos2(at.x, y), vec2(w, view_h));
+            let mut pick: Option<usize> = None;
+            let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(area));
+            egui::ScrollArea::vertical().id_salt("edit-pic-grid").max_height(view_h).auto_shrink([false, false]).show(&mut cui, |ui| {
+                ui.set_width(w);
+                let (origin, _) = ui.allocate_exact_size(vec2(w, full_h), Sense::hover());
+                for (i, (pi, ti)) in items.iter().enumerate() {
+                    let r = Rect::from_min_size(origin.min + vec2((i % cols) as f32 * (th + gap), (i / cols) as f32 * (th + gap)), vec2(th, th));
+                    let resp = ui.interact(r, ui.id().with(("edit-pic-thumb", i)), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Показати: {}", pic_title(pi))));
+                    let resp = resp.on_hover_text(pic_title(pi));
+                    ui.painter().rect_filled(r, CornerRadius::same(6), BG);
+                    paint_tex(&ui.painter().with_clip_rect(r), r.shrink(4.0), ti);
+                    let ring = if i == sel { accent() } else if resp.hovered() { kind_color(pi) } else { LINE };
+                    ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(if i == sel { 1.5 } else { 1.0_f32 }, ring), StrokeKind::Inside);
+                    ui.painter().circle_filled(r.left_top() + vec2(6.0, 6.0), 2.5, kind_color(pi));
+                    if resp.clicked() {
+                        pick = Some(i);
+                    }
+                }
+            });
+            if let Some(i) = pick {
+                self.pic_sel = i;
+            }
+            y += view_h;
         }
-        y - gap
+        y
     }
 
     /// Велике прев'ю при наведенні на мініатюру в таблиці: усі картинки рядка поруч, кожна до 260×200.

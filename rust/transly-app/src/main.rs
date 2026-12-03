@@ -73,6 +73,17 @@ fn toast_life(text: &str, kind: u8, undoable: bool) -> f32 {
     (base + extra + if undoable { 2.0 } else { 0.0 }).min(15.0)
 }
 
+/// Крапка «є нова версія» на кнопці меню; під час оновлення (`pulse`) пульсує.
+fn update_dot(ui: &egui::Ui, c: egui::Pos2, pulse: bool) {
+    let k = if pulse {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 33 }));
+        1.0 + 0.45 * (ui.input(|i| i.time) as f32 * 5.0).sin()
+    } else {
+        1.0
+    };
+    ui.painter().circle_filled(c, 3.0 * k, accent_text());
+}
+
 /// Рядок у `perf.log` (до 200 КБ, далі файл починається заново); у тестах нічого не пише.
 fn perf_log(line: &str) {
     if cfg!(test) {
@@ -208,6 +219,8 @@ struct App {
     right_secs: [[bool; 4]; 2],
     /// Розділ «Картинки»: вибрана плитка, збільшення на місці (×2) і повноекранний перегляд.
     pic_sel: usize,
+    /// Рядок, для якого вибрано `pic_sel` (при зміні рядка вибір скидається на першу картинку)
+    pic_sel_row: (usize, usize),
     /// Ліва колонка: «Файли» разом із «Рядками» чи «Сценами» (файли зверху), частка висоти верхньої картки.
     left_both: bool,
     /// Висоти рядків таблиці (за номером рядка файлу; 0 — ще не виміряно), для якого файлу й ширини вони виміряні, і накопичені висоти за видимими рядками.
@@ -375,7 +388,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -529,7 +542,7 @@ pub(crate) fn pane_of_rail(rail: usize) -> Pane {
 }
 
 /// Слово головного меню у верхній стрічці: без фону, фон лише при наведенні й поки меню відкрито; пункти — з `add` (як у меню-рядку).
-fn top_menu(ui: &mut egui::Ui, text: &str, add: impl FnOnce(&mut egui::Ui)) -> bool {
+fn top_menu(ui: &mut egui::Ui, text: &str, dot: Option<bool>, add: impl FnOnce(&mut egui::Ui)) -> bool {
     let idx = ui.painter().add(egui::Shape::Noop);
     let w = ui.painter().layout_no_wrap(text.to_string(), ip(12.5), TEXT).size().x + 22.0;
     let btn = egui::Button::new(RichText::new(text).size(12.5).color(TEXT)).frame(false).min_size(vec2(w, 28.0));
@@ -542,6 +555,9 @@ fn top_menu(ui: &mut egui::Ui, text: &str, add: impl FnOnce(&mut egui::Ui)) -> b
     });
     // назва для доступності відрізняється від сторінок налаштувань з тими самими словами («Файл», «Вигляд»)
     r.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Меню {text}")));
+    if let Some(pulse) = dot {
+        update_dot(ui, pos2(r.response.rect.right() - 6.0, r.response.rect.top() + 7.0), pulse);
+    }
     if r.response.hovered() || shown {
         ui.painter().set(idx, egui::Shape::rect_filled(r.response.rect, CornerRadius::same(8), if shown { over_ground_at(r.response.rect.center(), 0.12) } else { over_ground_at(r.response.rect.center(), 0.07) }));
     }
@@ -1153,15 +1169,17 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let can = self.st.is_open();
                 // бургер ≡ розгортає рядок розділів «Файл · Перехід · Вигляд · Інструменти» на місці проєкту й гілки (варіант 9 власника); бургер, проєкт і гілка на цей час зникають
+                // варіант У6: про нову версію говорить крапка біля бургера й біля «Файл» (під час оновлення пульсує); сам пункт — у «Файл»
+                let upd_dot = self.update_ready().then(|| self.upd.rx.is_some());
                 if self.menu_row {
                     let mut open = false;
                     let row = ui.scope(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
                         ui.spacing_mut().button_padding = vec2(9.0, 4.0);
-                        open |= top_menu(ui, "Файл", |ui| self.menu_file(ui));
-                        open |= top_menu(ui, "Перехід", |ui| self.menu_goto(ui));
-                        open |= top_menu(ui, "Вигляд", |ui| self.menu_view(ui));
-                        open |= top_menu(ui, "Інструменти", |ui| self.menu_tools(ui));
+                        open |= top_menu(ui, "Файл", upd_dot, |ui| self.menu_file(ui));
+                        open |= top_menu(ui, "Перехід", None, |ui| self.menu_goto(ui));
+                        open |= top_menu(ui, "Вигляд", None, |ui| self.menu_view(ui));
+                        open |= top_menu(ui, "Інструменти", None, |ui| self.menu_tools(ui));
                     });
                     // повертається назад: після вибору пункту, Esc або кліку поза рядком
                     let outside = ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !row.response.rect.contains(p)));
@@ -1173,6 +1191,9 @@ impl App {
                     }
                 } else {
                     let burger = icons::button(ui, "menu", "Головне меню", false, MUTE);
+                    if let Some(pulse) = upd_dot {
+                        update_dot(ui, burger.rect.right_top() + vec2(-5.0, 6.0), pulse);
+                    }
                     if burger.clicked() {
                         self.menu_row = true;
                         self.menu_row_seen = false;
@@ -1261,8 +1282,21 @@ impl App {
         });
     }
 
+    /// Знайдено нову збірку, яку можна завантажити.
+    fn update_ready(&self) -> bool {
+        self.upd.latest.as_ref().is_some_and(|l| l.newer && l.asset.is_some())
+    }
+
     fn menu_file(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
+        if self.update_ready() {
+            let busy = self.upd.rx.is_some();
+            if mi(ui, if busy { "Оновлюю застосунок…" } else { "Оновити застосунок до нової версії" }, !busy).on_hover_text("Завантажити нову збірку, замінити файл і запустити застосунок знову (проєкт буде збережено)").clicked() {
+                self.update_download();
+                ui.close_menu();
+            }
+            menu_sep(ui);
+        }
             if mi(ui, "Відкрити гру…", true).clicked() {
                 self.open_dialog();
                 ui.close_menu();
@@ -1958,35 +1992,6 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 14.0;
                     if self.st.is_open() {
                         self.qa_chip(ui);
-                    }
-                    // знайдено нову збірку — одна кнопка: завантажити, підмінити файл і запустити знову
-                    if self.upd.latest.as_ref().is_some_and(|l| l.newer && l.asset.is_some()) {
-                        let busy = self.upd.rx.is_some();
-                        // у стилі рядка стану: текст кольору теми зі значком, без заливки; під час оновлення — маленьке коло, що крутиться
-                        let label = if busy { "Оновлюю…" } else { "Є нова версія · Оновити" };
-                        let g = ui.painter().layout_no_wrap(label.to_string(), ip(11.0), accent_text());
-                        let lead = 15.0;
-                        let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + lead + 8.0, 20.0), Sense::click());
-                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, !busy, "Оновити застосунок"));
-                        if resp.hovered() && !busy {
-                            ui.painter().rect_filled(r, CornerRadius::same(6), GHOST_HOVER);
-                        }
-                        let c = pos2(r.left() + 4.0 + 5.0, r.center().y);
-                        if busy {
-                            let t = ui.input(|i| i.time) as f32;
-                            let pts: Vec<egui::Pos2> = (0..=14).map(|k| { let a = t * 5.5 + k as f32 * 0.28; c + vec2(a.cos(), a.sin()) * 4.5 }).collect();
-                            ui.painter().add(egui::Shape::line(pts, Stroke::new(1.5_f32, accent_text())));
-                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 16 }));
-                        } else {
-                            ui.painter().circle_filled(c, 3.0, accent_text());
-                        }
-                        ui.painter().galley(pos2(r.left() + 4.0 + lead, r.center().y - g.size().y / 2.0), g.clone(), accent_text());
-                        if resp.hovered() && !busy {
-                            ui.painter().hline((r.left() + 4.0 + lead)..=(r.left() + 4.0 + lead + g.size().x), r.center().y + g.size().y / 2.0, Stroke::new(1.0_f32, accent_text()));
-                        }
-                        if resp.on_hover_text("Завантажити нову збірку, замінити файл і запустити застосунок знову (проєкт буде збережено)").clicked() && !busy {
-                            self.update_download();
-                        }
                     }
                     if self.st.is_open() {
                         let mins = ((now as i64 - self.st.session_start) / 60000).max(0);
@@ -4206,16 +4211,23 @@ mod ui_tests {
         h.get_by_label_contains("Усе гаразд");
     }
 
-    /// Знайшли нову збірку — у рядку стану з'являється одна кнопка «Оновити» (без токена й репозиторію).
+    /// Знайшли нову збірку — біля бургера й «Файл» світиться крапка, а в «Файл» є пункт «Оновити» (без токена й репозиторію).
     #[test]
-    fn a_newer_build_shows_one_update_button_in_the_status_bar() {
+    fn a_newer_build_shows_an_update_item_in_the_file_menu() {
         use transly_core::update::{ReleaseAsset, ReleaseInfo};
         let mut app = App::default();
         let release = ReleaseInfo { sha: "abcdef1".into(), published: "2026-11-26T10:00:00Z".into(), assets: vec![ReleaseAsset { name: "Transly-native.exe".into(), url: "https://api.github.com/x".into(), size: 1.0, digest: None }] };
         app.upd.latest = Some(transly_platform::selfupdate::Latest { asset: Some(("Transly-native.exe".into(), "https://api.github.com/x".into(), 1)), release, newer: true });
         let mut h = harness(app);
         h.run();
-        h.get_by_label("Оновити застосунок");
+        assert!(h.query_by_label("Оновити застосунок").is_none(), "у рядку стану кнопки нема");
+        h.get_by_label("Головне меню").click();
+        h.run();
+        let p = center_of(&h, "Меню Файл");
+        press_at(&mut h, p);
+        h.run();
+        h.run();
+        h.get_by_label("Оновити застосунок до нової версії");
         // у вікні «Оновлення» немає ні поля репозиторію, ні токена
         h.state_mut().upd.win = true;
         h.run();
@@ -4403,10 +4415,19 @@ mod ui_tests {
         pick_mode(&mut h, "Редагування  (F2)");
         h.run();
         h.run();
-        // у «Редагуванні» справа від полів стоять плитки: іконка й картинка з нотатки
-        h.get_by_label_contains("Відкрити: Іконка 5");
+        // у «Редагуванні» справа від полів — одне стале місце: перша картинка (з нотатки) велика, друга — в сітці мініатюр
         h.get_by_label_contains("Відкрити: Картинка · big");
-        // клік по плитці відкриває повний екран: стрілки листають, масштаб змінюється, Esc закриває
+        h.get_by_label_contains("Показати: Іконка 5");
+        h.get_by_label("Наступна картинка рядка").click();
+        h.run();
+        h.run();
+        assert_eq!(h.state().pic_sel, 1, "стрілка вибрала другу картинку");
+        h.get_by_label_contains("Відкрити: Іконка 5");
+        h.get_by_label_contains("Показати: Картинка · big").click();
+        h.run();
+        h.run();
+        assert_eq!(h.state().pic_sel, 0, "клік по мініатюрі вибирає картинку");
+        // клік по великій плитці відкриває повний екран: стрілки листають, масштаб змінюється, Esc закриває
         h.get_by_label_contains("Відкрити: Картинка · big").click();
         h.run();
         h.run();

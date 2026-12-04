@@ -596,8 +596,19 @@ impl App {
     }
 
     fn card_gloss(&mut self, ui: &mut egui::Ui) {
-        self.win_head(ui, 3, "Пов’язане", None);
-        self.glossary_panel(ui);
+        self.win_head(ui, 3, "Глосарій", None);
+        // увесь глосарій тепер на окремому екрані (F4): тут лише короткий підсумок і вхід
+        let terms = self.st.glossary_terms().len();
+        let rules = self.st.lex_rules().len();
+        let area = ui.available_rect_before_wrap();
+        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(area.shrink(14.0)));
+        cui.spacing_mut().item_spacing.y = 8.0;
+        cui.label(RichText::new(format!("{} · {}", transly_core::plural::plural(terms as i64, ["запис", "записи", "записів"]), transly_core::plural::plural(rules as i64, ["правило", "правила", "правил"]))).color(MUTE));
+        cui.label(RichText::new("Записи, правила, пропозиції, пам’ять перекладів, однакові рядки й розбіжності — на окремому екрані.").size(12.0).color(DIM));
+        if crate::glossary_panel::button28(&mut cui, "Відкрити глосарій  (F4)", true).clicked() {
+            self.lex_open = true;
+        }
+        ui.allocate_rect(area, Sense::hover());
     }
 
     /// Заголовок картки лівої колонки (`.ph.card-ph`): назва (і файл), поле пошуку (коли відкрито чи щось набрано), меню ⋮ і «—» (сховати колонку).

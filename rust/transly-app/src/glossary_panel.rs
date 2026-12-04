@@ -173,10 +173,20 @@ impl App {
         ui.add_space(8.0);
 
         // чипи: висота 24, проміжок 6, переносяться; зверху поле 2, знизу 6
+        let allowed = |i: usize| self.gl_only.as_ref().is_none_or(|v| v.contains(&i));
+        if let Some(v) = &self.gl_only {
+            if !v.contains(&self.gl_show) {
+                self.gl_show = v.first().copied().unwrap_or(0);
+            }
+        }
         let chip_w: Vec<f32> = CHIPS
             .iter()
             .zip(counts)
-            .map(|(label, n)| {
+            .enumerate()
+            .map(|(i, (label, n))| {
+                if !allowed(i) {
+                    return 0.0;
+                }
                 let tw = ui.painter().layout_no_wrap((*label).to_string(), ip(12.0), TEXT).size().x;
                 let nw = n.map_or(0.0, |n| 6.0 + ui.painter().layout_no_wrap(n.to_string(), mp(12.0), TEXT).size().x);
                 20.0 + tw + nw
@@ -185,7 +195,11 @@ impl App {
         let (x0, x1) = (origin.x + 8.0, origin.x + w - 8.0);
         let mut places: Vec<(f32, usize)> = Vec::new();
         let (mut x, mut line) = (x0, 0usize);
-        for cw in &chip_w {
+        for (ci, cw) in chip_w.iter().enumerate() {
+            if !allowed(ci) {
+                places.push((x, line));
+                continue;
+            }
             if x + cw > x1 + 0.5 && x > x0 {
                 x = x0;
                 line += 1;
@@ -196,6 +210,9 @@ impl App {
         let lines = line + 1;
         let (chips_rect, _) = ui.allocate_exact_size(vec2(w, 2.0 + lines as f32 * 24.0 + (lines as f32 - 1.0) * 6.0 + 6.0), Sense::hover());
         for (i, ((cx, ln), cw)) in places.iter().zip(&chip_w).enumerate() {
+            if !allowed(i) {
+                continue;
+            }
             let r = Rect::from_min_size(pos2(*cx, chips_rect.top() + 2.0 + *ln as f32 * 30.0), vec2(*cw, 24.0));
             let resp = ui.interact(r, ui.id().with(("gl-chip", i)), Sense::click());
             let on = self.gl_show == i;
@@ -256,7 +273,7 @@ impl App {
         ui.add_space(1.0);
 
         // ---- форма запису (фон: колір теми 6 %, поля 10×10×12, проміжок 8)
-        if self.gl_form.is_some() {
+        if self.gl_form.is_some() && !self.lex_form_dlg {
             self.glossary_form(ui, w);
         }
 
@@ -575,7 +592,7 @@ impl App {
         }
     }
 
-    fn glossary_form(&mut self, ui: &mut egui::Ui, w: f32) {
+    pub(crate) fn glossary_form(&mut self, ui: &mut egui::Ui, w: f32) {
         let Some(mut form) = self.gl_form.clone() else { return };
         let top = ui.cursor().top();
         let bg = ui.painter().add(egui::Shape::Noop);

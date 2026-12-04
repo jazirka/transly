@@ -60,6 +60,32 @@ impl App {
             self.lex_open = false;
             return;
         }
+        // вкладки: записи й правила | пам'ять, повтори, розбіжності (старі інструменти, перенесені сюди)
+        let (tabs, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
+        ui.painter().hline(tabs.x_range(), tabs.bottom() - 0.5, Stroke::new(1.0_f32, LINE));
+        let mut tx = tabs.left() + 10.0;
+        for (i, label) in ["Записи й правила", "Пам’ять, повтори, розбіжності"].iter().enumerate() {
+            let g = ui.painter().layout_no_wrap((*label).to_string(), ip(12.5), if self.lex_tab == i { TEXT } else { MUTE });
+            let r = Rect::from_min_size(pos2(tx, tabs.top() + 4.0), vec2(g.size().x + 20.0, 24.0));
+            let resp = ui.interact(r, ui.id().with(("lex-tab", i)), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, self.lex_tab == i, format!("Вкладка глосарія: {label}")));
+            if self.lex_tab == i {
+                ui.painter().rect_filled(r, CornerRadius::same(7), over_color(BG, Color32::WHITE, 0.08));
+            } else if resp.hovered() {
+                ui.painter().rect_filled(r, CornerRadius::same(7), GHOST_HOVER);
+            }
+            ui.painter().galley(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g, if self.lex_tab == i { TEXT } else { MUTE });
+            if resp.clicked() {
+                self.lex_tab = i;
+            }
+            tx = r.right() + 6.0;
+        }
+        if self.lex_tab == 1 {
+            self.gl_only = Some(vec![3, 4, 5]);
+            self.glossary_panel(ui);
+            return;
+        }
+        self.gl_only = None;
         let body = ui.available_rect_before_wrap();
         let (w1, w2) = ((body.width() * 0.34).floor(), (body.width() * 0.28).floor());
         let c1 = Rect::from_min_size(body.min, vec2(w1, body.height()));
@@ -147,6 +173,7 @@ impl App {
             let mut eui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(12.0, 8.0))));
             let mut del = false;
             let mut new_one = false;
+            let mut full = false;
             eui.horizontal(|ui| {
                 ui.label(RichText::new(format!("Переклад запису «{sel}»")).size(11.5).color(MUTE));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -157,8 +184,17 @@ impl App {
                     if ui.add(egui::Label::new(RichText::new("+ Новий").size(11.5).color(accent_text())).sense(Sense::click())).clicked() {
                         new_one = true;
                     }
+                    if ui.add(egui::Label::new(RichText::new("Усі поля…").size(11.5).color(accent_text())).sense(Sense::click())).on_hover_text("Альтернативи, категорія, примітка, QA").clicked() {
+                        full = true;
+                    }
                 });
             });
+            if full {
+                if let Some(t) = self.st.glossary_terms().into_iter().find(|t| t.en.to_lowercase() == sel) {
+                    self.gl_form = Some(crate::glossary_panel::GlForm { was: Some(t.en.clone()), en: t.en.clone(), uk: t.uk.clone(), alt: transly_core::termedit::join_alts(t.alt.as_deref()), kind: t.kind.clone().unwrap_or_default(), note: t.note.clone().unwrap_or_default(), qa: t.qa != Some(false) });
+                    self.lex_form_dlg = true;
+                }
+            }
             if new_one {
                 self.lex_sel = None;
                 self.lex_del = false;
@@ -539,6 +575,28 @@ impl App {
             self.lex_override = None;
         } else if cancel || !open {
             self.lex_override = None;
+        }
+    }
+}
+
+impl App {
+    /// Повна форма запису (альтернативи, категорія, примітка, QA, рід) у вікні: та сама форма, що була в старій панелі.
+    pub(crate) fn lex_form_window(&mut self, ctx: &egui::Context) {
+        if !self.lex_form_dlg {
+            return;
+        }
+        if self.gl_form.is_none() {
+            self.lex_form_dlg = false;
+            return;
+        }
+        let mut open = true;
+        dlg("Запис глосарія").open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
+            let w = ui.available_width();
+            self.glossary_form(ui, w);
+        });
+        if !open {
+            self.gl_form = None;
+            self.lex_form_dlg = false;
         }
     }
 }

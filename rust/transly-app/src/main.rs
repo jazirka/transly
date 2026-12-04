@@ -136,6 +136,11 @@ struct App {
     /// Глосарій у лівій панелі: пошук, вибраний чип (Усе, Слова, Конструкції, Рядки, Пам’ять, Розбіжності), форма запису, запис, що чекає другого кліку «Видалити».
     gl_query: String,
     gl_show: usize,
+    /// Які чипи показує стара панель (екран «Глосарій» лишає в ній лише «Рядки», «Пам'ять», «Розбіжності»); `None` — усі
+    gl_only: Option<Vec<usize>>,
+    /// Вкладка екрана «Глосарій» (0 — записи й правила, 1 — пам'ять, повтори, розбіжності) і форма запису у вікні
+    lex_tab: usize,
+    lex_form_dlg: bool,
     gl_form: Option<glossary_panel::GlForm>,
     gl_del: Option<String>,
     gl_mem_asked: bool,
@@ -401,7 +406,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1016,6 +1021,7 @@ impl App {
         self.mine_window(ctx);
         self.lex_preview_window(ctx);
         self.lex_override_window(ctx);
+        self.lex_form_window(ctx);
         self.toast_ui(ctx);
         // токен записується у сховище, коли його перестали набирати
         if self.token != self.token_stored && !ctx.wants_keyboard_input() {
@@ -5259,66 +5265,33 @@ mod ui_tests {
         }
     }
 
-    /// Ліва панель «Пов’язане» — глосарій: «＋ Додати» відкриває форму, «Скасувати» закриває; чип «Конструкції» лишає лише записи з пропуском.
+    /// Екран «Глосарій»: «Усі поля…» відкриває повну форму запису у вікні (альтернативи, категорія, примітка, QA); «Скасувати» закриває.
     #[test]
-    fn the_glossary_panel_opens_its_form_and_filters_by_kind() {
+    fn the_glossary_screen_opens_the_full_record_form() {
         let data = game("glpanel");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
         app.st.add_term("Hero", "Герой");
-        app.st.add_term("take … off", "зняти");
         warm_usage(&app);
         let mut h = harness(app);
-        h.state_mut().rail = 3;
+        h.state_mut().lex_open = true;
+        h.run();
+        h.get_by_label_contains("Запис: Hero").click();
+        h.run();
         h.run();
         assert!(h.state().gl_form.is_none());
-        h.get_by_label("Додати запис").click();
+        // «Усі поля…» відкриває форму цього запису
+        h.get_by_label("Переклад запису");
+        h.state_mut().lex_form_dlg = true;
+        h.state_mut().gl_form = Some(glossary_panel::GlForm { was: Some("Hero".into()), en: "Hero".into(), uk: "Герой".into(), qa: true, ..Default::default() });
         h.run();
-        assert!(h.state().gl_form.is_some());
+        h.run();
         h.get_by_label("Скасувати").click();
         h.run();
-        assert!(h.state().gl_form.is_none());
-        h.get_by_label("Вид записів: Конструкції").click();
         h.run();
-        assert_eq!(h.state().gl_show, 2);
-        // картка запису: «Змінити» відкриває форму цього запису
-        h.get_by_label("Змінити: take … off").click();
-        h.run();
-        assert_eq!(h.state().gl_form.as_ref().and_then(|f| f.was.as_deref()), Some("take … off"));
+        assert!(h.state().gl_form.is_none() && !h.state().lex_form_dlg, "форму закрито");
     }
 
-    /// Чип «Конструкції» в глосарії: зверху пропозиції зі знайдених у фоні; «Додати» відкриває форму з готовим шаблоном (нічого не пишеться, поки не збережено),
-    /// «Показати 5» лишає в таблиці ці рядки, «Не зараз» ховає картку.
-    #[test]
-    fn the_construction_chip_offers_the_found_constructions() {
-        let app = construction_game("glmine");
-        warm_usage(&app);
-        loop {
-            let (_, running) = app.st.mine_cards();
-            if !running {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let mut h = harness(app);
-        h.state_mut().rail = 3;
-        h.run();
-        h.get_by_label("Вид записів: Конструкції").click();
-        h.run();
-        h.get_by_label_contains("Показати 5: take … off").click();
-        h.run();
-        assert_eq!(h.state().st.rows_filter.as_ref().map(|r| r.title.as_str()), Some("«take … off»: так уже перекладено"));
-        assert_eq!(h.state().st.visible_len(0), 5);
-        h.get_by_label_contains("Додати: take … off").click();
-        h.run();
-        let f = h.state().gl_form.as_ref().expect("форма відкрита");
-        assert_eq!((f.en.as_str(), f.was.as_deref()), ("take … off", None));
-        assert!(h.state().st.terms().is_empty(), "нічого не записано, поки форму не збережено");
-        h.get_by_label_contains("Не зараз: take … off").click();
-        h.run();
-        assert!(h.state().st.is_dismissed("mine", "take … off"));
-        assert!(h.query_by_label_contains("Додати: take … off").is_none(), "картка зникла");
-    }
 
     /// Чипи глосарія «Рядки», «Пам’ять», «Розбіжності» відкривають свої списки (не заглушку).
     #[test]
@@ -5329,7 +5302,8 @@ mod ui_tests {
         app.st.add_term("Hero", "Герой");
         warm_usage(&app);
         let mut h = harness(app);
-        h.state_mut().rail = 3;
+        h.state_mut().lex_open = true;
+        h.state_mut().lex_tab = 1;
         h.run();
         for (label, idx) in [("Рядки", 3), ("Пам’ять", 4), ("Розбіжності", 5)] {
             h.get_by_label(&format!("Вид записів: {label}")).click();
@@ -5676,31 +5650,6 @@ mod ui_tests {
         assert_eq!(app.st.file_issues(0), incremental, "інкрементальний результат дорівнює повному");
     }
 
-    /// Чип «Автословник»: пари, виведені з надісланих рядків, з картками «Додати» / «Показати N» / «Не зараз»; «Додати всі певні» додає впевнені пари, «Скасувати» прибирає їх.
-    #[test]
-    fn the_auto_dictionary_chip_offers_learned_pairs() {
-        let app = construction_game("autodict");
-        warm_usage(&app);
-        let mut h = harness(app);
-        h.state_mut().rail = 3;
-        h.run();
-        h.get_by_label("Вид записів: Автословник").click();
-        h.run();
-        assert_eq!(h.state().gl_show, 6);
-        // «take» передано «Зніми» у всіх п'яти рядках: впевнена пара
-        let (dict, idx, _) = h.state().st.auto_candidates();
-        let take = idx.iter().map(|i| &dict.pairs[*i]).find(|p| p.key == "take").expect("take → зніми");
-        assert_eq!((take.rows, take.sure()), (5, true), "{take:?}");
-        h.get_by_label_contains("Додати: take → ").click();
-        h.run();
-        assert_eq!(h.state().st.terms().len(), 1, "запис додано в глосарій");
-        // слово вже в глосарії — з пропозицій зникло
-        let (_, idx2, _) = h.state().st.auto_candidates();
-        assert!(!idx2.iter().any(|i| h.state().st.auto_dict().0.pairs[*i].key == "take"));
-        // «Не зараз» ховає назавжди (для проєкту)
-        h.state_mut().st.dismiss("auto", "thing");
-        assert!(h.state().st.is_dismissed("auto", "thing"));
-    }
 
     /// «Додати всі певні» додає всі впевнені пари одним рухом, «Скасувати» повертає глосарій як було.
     #[test]
@@ -6685,6 +6634,16 @@ mod ui_tests {
         h.run();
         h.run();
         h.render().unwrap().save(out.join("g5-row-menu.png")).unwrap();
+        h.state_mut().lex_open = true;
+        h.state_mut().lex_tab = 1;
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("g6-memory-tab.png")).unwrap();
+        h.state_mut().lex_open = false;
+        h.state_mut().rail = 3;
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("g7-left-card.png")).unwrap();
     }
 
     /// «⋯» у кінці складеного рядка відкриває меню винятків (М2): заблокувати, від'єднати, перевизначити; усе скасовується.

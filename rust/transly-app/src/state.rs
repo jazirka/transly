@@ -225,6 +225,8 @@ pub struct AppState {
     names_cache: std::cell::RefCell<Option<(usize, transly_core::gamenames::GameNameIndex)>>,
     /// Розв'язувач записів для підкреслення складових (перебудовується, коли змінилась версія змін)
     lex_res: std::cell::RefCell<Option<(u64, std::rc::Rc<transly_core::lexrule::ProjectResolver>)>>,
+    /// Розібрані довідкові мови (раніше розбирались заново щокадру: 78 мс на виклик при 3 мовах по 90 тис. рядків); скидається, коли міняється проєкт чи довідка
+    ref_cache: std::cell::RefCell<Option<Option<std::rc::Rc<transly_core::reference::ReferenceBundle>>>>,
     /// Індекс слів оригіналів для підрахунку вживання записів глосарія і підрахунки за поточним `rev`.
     usage_cache: std::cell::RefCell<UsageCache>,
     /// Групи однакових оригіналів, найбільші першими (для набору рядків із цим `stamp`).
@@ -295,7 +297,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -937,6 +939,13 @@ impl AppState {
         self.pics_files.borrow_mut().clear();
         *self.auto_limit.borrow_mut() = None;
         let old_snap: Option<indexmap::IndexMap<String, Vec<Unit>>> = project.snapshot.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
+        // довідкові мови теж слідують за рядками, коли гру оновлено (раніше вони лишались на старих ключах і показувались не до того рядка)
+        if let Some(snap) = old_snap.as_ref() {
+            let bundle: Option<transly_core::reference::ReferenceBundle> = project.reference.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
+            if let Some(b) = bundle {
+                project.reference = serde_json::to_value(transly_core::reference::rekey(&b, snap, &views)).ok();
+            }
+        }
         if old_snap.is_some() {
             let plan = plan_ingest(old_snap.as_ref(), &views, &project.files, now_ms());
             if !plan.changes.is_empty() {
@@ -959,7 +968,7 @@ impl AppState {
         self.snapshot_text = None;
         *self.link_index.borrow_mut() = None;
         *self.links_cache.borrow_mut() = None;
-        self.project = Some(project);
+        self.set_project(project);
         self.dir = Some(dir.to_path_buf());
         if let Some(p) = local_file("last-game.txt") {
             write_last_game(&p, dir);
@@ -1759,7 +1768,7 @@ impl AppState {
         let cur = self.project.as_ref().ok_or("Проєкт не відкрито")?;
         let m = transly_core::project::merge_projects(cur, &other, 0);
         let msg = format!("Злито: конфліктів {}{}", m.conflicts.len(), if m.dropped_by_reset > 0 { format!(", відкинуто скиданням {}", m.dropped_by_reset) } else { String::new() });
-        self.project = Some(m.project);
+        self.set_project(m.project);
         self.rev += 1;
         self.dirty = true;
         Ok(msg)
@@ -1838,7 +1847,7 @@ impl AppState {
                     // за час запиту перекладач міг друкувати: результат зливається з поточним проєктом, а не замінює його
                     let mut merged = transly_core::session::adopt_synced(live, &rep.project, false);
                     transly_core::stamps::stamp(&mut merged, transly_core::stamps::StampKind::Copy, "синхронізація", now_ms(), None);
-                    self.project = Some(merged);
+                    self.set_project(merged);
                 }
                 self.relay.last = now_ms();
                 self.relay.save();
@@ -1867,7 +1876,7 @@ impl AppState {
         let msg = format!("Синхронізовано: отримано файлів {}, надіслано {}, конфліктів {}", rep.pulled, rep.pushed, rep.conflicts);
         if let Some(live) = &self.project {
             // за час запиту перекладач міг друкувати: результат зливається з поточним проєктом, а не замінює його
-            self.project = Some(transly_core::session::adopt_synced(live, &rep.project, false));
+            self.set_project(transly_core::session::adopt_synced(live, &rep.project, false));
         }
         self.sync_state = rep.state;
         self.rev += 1;
@@ -3204,23 +3213,41 @@ impl AppState {
         let cur: Option<transly_core::reference::ReferenceBundle> = p.reference.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
         let bundle = transly_core::reference::with_reference(cur.as_ref(), transly_core::reference::ReferenceSet { lang: lang.clone(), texts });
         p.reference = serde_json::to_value(&bundle).ok();
+        *self.ref_cache.borrow_mut() = None;
         self.rev += 1;
         self.dirty = true;
         Ok(format!("Довідкова мова «{lang}»: зіставлено рядків {n}"))
     }
 
+    /// Підставляє проєкт і скидає кеші, що залежать від його вмісту.
+    fn set_project(&mut self, p: SavedProject) {
+        self.project = Some(p);
+        *self.ref_cache.borrow_mut() = None;
+    }
+
+    /// Довідкові мови проєкту, розібрані один раз (а не щокадру).
+    fn reference_bundle(&self) -> Option<std::rc::Rc<transly_core::reference::ReferenceBundle>> {
+        let mut c = self.ref_cache.borrow_mut();
+        if c.is_none() {
+            let b: Option<transly_core::reference::ReferenceBundle> = self.project.as_ref().and_then(|p| p.reference.as_ref()).and_then(|x| serde_json::from_value(x.clone()).ok());
+            *c = Some(b.map(std::rc::Rc::new));
+        }
+        c.as_ref().and_then(|b| b.clone())
+    }
+
     /// Коди довідкових мов, доданих до проєкту.
     pub fn reference_langs(&self) -> Vec<String> {
-        let bundle: Option<transly_core::reference::ReferenceBundle> = self.project.as_ref().and_then(|p| p.reference.as_ref()).and_then(|x| serde_json::from_value(x.clone()).ok());
-        transly_core::reference::reference_sets(bundle.as_ref()).into_iter().map(|r| r.lang).collect()
+        let Some(b) = self.reference_bundle() else { return vec![] };
+        std::iter::once(b.lang.clone()).chain(b.extra.iter().flatten().map(|s| s.lang.clone())).collect()
     }
 
     /// Довідкові переклади рядка: (код мови, текст).
     pub fn references_of(&self, f: usize, r: usize) -> Vec<(String, String)> {
         let Some(v) = self.views.get(f) else { return vec![] };
         let Some(u) = v.units.get(r) else { return vec![] };
-        let bundle: Option<transly_core::reference::ReferenceBundle> = self.project.as_ref().and_then(|p| p.reference.as_ref()).and_then(|x| serde_json::from_value(x.clone()).ok());
-        transly_core::reference::reference_sets(bundle.as_ref()).into_iter().filter_map(|set| set.texts.get(&v.name).and_then(|m| m.get(&u.key)).map(|t| (set.lang.clone(), t.clone()))).collect()
+        let Some(b) = self.reference_bundle() else { return vec![] };
+        let sets = std::iter::once((&b.lang, &b.texts)).chain(b.extra.iter().flatten().map(|s| (&s.lang, &s.texts)));
+        sets.filter_map(|(lang, texts)| texts.get(&v.name).and_then(|m| m.get(&u.key)).map(|t| (lang.clone(), t.clone()))).collect()
     }
 
     /// Групи проєкту: (id, назва, колір, рядків, перекладено).
@@ -3340,7 +3367,7 @@ impl AppState {
                 fresh.settings.insert(k.into(), v.clone());
             }
         }
-        self.project = Some(fresh);
+        self.set_project(fresh);
         self.dirty = true;
         self.save_project()?;
         self.open_game(&dir)?;
@@ -3353,7 +3380,7 @@ impl AppState {
 
     fn set_project_branch(&mut self, r: Result<SavedProject, String>) -> Result<(), String> {
         let np = r?;
-        self.project = Some(np);
+        self.set_project(np);
         self.rev += 1;
         self.dirty = true;
         Ok(())
@@ -4465,6 +4492,67 @@ menu.quit=Quit game
             assert!(s.lex_row_action(0, r, LexAction::RuleOff(false)).contains("знову діє"));
             let _ = b;
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Вимір: довідкові мови не гальмують кадр (`references_of` викликається щокадру в редакторі). `cargo test -p transly-app --release references_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn references_cost() {
+        let base = std::env::temp_dir().join(format!("transly-app-refcost-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=30000).map(|i| format!(r#"{{"id":{i},"name":"Thing number {i}","description":"Take the thing {i} off carefully","note":""}}"#)).collect();
+        std::fs::write(data.join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        for lang in ["ru", "pl", "de"] {
+            s.import_reference(&base.join("MyGame"), lang).unwrap();
+        }
+        let t = std::time::Instant::now();
+        for r in 0..200 {
+            let _ = s.references_of(0, r);
+        }
+        println!("  references_of x200 (3 мови по 90 тис. рядків): {:.0} мс, на виклик {:.2} мс", t.elapsed().as_secs_f32() * 1000.0, t.elapsed().as_secs_f32() * 1000.0 / 200.0);
+        let t = std::time::Instant::now();
+        for _ in 0..200 {
+            let _ = s.reference_langs();
+        }
+        println!("  reference_langs x200: {:.0} мс", t.elapsed().as_secs_f32() * 1000.0);
+    }
+
+    #[test]
+    fn reference_languages_survive_a_game_update_and_a_restart() {
+        let base = std::env::temp_dir().join(format!("transly-app-refupd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game = base.join("MyGame");
+        let data = game.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
+        std::fs::write(data.join("Actors.json"), format!("[null,{},{},{}]", row(1, "Hero"), row(2, "Mage"), row(3, "Thief"))).unwrap();
+        let ru = base.join("RU");
+        std::fs::create_dir_all(ru.join("data")).unwrap();
+        std::fs::write(ru.join("data").join("Actors.json"), format!("[null,{},{},{}]", row(1, "Герой"), row(2, "Маг"), row(3, "Злодій"))).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        s.import_reference(&ru, "ru").unwrap();
+        let at = |s: &AppState, name: &str| (0..s.row_count(0)).find(|r| s.source_of(0, *r) == name).unwrap();
+        assert_eq!(s.references_of(0, at(&s, "Mage")), vec![("ru".to_string(), "Маг".to_string())]);
+        // збереження (фонове й синхронне) і виклик закриття
+        s.save_start().unwrap();
+        s.save_wait();
+        s.save_project().unwrap();
+        drop(s);
+        // гру оновлено: новий рядок на початку, ключі зсунулись
+        std::fs::write(data.join("Actors.json"), format!("[null,{},{},{},{}]", row(1, "Brand new"), row(2, "Hero"), row(3, "Mage"), row(4, "Thief"))).unwrap();
+        let mut s2 = AppState::default();
+        s2.open_game(&data).unwrap();
+        for (name, want) in [("Hero", "Герой"), ("Mage", "Маг"), ("Thief", "Злодій")] {
+            assert_eq!(s2.references_of(0, at(&s2, name)), vec![("ru".to_string(), want.to_string())], "{name}: довідка йде за рядком");
+        }
+        assert!(s2.references_of(0, at(&s2, "Brand new")).is_empty(), "новий рядок довідки не має");
+        assert_eq!(s2.reference_langs(), vec!["ru".to_string()]);
         let _ = std::fs::remove_dir_all(&base);
     }
 

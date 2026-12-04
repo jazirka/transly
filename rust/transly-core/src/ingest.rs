@@ -162,6 +162,37 @@ enum How {
 
 type Files = IndexMap<String, crate::model::Translations>;
 
+/// Відповідність ключів старої й нової версії файлу гри: `старий ключ → новий ключ` для рядків, що лишились, пересунулись чи
+/// відредаговані на місці (той самий алгоритм зіставлення за текстом оригіналу, що й у `plan_ingest`). `None`, коли файли надто
+/// різні, щоб їх зіставити.
+pub fn key_map(old: &[Unit], units: &[Unit]) -> Option<IndexMap<String, String>> {
+    if old.len() == units.len() && old.iter().zip(units).all(|(a, b)| a.key == b.key && a.source == b.source) {
+        return Some(old.iter().map(|u| (u.key.clone(), u.key.clone())).collect());
+    }
+    let sig = |u: &Unit| format!("{}\u{241F}{}", u.speaker, u.source);
+    let (a, b): (Vec<String>, Vec<String>) = (old.iter().map(sig).collect(), units.iter().map(sig).collect());
+    let pairs = align_sources(&a, &b, MAX_EDITS).filter(|p| !(old.len() != units.len() && (p.len() as f64) < 0.2 * old.len().min(units.len()) as f64))?;
+    let mut dest: IndexMap<usize, usize> = IndexMap::new();
+    let (mut pi, mut pj): (i64, i64) = (-1, -1);
+    let mut all = pairs;
+    all.push((old.len(), units.len()));
+    for (i, j) in all {
+        let olds: Vec<usize> = ((pi + 1) as usize..i).collect();
+        let news: Vec<usize> = ((pj + 1) as usize..j).collect();
+        if olds.len() == news.len() {
+            for (k, &oi) in olds.iter().enumerate() {
+                dest.insert(oi, news[k]);
+            }
+        }
+        if i < old.len() {
+            dest.insert(i, j);
+        }
+        pi = i as i64;
+        pj = j as i64;
+    }
+    Some(dest.into_iter().map(|(i, j)| (old[i].key.clone(), units[j].key.clone())).collect())
+}
+
 /// Визначає, як мають піти переклади, коли `views` (нова версія) замінюють `old_snap` (рядки, під які писалися переклади).
 /// Тут нічого не записується: виклик записує `changes` однією дією журналу (вид `rekey`).
 pub fn plan_ingest(old_snap: Option<&IndexMap<String, Vec<Unit>>>, views: &[FileView], files: &Files, now: i64) -> IngestPlan {

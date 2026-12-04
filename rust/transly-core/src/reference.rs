@@ -183,3 +183,67 @@ pub fn align_reference(units: &[Unit], reference: &[Unit]) -> Reference {
     }
     out
 }
+
+/// Довідкові мови після оновлення гри: тексти переносяться на нові ключі тим самим зіставленням за оригіналом, що й переклади
+/// (`ingest::key_map`). Файл, який не вдалося зіставити, лишається як був; рядки, яких уже нема в грі, відпадають. Повертає нову
+/// довідку (вхідна не змінюється).
+pub fn rekey(bundle: &ReferenceBundle, old_snap: &IndexMap<String, Vec<Unit>>, views: &[crate::project::FileView]) -> ReferenceBundle {
+    let maps: IndexMap<String, IndexMap<String, String>> = views
+        .iter()
+        .filter_map(|v| {
+            let old = old_snap.get(&v.name).filter(|o| !o.is_empty())?;
+            Some((v.name.clone(), crate::ingest::key_map(old, &v.units)?))
+        })
+        .collect();
+    let remap = |texts: &IndexMap<String, Reference>| -> IndexMap<String, Reference> {
+        texts
+            .iter()
+            .map(|(file, r)| match maps.get(file) {
+                Some(m) => (file.clone(), r.iter().filter_map(|(k, t)| m.get(k).map(|nk| (nk.clone(), t.clone()))).collect()),
+                None => (file.clone(), r.clone()),
+            })
+            .collect()
+    };
+    ReferenceBundle {
+        lang: bundle.lang.clone(),
+        texts: remap(&bundle.texts),
+        extra: bundle.extra.as_ref().map(|v| v.iter().map(|s| ReferenceSet { lang: s.lang.clone(), texts: remap(&s.texts) }).collect()),
+    }
+}
+
+#[cfg(test)]
+mod rekey_tests {
+    use super::*;
+    use crate::model::UnitKind;
+
+    fn u(key: &str, src: &str) -> Unit {
+        Unit { key: key.into(), source: src.into(), speaker: String::new(), face: None, event: None, note: None, db_note: None, page: None, kind: UnitKind::Dialogue, context: String::new() }
+    }
+
+    #[test]
+    fn reference_texts_follow_their_rows_when_the_game_is_updated() {
+        let old = vec![u("[1]", "Hero"), u("[2]", "Mage"), u("[3]", "Thief")];
+        // оновлення гри додало рядок на початку й змінило ключі
+        let new = vec![u("[1]", "Brand new"), u("[2]", "Hero"), u("[3]", "Mage"), u("[4]", "Thief")];
+        let mut snap = IndexMap::new();
+        snap.insert("A.json".to_string(), old);
+        let views = vec![crate::project::FileView { name: "A.json".into(), units: new, label: None }];
+        let mut ru: Reference = IndexMap::new();
+        ru.insert("[1]".into(), "Герой".into());
+        ru.insert("[2]".into(), "Маг".into());
+        ru.insert("[3]".into(), "Злодій".into());
+        let mut texts = IndexMap::new();
+        texts.insert("A.json".to_string(), ru);
+        let b = ReferenceBundle { lang: "ru".into(), texts, extra: Some(vec![ReferenceSet { lang: "pl".into(), texts: IndexMap::new() }]) };
+        let r = rekey(&b, &snap, &views);
+        let t = &r.texts["A.json"];
+        assert_eq!(t.get("[2]").map(String::as_str), Some("Герой"), "Hero тепер під [2]");
+        assert_eq!(t.get("[3]").map(String::as_str), Some("Маг"));
+        assert_eq!(t.get("[4]").map(String::as_str), Some("Злодій"));
+        assert!(t.get("[1]").is_none(), "новий рядок довідки не має");
+        assert_eq!(r.extra.as_ref().map(|e| e[0].lang.as_str()), Some("pl"), "інші мови лишаються");
+        // нічого не змінилось у грі — довідка та сама
+        let same = rekey(&b, &{ let mut s = IndexMap::new(); s.insert("A.json".to_string(), vec![u("[1]", "Hero"), u("[2]", "Mage"), u("[3]", "Thief")]); s }, &[crate::project::FileView { name: "A.json".into(), units: vec![u("[1]", "Hero"), u("[2]", "Mage"), u("[3]", "Thief")], label: None }]);
+        assert_eq!(same, b);
+    }
+}

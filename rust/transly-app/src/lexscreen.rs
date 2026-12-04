@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::layout::{card_top, search_field, CARD_LINE};
+use crate::state::LexAction;
 
 /// Попередній перегляд оновлення залежних рядків.
 pub(crate) struct LexPreview {
@@ -371,6 +372,85 @@ pub(crate) fn paint_lex_underlines(painter: &egui::Painter, galley: &egui::Galle
             painter.extend(egui::Shape::dashed_line(&[pos2(x0, y), pos2(x1, y)], Stroke::new(1.5_f32, MUTE), 3.0, 2.0));
         } else {
             painter.hline(x0..=x1, y, Stroke::new(2.0_f32, VIOLET));
+        }
+    }
+}
+
+impl App {
+    /// Меню «⋯» складеного рядка (варіант М2 власника): заблокувати; для кожної складової — перевизначити, від'єднати, повернути;
+    /// вимкнути правило для рядка; відкрити запис у глосарії.
+    pub(crate) fn lex_row_menu(&mut self, ui: &mut egui::Ui, f: usize, r: usize) {
+        let Some(info) = self.st.lex_row_info(f, r) else { return };
+        let mut act: Option<LexAction> = None;
+        let mut over: Option<([usize; 2], String)> = None;
+        let mut open: Option<String> = None;
+        if mi(ui, if info.lock { "Розблокувати рядок" } else { "Заблокувати рядок" }, true).on_hover_text("Заблокований рядок автоматичні зміни не чіпають").clicked() {
+            act = Some(LexAction::Lock(!info.lock));
+        }
+        for (s, t) in info.parts.iter().zip(&info.texts) {
+            menu_sep(ui);
+            ui.label(RichText::new(format!("СКЛАДОВА «{t}»")).size(11.0).color(MUTE));
+            if mi(ui, "Перевизначити…", true).clicked() {
+                over = Some((s.src, t.clone()));
+            }
+            if s.over {
+                if mi(ui, "Повернути з глосарія", true).clicked() {
+                    act = Some(LexAction::Restore(s.src));
+                }
+            } else if mi(ui, "Від’єднати від глосарія", true).on_hover_text("Текст лишиться, але зміни запису його більше не чіпатимуть").clicked() {
+                act = Some(LexAction::Detach(s.src));
+            }
+            if mi(ui, "Відкрити запис у глосарії", true).clicked() {
+                open = Some(s.en.clone());
+            }
+        }
+        menu_sep(ui);
+        if mi(ui, if info.rule_off { "Увімкнути правило для рядка" } else { "Вимкнути правило для рядка" }, true).clicked() {
+            act = Some(LexAction::RuleOff(!info.rule_off));
+        }
+        if let Some(a) = act {
+            self.message = self.st.lex_row_action(f, r, a);
+            ui.memory_mut(|m| m.close_popup());
+        } else if let Some((src, t)) = over {
+            self.lex_override = Some((f, r, src, t));
+            ui.memory_mut(|m| m.close_popup());
+        } else if let Some(en) = open {
+            self.lex_sel = Some(en.to_lowercase());
+            self.lex_edit = self.st.glossary_terms().into_iter().find(|t| t.en.to_lowercase() == en.to_lowercase()).map(|t| t.uk).unwrap_or_default();
+            self.lex_open = true;
+            ui.memory_mut(|m| m.close_popup());
+        }
+    }
+
+    /// Вікно «Перевизначити складову»: свій текст замість успадкованого з глосарія.
+    pub(crate) fn lex_override_window(&mut self, ctx: &egui::Context) {
+        let Some((f, r, src, mut text)) = self.lex_override.clone() else { return };
+        let mut open = true;
+        let (mut ok, mut cancel) = (false, false);
+        dlg("Перевизначити складову").open(&mut open).collapsible(false).default_width(420.0).show(ctx, |ui| {
+            ui.label(RichText::new("Свій текст замість того, що дає запис глосарія. Решта рядка й далі оновлюється за глосарієм.").size(12.0).color(MUTE));
+            ui.add_space(8.0);
+            let te = ui.add(egui::TextEdit::singleline(&mut text).desired_width(f32::INFINITY).font(ip(14.0)));
+            te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Текст складової"));
+            te.request_focus();
+            if te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                ok = true;
+            }
+            dialog::dlg_footer(ui, |ui| {
+                if primary_button(ui, "Перевизначити").clicked() {
+                    ok = true;
+                }
+                if plain_button(ui, "Скасувати").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        self.lex_override = Some((f, r, src, text.clone()));
+        if ok && !text.trim().is_empty() {
+            self.message = self.st.lex_row_action(f, r, LexAction::Override(src, text.trim().to_string()));
+            self.lex_override = None;
+        } else if cancel || !open {
+            self.lex_override = None;
         }
     }
 }

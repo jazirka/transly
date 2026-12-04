@@ -2252,6 +2252,21 @@ impl App {
                     let ltxt = if tgt.is_empty() { "—".to_string() } else { format!("{}/{}", tgt.chars().count(), src.chars().count()) };
                     let dev = if tgt.is_empty() { 0 } else { transly_core::qa::length_deviation(&src, &tgt).abs() };
                     ui.painter().text(pos2(rect.left() + xs[6] + len_w - 10.0, rect.top() + 14.0), Align2::RIGHT_CENTER, ltxt, mp(12.0), if dev > 40 { BAD } else if dev > 15 { WARN } else { MUTE });
+                    // «⋯» у кінці складеного рядка (при наведенні): ручні винятки — заблокувати, від'єднати, перевизначити, повернути
+                    if (resp.hovered() || sel) && self.st.lex_row_composed(f, r) {
+                        let c = pos2(rect.left() + xs[6] + 16.0, rect.top() + 14.0);
+                        let br = Rect::from_center_size(c, vec2(22.0, 22.0));
+                        let mb = ui.interact(br, ui.id().with(("lexmenu", r)), Sense::click());
+                        mb.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Винятки складеного рядка {}", r + 1)));
+                        if mb.hovered() {
+                            ui.painter().rect_filled(br, CornerRadius::same(6), GHOST_HOVER);
+                        }
+                        for dx in [-4.5_f32, 0.0, 4.5] {
+                            ui.painter().circle_filled(c + vec2(dx, 0.0), 1.4, if mb.hovered() { TEXT } else { MUTE });
+                        }
+                        let mb = mb.on_hover_text("Винятки: заблокувати, від’єднати, перевизначити");
+                        pop(ui, &mb, &format!("lexpop{r}"), |ui| self.lex_row_menu(ui, f, r));
+                    }
                     if resp.clicked() && !ck_clicked && editing.is_none_or(|e| e != (f, r)) {
                         self.st.row = Some(r);
                         self.cell_edit = None;

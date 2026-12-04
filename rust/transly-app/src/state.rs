@@ -728,8 +728,15 @@ pub fn now_ms() -> i64 {
     }
 }
 
+/// Що показує меню складеного рядка.
+pub struct LexRowInfo {
+    pub lock: bool,
+    pub rule_off: bool,
+    pub parts: Vec<transly_core::lexrule::Seg>,
+    pub texts: Vec<String>,
+}
+
 /// Ручні винятки на складеному рядку (динамічний глосарій). Інтерфейс для них (меню на рядку) додається наступним кроком.
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum LexAction {
     Lock(bool),
@@ -2210,8 +2217,25 @@ impl AppState {
         Some((segs, transly_core::lex::link_state(&c, &e.target)))
     }
 
+    /// Чи рядок складений із глосарія (має склад).
+    pub fn lex_row_composed(&self, f: usize, r: usize) -> bool {
+        let (Some(p), Some(v)) = (self.project.as_ref(), self.views.get(f)) else { return false };
+        v.units.get(r).and_then(|u| p.files.get(&v.name)?.get(&u.key)).is_some_and(|e| e.extra.contains_key("cmp"))
+    }
+
+    /// Для меню рядка: заблокований, правило вимкнене для рядка, складові з їхнім поточним текстом.
+    pub fn lex_row_info(&self, f: usize, r: usize) -> Option<LexRowInfo> {
+        let (p, v) = (self.project.as_ref()?, self.views.get(f)?);
+        let u = v.units.get(r)?;
+        let e = p.files.get(&v.name)?.get(&u.key)?;
+        let c = transly_core::lex::cmp_of(&e.extra)?;
+        let parts = self.lex_row_parts(f, r);
+        let texts = parts.iter().map(|s| e.target.chars().skip(s.start).take(s.end - s.start).collect()).collect();
+        let rule_off = c.rule.as_ref().is_some_and(|rule| c.off.contains(rule));
+        Some(LexRowInfo { lock: c.lock, rule_off, parts, texts })
+    }
+
     /// Складові складеного рядка (для вибору, що від'єднати чи перевизначити).
-    #[allow(dead_code)]
     pub fn lex_row_parts(&self, f: usize, r: usize) -> Vec<transly_core::lexrule::Seg> {
         let (Some(p), Some(v)) = (self.project.as_ref(), self.views.get(f)) else { return vec![] };
         let Some(u) = v.units.get(r) else { return vec![] };
@@ -2219,7 +2243,6 @@ impl AppState {
     }
 
     /// Ручний виняток на рядку; записується однією дією журналу (її можна скасувати).
-    #[allow(dead_code)]
     pub fn lex_row_action(&mut self, f: usize, r: usize, action: LexAction) -> String {
         use transly_core::lexedit as ed;
         let now = now_ms();

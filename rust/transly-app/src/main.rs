@@ -227,6 +227,8 @@ struct App {
     lex_edit: String,
     lex_hidden: std::collections::HashSet<String>,
     lex_preview: Option<lexscreen::LexPreview>,
+    /// Вікно «Перевизначити складову»: (файл, рядок, позиція складової, текст)
+    lex_override: Option<(usize, usize, [usize; 2], String)>,
     /// Рядок, для якого вибрано `pic_sel` (при зміні рядка вибір скидається на першу картинку)
     pic_sel_row: (usize, usize),
     /// Ліва колонка: «Файли» разом із «Рядками» чи «Сценами» (файли зверху), частка висоти верхньої картки.
@@ -396,7 +398,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), lex_preview: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), lex_preview: None, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1010,6 +1012,7 @@ impl App {
         self.search_window(ctx);
         self.mine_window(ctx);
         self.lex_preview_window(ctx);
+        self.lex_override_window(ctx);
         self.toast_ui(ctx);
         // токен записується у сховище, коли його перестали набирати
         if self.token != self.token_stored && !ctx.wants_keyboard_input() {
@@ -6671,6 +6674,59 @@ mod ui_tests {
         h.run();
         h.run();
         h.render().unwrap().save(out.join("g4-table.png")).unwrap();
+        let row0 = center_of(&h, "Вибрати рядок 1");
+        h.input_mut().events.push(egui::Event::PointerMoved(row0));
+        h.run();
+        let p = center_of(&h, "Винятки складеного рядка 1");
+        press_at(&mut h, p);
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("g5-row-menu.png")).unwrap();
+    }
+
+    /// «⋯» у кінці складеного рядка відкриває меню винятків (М2): заблокувати, від'єднати, перевизначити; усе скасовується.
+    #[test]
+    fn the_row_menu_applies_manual_exceptions_to_a_composed_row() {
+        let base = std::env::temp_dir().join(format!("transly-ui-lexmenu-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
+        std::fs::write(data.join("Actors.json"), format!("[null,{},{},{}]", row(1, "Guard [Torso]"), row(2, "Guard [Head]"), row(3, "Guard [Leg]"))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        for (src, dst) in [("Guard [Torso]", "Вартовий [Тулуб]"), ("Guard [Head]", "Вартовий [Голова]"), ("Guard [Leg]", "Вартовий [Нога]")] {
+            let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == src).unwrap();
+            app.st.edit(0, r, dst);
+        }
+        let _ = app.st.bulk_send(None);
+        let props = app.st.lex_proposals();
+        app.st.lex_adopt(&props[0]);
+        app.st.file = Some(0);
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        // наведення на рядок показує «⋯»; клік відкриває меню
+        let row0 = center_of(&h, "Вибрати рядок 1");
+        h.input_mut().events.push(egui::Event::PointerMoved(row0));
+        h.run();
+        let p = center_of(&h, "Винятки складеного рядка 1");
+        press_at(&mut h, p);
+        h.run();
+        h.run();
+        h.get_by_label("Заблокувати рядок");
+        assert_eq!(h.get_all_by_label_contains("Від’єднати від глосарія").count(), 2, "по пункту на кожну складову");
+        let p = center_of(&h, "Заблокувати рядок");
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run();
+        press_at(&mut h, p);
+        h.run();
+        h.run();
+        let info = h.state().st.lex_row_info(0, 0).expect("рядок складений");
+        assert!(info.lock, "рядок заблоковано з меню");
+        assert!(h.state().message.contains("заблоковано"), "{}", h.state().message);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Справжнє натискання миші в точці (на відміну від `click()`, що йде через доступність і не змінює фокус).

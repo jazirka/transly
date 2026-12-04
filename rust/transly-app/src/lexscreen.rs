@@ -86,7 +86,7 @@ impl App {
         let shown: Vec<&transly_core::glossary::GlossaryTerm> = terms.iter().filter(|t| q.is_empty() || t.en.to_lowercase().contains(&q) || t.uk.to_lowercase().contains(&q)).collect();
         col_head(ui, "Записи", Some(terms.len()));
         let mut pick: Option<String> = None;
-        let edit_h = if self.lex_sel.is_some() { 76.0 } else { 0.0 };
+        let edit_h = 76.0;
         let list = Rect::from_min_max(ui.cursor().min, pos2(ui.max_rect().right(), ui.max_rect().bottom() - edit_h));
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list));
         let fade = egui::ScrollArea::vertical().id_salt("lex-terms").auto_shrink([false; 2]).show_rows(&mut lui, 30.0, shown.len(), |ui, range| {
@@ -118,12 +118,59 @@ impl App {
             self.lex_sel = Some(k.clone());
             self.lex_edit = terms.iter().find(|t| t.en.to_lowercase() == k).map(|t| t.uk.clone()).unwrap_or_default();
         }
+        if self.lex_sel.is_none() {
+            // новий запис
+            let r = Rect::from_min_max(pos2(ui.max_rect().left(), ui.max_rect().bottom() - edit_h), ui.max_rect().max);
+            ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0_f32, LINE));
+            let mut nui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(12.0, 8.0))));
+            nui.label(RichText::new("Новий запис").size(11.5).color(MUTE));
+            let mut add = false;
+            nui.horizontal(|ui| {
+                let w = (ui.available_width() - 96.0) / 2.0;
+                let a = ui.add(egui::TextEdit::singleline(&mut self.lex_new.0).hint_text("Оригінал").desired_width(w).font(ip(13.0)));
+                a.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: оригінал"));
+                let b = ui.add(egui::TextEdit::singleline(&mut self.lex_new.1).hint_text("Переклад").desired_width(w).font(ip(13.0)));
+                b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: переклад"));
+                if ui.add(egui::Button::new("Додати").min_size(vec2(84.0, 26.0))).clicked() || (b.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                    add = true;
+                }
+            });
+            if add && !self.lex_new.0.trim().is_empty() && !self.lex_new.1.trim().is_empty() {
+                self.message = self.st.add_term(self.lex_new.0.trim(), self.lex_new.1.trim());
+                self.lex_new = (String::new(), String::new());
+            }
+        }
         // правка перекладу вибраного запису: після збереження показується перегляд зачеплених рядків
         if let Some(sel) = self.lex_sel.clone() {
             let r = Rect::from_min_max(pos2(ui.max_rect().left(), ui.max_rect().bottom() - edit_h), ui.max_rect().max);
             ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0_f32, LINE));
             let mut eui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(12.0, 8.0))));
-            eui.label(RichText::new(format!("Переклад запису «{sel}»")).size(11.5).color(MUTE));
+            let mut del = false;
+            let mut new_one = false;
+            eui.horizontal(|ui| {
+                ui.label(RichText::new(format!("Переклад запису «{sel}»")).size(11.5).color(MUTE));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let confirm = self.lex_del;
+                    if ui.add(egui::Label::new(RichText::new(if confirm { "Справді видалити?" } else { "Видалити" }).size(11.5).color(if confirm { BAD } else { MUTE })).sense(Sense::click())).clicked() {
+                        del = true;
+                    }
+                    if ui.add(egui::Label::new(RichText::new("+ Новий").size(11.5).color(accent_text())).sense(Sense::click())).clicked() {
+                        new_one = true;
+                    }
+                });
+            });
+            if new_one {
+                self.lex_sel = None;
+                self.lex_del = false;
+            } else if del {
+                if self.lex_del {
+                    self.message = self.st.remove_glossary_term(&sel);
+                    self.lex_sel = None;
+                    self.lex_del = false;
+                } else {
+                    self.lex_del = true;
+                }
+            }
             let mut save = false;
             eui.horizontal(|ui| {
                 let te = ui.add(egui::TextEdit::singleline(&mut self.lex_edit).desired_width(ui.available_width() - 96.0).font(ip(13.0)));
@@ -202,6 +249,8 @@ impl App {
         let mut show: Option<usize> = None;
         let gen = self.st.lex_generated();
         let mut gen_all = false;
+        let mut add_auto: Option<(String, String, Vec<String>)> = None;
+        let mut add_cons: Option<(String, String)> = None;
         egui::ScrollArea::vertical().id_salt("lex-side").auto_shrink([false; 2]).show(ui, |ui| {
             if props.is_empty() {
                 ui.add_space(8.0);
@@ -242,6 +291,39 @@ impl App {
                         gen_all = true;
                     }
                 });
+            }
+            // слова, які ви вже перекладали однаково (автословник): окремі записи
+            let (dict, idx, _running) = self.st.auto_candidates();
+            if !idx.is_empty() {
+                ui.add_space(10.0);
+                col_head(ui, "Нові записи за вашими перекладами", Some(idx.len()));
+                for &i in idx.iter().take(5) {
+                    let p = &dict.pairs[i];
+                    ui.horizontal(|ui| {
+                        ui.add_space(10.0);
+                        ui.label(RichText::new(format!("{} → {}", p.en, p.uk)).size(12.0).color(TEXT));
+                        ui.label(RichText::new(format!("{}", p.rows)).size(11.0).color(DIM));
+                        if ui.add(egui::Button::new("Додати")).clicked() {
+                            add_auto = Some((p.en.clone(), p.uk.clone(), p.alts.iter().map(|a| a.0.clone()).collect()));
+                        }
+                    });
+                }
+            }
+            // звороти з пропуском («take … off»), які рядки вже передають одним словом
+            let (cons, _run) = self.st.mine_cards();
+            let cons: Vec<_> = cons.iter().filter(|x| !self.st.is_dismissed("mine", &x.en)).take(4).collect();
+            if !cons.is_empty() {
+                ui.add_space(10.0);
+                col_head(ui, "Звороти з пропуском", Some(cons.len()));
+                for x in cons {
+                    ui.horizontal(|ui| {
+                        ui.add_space(10.0);
+                        ui.label(RichText::new(format!("{} → {}", x.en, x.uk)).size(12.0).color(TEXT));
+                        if ui.add(egui::Button::new("Додати")).clicked() {
+                            add_cons = Some((x.en.clone(), x.uk.clone()));
+                        }
+                    });
+                }
             }
             // залежності вибраного запису
             if let Some(sel) = self.lex_sel.clone() {
@@ -284,6 +366,12 @@ impl App {
         }
         if gen_all {
             self.message = self.st.lex_apply_generated(&gen);
+        }
+        if let Some((en, uk, alts)) = add_auto {
+            self.message = self.st.auto_add(&en, &uk, &alts);
+        }
+        if let Some((en, uk)) = add_cons {
+            self.message = self.st.add_term(&en, &uk);
         }
     }
 

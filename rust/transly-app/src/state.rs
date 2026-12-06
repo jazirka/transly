@@ -438,6 +438,19 @@ type PickOptions<'a> = &'a mut dyn FnMut(&[(String, String)]) -> ExtractOptions;
 /// Індекс слів оригіналів і позиції (файл, рядок) його рядків.
 type UsageIndex = (transly_core::termusage::WordIndex, Vec<(usize, usize)>);
 
+/// Дані картки «Копії»: рядки з таким самим оригіналом.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CopiesInfo {
+    pub others: usize,
+    pub fills: usize,
+    pub updates: usize,
+    pub edited: usize,
+    pub is_main: bool,
+    pub unlinked: bool,
+    /// Чий переклад беруть за зразок, коли це не цей рядок (файл і ключ).
+    pub main_ref: Option<String>,
+}
+
 /// Набір рядків, на яких зупинено таблицю: назва для підказки й самі рядки (файл, ключ).
 #[derive(Clone, Debug)]
 pub struct RowsFilter {
@@ -3444,6 +3457,39 @@ impl AppState {
         }
     }
 
+    /// Головний рядок гнізда і чи цей рядок від'єднаний: (цей рядок головний, від'єднаний).
+    #[cfg(test)]
+    pub fn link_flags(&self, f: usize, r: usize) -> Option<(bool, bool)> {
+        self.copies_info(f, r).map(|i| (i.is_main, i.unlinked))
+    }
+
+    /// Усе про копії рядка для картки «Копії»: скільки їх, що з ними не так, чи цей рядок головний (або окремий), і чий він наслідує.
+    pub fn copies_info(&self, f: usize, r: usize) -> Option<CopiesInfo> {
+        let (others, fills, updates, edited) = self.link_info(f, r)?;
+        let p = self.project.as_ref()?;
+        let key = self.unit(f, r)?.key.clone();
+        let idx = self.links();
+        let v = transly_core::links::link_view(p, &idx, &self.views[f].name, &key)?;
+        let is_main = v.main == Some(v.self_i);
+        let unlinked = v.rows[v.self_i].state == transly_core::links::LinkState::Unlinked;
+        let main_ref = v.reference.filter(|i| *i != v.self_i).map(|i| v.rows[i].r#ref.clone());
+        Some(CopiesInfo { others, fills, updates, edited, is_main, unlinked, main_ref })
+    }
+
+    /// «Показати ще»: таблиця з оригіналом рядка в пошуку (без інших фільтрів), щоб було видно всі копії; пошук тримається й
+    /// у решті файлів. Повертає, що вписано в пошук.
+    pub fn show_copies(&mut self, f: usize, r: usize) -> String {
+        let src = self.source_of(f, r);
+        let q = if src.contains('\n') { src.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string() } else { src.trim().to_string() };
+        self.filter = Filter::All;
+        self.group_filter = None;
+        self.speaker_filter = None;
+        self.len_filter = 0;
+        self.rows_filter = None;
+        self.search = q.clone();
+        q
+    }
+
     /// Копіює переклад рядка в його двійників (порожні й старіші; змінені — лише з `with_edited`). Чернетки, одна дія журналу зі «Скасувати».
     pub fn apply_links(&mut self, f: usize, r: usize, with_edited: bool) -> usize {
         let Some(p) = self.project.as_ref() else { return 0 };
@@ -3665,14 +3711,6 @@ impl AppState {
         self.dirty = true;
     }
 
-    /// Головний рядок гнізда і чи цей рядок від'єднаний: (цей рядок головний, від'єднаний).
-    pub fn link_flags(&self, f: usize, r: usize) -> Option<(bool, bool)> {
-        let p = self.project.as_ref()?;
-        let key = self.unit(f, r)?.key.clone();
-        let idx = self.links();
-        let v = transly_core::links::link_view(p, &idx, &self.views[f].name, &key)?;
-        Some((v.main == Some(v.self_i), v.rows[v.self_i].state == transly_core::links::LinkState::Unlinked))
-    }
 
     /// 0 — зробити головним, 1 — зняти головного, 2 — не йти за двійниками, 3 — знову йти.
     pub fn link_action(&mut self, f: usize, r: usize, what: u8) {

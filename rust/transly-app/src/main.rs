@@ -6379,6 +6379,69 @@ mod ui_tests {
         shot(&mut h, "p4-fullscreen");
     }
 
+    /// Картка «Копії» в редагуванні: видно, головний рядок чи ні, а «Показати ще» відкриває таблицю з оригіналом у пошуку.
+    #[test]
+    fn copies_card_shows_the_main_row_and_opens_the_table_with_search() {
+        let base = std::env::temp_dir().join(format!("transly-copies-card-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"Potion","description":"a","iconIndex":0,"note":""},{"id":2,"name":"Potion","description":"b","iconIndex":0,"note":""},{"id":3,"name":"Potion","description":"c","iconIndex":0,"note":""}]"#).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let ri = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Potion").unwrap();
+        let _ = app.st.submit(0, ri, "Зілля");
+        app.st.row = Some(ri);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Показати ще 2").is_some(), "кнопка «Показати ще» з числом копій");
+        assert!(h.query_by_label("ГОЛОВНИЙ").is_none());
+        h.get_by_label("Зробити головним").click();
+        h.run();
+        h.run();
+        assert!(h.query_by_label("ГОЛОВНИЙ").is_some(), "після вибору видно, що рядок головний");
+        h.get_by_label("Показати ще 2").click();
+        h.run();
+        h.run();
+        let st = h.state();
+        assert_eq!(st.st.search, "Potion", "оригінал уписано в пошук");
+        assert!(!st.focus, "відкрито таблицю");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Знімок картки «Копії» в редагуванні: `TRANSLY_SHOTS=<тека> cargo test -p transly-app copies_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn copies_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-copiesshot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=6).map(|i| format!(r#"{{"id":{i},"name":"Potion","description":"d{i}","iconIndex":0,"note":""}}"#)).collect();
+        std::fs::write(data.join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let ri = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Potion").unwrap();
+        let _ = app.st.submit(0, ri, "Зілля");
+        app.st.row = Some(ri);
+        app.focus = true;
+        app.rail = 1;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("c1-edit.png")).unwrap();
+        h.get_by_label("Зробити головним").click();
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("c2-main.png")).unwrap();
+    }
+
     /// Знімок таблиці з піктограмами замість кодів `\i[N]`: `TRANSLY_SHOTS=<тека> cargo test -p transly-app icons_cell_shot -- --ignored`.
     #[test]
     #[ignore]

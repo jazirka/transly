@@ -1399,31 +1399,95 @@ impl App {
                     });
                 }
                 self.strands_ui(ui, f, r);
-                if let Some((o, fl, up, ed)) = self.st.link_info(f, r) {
-                    ui.label(RichText::new(format!("Ще {o} з таким самим оригіналом: порожніх {fl}, старіших {up}, змінених вручну {ed}")).size(11.0).color(MUTE));
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing.y = 6.0;
-                        if fl + up > 0 && plain_button(ui, "Заповнити копії").clicked() {
-                            let n = self.st.apply_links(f, r, false);
-                            self.message = format!("Скопійовано в рядки (чернетки): {n}");
-                        }
-                        if ed > 0 && plain_button(ui, "Перезаписати й змінені").clicked() {
-                            let n = self.st.apply_links(f, r, true);
-                            self.message = format!("Скопійовано в рядки (чернетки): {n}");
-                        }
-                        if let Some((is_main, unlinked)) = self.st.link_flags(f, r) {
-                            if plain_button(ui, if is_main { "Зняти головного" } else { "Зробити головним" }).clicked() {
-                                self.st.link_action(f, r, if is_main { 1 } else { 0 });
-                            }
-                            if plain_button(ui, if unlinked { "Знову йти за копіями" } else { "Не йти за копіями" }).clicked() {
-                                self.st.link_action(f, r, if unlinked { 3 } else { 2 });
-                            }
-                        }
-                    });
+                if !self.focus {
+                    self.copies_card(ui, f, r, 0.0);
                 }
             });
         });
         scroll_fade(&fade_out, ui, BG);
+    }
+
+    /// Картка «Копії»: рядки з таким самим оригіналом. Видно, головний цей рядок чи ні (чий переклад беруть за зразок), скільки
+    /// копій потребують уваги, і є дії: підставити переклад, показати копії в таблиці (оригінал уписано в пошук).
+    pub(crate) fn copies_card(&mut self, ui: &mut egui::Ui, f: usize, r: usize, lead: f32) {
+        let Some(info) = self.st.copies_info(f, r) else { return };
+        ui.add_space(lead);
+        let mut show = false;
+        let mut fill: Option<bool> = None;
+        let mut act: Option<u8> = None;
+        egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(CARD_R)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("КОПІЇ").size(11.0).color(MUTE));
+                let (text, on) = if info.is_main { ("ГОЛОВНИЙ", true) } else if info.unlinked { ("ОКРЕМИЙ", false) } else { ("КОПІЯ", false) };
+                let fill_c = if on { theme::over(BG, accent(), 0.25) } else { over_color(BG, Color32::WHITE, 0.07) };
+                let ring = if on { accent_ring() } else { LINE };
+                egui::Frame::new().fill(fill_c).stroke(Stroke::new(1.0_f32, ring)).corner_radius(CornerRadius::same(5)).inner_margin(egui::Margin::symmetric(7, 1)).show(ui, |ui| {
+                    ui.label(RichText::new(text).size(11.0).strong().color(if on { accent_text() } else { MUTE }));
+                });
+            });
+            let what = if info.is_main {
+                "Цей рядок — головний: його переклад беруть за зразок для копій.".to_string()
+            } else if info.unlinked {
+                "Цей рядок окремий: копії його не змінюють, і він не йде за ними.".to_string()
+            } else if let Some(m) = &info.main_ref {
+                format!("Переклад беруть з головного рядка: {}.", m.trim_end_matches(".json"))
+            } else {
+                "Головний рядок ще не обрано: за зразок береться той, що перекладено останнім.".to_string()
+            };
+            ui.label(RichText::new(what).size(12.5).color(TEXT));
+            let mut sum = format!("Ще {} з таким самим оригіналом", info.others);
+            let mut parts = Vec::new();
+            if info.fills > 0 {
+                parts.push(format!("порожніх {}", info.fills));
+            }
+            if info.updates > 0 {
+                parts.push(format!("старіших {}", info.updates));
+            }
+            if info.edited > 0 {
+                parts.push(format!("змінених вручну {}", info.edited));
+            }
+            if parts.is_empty() {
+                sum.push_str(" — усі збігаються");
+            } else {
+                sum.push_str(&format!(": {}", parts.join(", ")));
+            }
+            ui.label(RichText::new(sum).size(12.0).color(MUTE));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                let todo = info.fills + info.updates;
+                if todo > 0 && plain_button(ui, &format!("Підставити в {todo}")).on_hover_text("Скопіювати переклад цього рядка в порожні й старіші копії (чернетки; можна скасувати)").clicked() {
+                    fill = Some(false);
+                }
+                if info.edited > 0 && plain_button(ui, &format!("Перезаписати й змінені ({})", info.edited)).on_hover_text("Також замінити копії, які правили вручну").clicked() {
+                    fill = Some(true);
+                }
+                if plain_button(ui, &format!("Показати ще {}", info.others)).on_hover_text("Відкрити таблицю з оригіналом цього рядка в пошуку").clicked() {
+                    show = true;
+                }
+                if plain_button(ui, if info.is_main { "Зняти головного" } else { "Зробити головним" }).on_hover_text("Головний рядок — зразок, з якого копії беруть переклад").clicked() {
+                    act = Some(if info.is_main { 1 } else { 0 });
+                }
+                if plain_button(ui, if info.unlinked { "Знову йти за копіями" } else { "Не йти за копіями" }).on_hover_text("Окремий рядок не змінюється разом із копіями").clicked() {
+                    act = Some(if info.unlinked { 3 } else { 2 });
+                }
+            });
+        });
+        if let Some(with_edited) = fill {
+            let n = self.st.apply_links(f, r, with_edited);
+            self.message = format!("Скопійовано в рядки (чернетки): {n}");
+        }
+        if let Some(a) = act {
+            self.st.link_action(f, r, a);
+        }
+        if show {
+            let q = self.st.show_copies(f, r);
+            self.focus = false;
+            self.scene_mode = false;
+            self.win_search[1] = false;
+            self.message = format!("Таблиця: у пошуку «{q}»");
+        }
     }
 
     /// Нитки рядка в «Пов’язаному»: картка на кожен запис глосарія, що є в оригіналі (слово, фраза, конструкція з пропуском),
@@ -2958,6 +3022,7 @@ impl App {
                         ui.label(job);
                     });
                 }
+                self.copies_card(ui, f, r, 16.0);
                 self.contributions_ui(ui, f, r);
                 let iss = self.st.issues(f, r, &self.draft);
                 if !iss.is_empty() {

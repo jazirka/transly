@@ -138,12 +138,40 @@ fn wrap_issues(unit: &UnitLike, target: &str, plan: &WrapPlan) -> Vec<Issue> {
     out
 }
 
+/// Значок `\i[N]`, замінений у перекладі іншим значком `\i[M]`, — не втрачений код: так перекладач ставить значок літери
+/// кириличного набору (ім'я мовця з іконки-літери: `\i[74]\}ARIN` → `\i[1016]\}АРИН`). Прощається стільки пропущених значків,
+/// скільки в перекладі є «зайвих» значків, яких нема в оригіналі; справді пропущені коди (кількість значків менша) лишаються.
+fn forgive_icon_swaps(source: &str, target: &str, mut miss: Vec<String>) -> Vec<String> {
+    let is_icon = |c: &str| c.starts_with("\\i[") && c.ends_with(']');
+    let mut left: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for c in crate::controlcodes::codes_of(source) {
+        *left.entry(c).or_default() += 1;
+    }
+    let mut extra = 0usize;
+    for c in crate::controlcodes::codes_of(target) {
+        match left.get_mut(&c) {
+            Some(n) if *n > 0 => *n -= 1,
+            _ if is_icon(&c) => extra += 1,
+            _ => {}
+        }
+    }
+    miss.retain(|c| {
+        if is_icon(c) && extra > 0 {
+            extra -= 1;
+            false
+        } else {
+            true
+        }
+    });
+    miss
+}
+
 pub fn check(unit: &UnitLike, target: &str, opts: &QaOptions) -> Vec<Issue> {
     if crate::js::trim(target).is_empty() {
         return Vec::new();
     }
     let mut out = Vec::new();
-    let miss = missing_codes(&unit.source, target);
+    let miss = forgive_icon_swaps(&unit.source, target, missing_codes(&unit.source, target));
     if !miss.is_empty() {
         let joined = miss.join(" ");
         out.push(Issue {
@@ -202,5 +230,31 @@ pub fn active_issues(unit: &UnitLike, entry: Option<&Entry>, opts: &QaOptions) -
     match e.ign.as_deref() {
         Some(ign) if !ign.is_empty() => all.into_iter().filter(|i| !ign.contains(&i.key)).collect(),
         _ => all,
+    }
+}
+
+#[cfg(test)]
+mod icon_swap_tests {
+    use super::*;
+
+    fn unit(src: &str) -> UnitLike {
+        UnitLike { source: src.into(), kind: Some("dialogue".into()), face: None, key: None }
+    }
+    fn has_codes_error(src: &str, tgt: &str) -> bool {
+        check(&unit(src), tgt, &default_qa()).iter().any(|i| i.key == "codes")
+    }
+
+    #[test]
+    fn an_icon_replaced_by_another_icon_is_not_a_missing_code() {
+        // ім'я мовця з іконки-літери: перекладач ставить значок кириличної літери
+        assert!(!has_codes_error("\\>\\i[74]\\}ARIN\\{\\<", "\\>\\i[1016]\\}АРИН\\{\\<"));
+        // справді пропущений значок (їх меншає) — помилка
+        assert!(has_codes_error("\\>\\i[74]\\}ARIN\\{\\<", "\\>АРИН\\{\\<"));
+        // інший код, а не значок, пропустили — помилка
+        assert!(has_codes_error("\\C[2]Hello\\C[0]", "\\C[2]Привіт"));
+        // два значки в оригіналі, один замінено, один загублено — лишається помилка за загубленим
+        assert!(has_codes_error("\\i[1]\\i[2]A", "\\i[9]А"));
+        // той самий значок на місці — як і раніше без помилки
+        assert!(!has_codes_error("\\i[74]ARIN", "\\i[74]АРИН"));
     }
 }

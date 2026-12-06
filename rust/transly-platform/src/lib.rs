@@ -380,12 +380,21 @@ pub fn unpatch_plugins_js(src: &str) -> String {
     out
 }
 
+/// The folder that really holds the game data (`System.json`). The translator may open the data folder itself or the game folder
+/// around it (`data`, or `www/data` in packaged MV games): all three are found.
+fn data_folder(dir: &Path) -> Option<PathBuf> {
+    [dir.to_path_buf(), dir.join("data"), dir.join("www").join("data")].into_iter().find(|c| c.join("System.json").is_file())
+}
+
 /// The game's `js` folder sits next to `data`. Only a real RPG Maker layout is accepted: `data/System.json` and `js/plugins.js`.
-fn jump_paths(data: &Path) -> Result<(PathBuf, PathBuf), String> {
+fn jump_paths(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let Some(data) = data_folder(dir) else {
+        return Err(format!("У цій теці не знайдено data/System.json: {}", dir.display()));
+    };
     let js = data.parent().ok_or("Некоректний шлях")?.join("js");
     let list = js.join("plugins.js");
-    if !data.join("System.json").is_file() || !list.is_file() {
-        return Err("Це не папка даних RPG Maker MV/MZ: поруч немає js/plugins.js".into());
+    if !list.is_file() {
+        return Err(format!("Це не папка даних RPG Maker MV/MZ: поруч немає js/plugins.js ({})", list.display()));
     }
     Ok((list, js.join("plugins").join(format!("{JUMP_PLUGIN}.js"))))
 }
@@ -1002,6 +1011,26 @@ mod tests {
         let back = unpatch_plugins_js(&patched);
         assert!(!back.contains("TranslyJump"));
         assert!(back.contains("YEP_Core\",\"status\":true,\"description\":\"y\",\"parameters\":{}}\n];"));
+    }
+
+    #[test]
+    fn the_jump_plugin_is_found_when_the_game_folder_or_a_www_layout_is_opened() {
+        for (name, data_rel, js_rel) in [("root", "data", "js"), ("www", "www/data", "www/js")] {
+            let base = std::env::temp_dir().join(format!("transly-test-jump-{name}"));
+            let _ = fs::remove_dir_all(&base);
+            fs::create_dir_all(base.join(data_rel)).unwrap();
+            fs::create_dir_all(base.join(js_rel).join("plugins")).unwrap();
+            fs::write(base.join(data_rel).join("System.json"), "{}").unwrap();
+            fs::write(base.join(js_rel).join("plugins.js"), MV_PLUGINS).unwrap();
+            // відкрито саму теку гри (а не data): сцену все одно можна запустити
+            apply_jump_files(&base, "// plugin").unwrap();
+            assert!(fs::read_to_string(base.join(js_rel).join("plugins.js")).unwrap().contains("TranslyJump"), "{name}");
+            assert!(restore_jump_files(&base).unwrap(), "{name}");
+            // а коли js нема — помилка називає шлях
+            fs::remove_file(base.join(js_rel).join("plugins.js")).unwrap();
+            let e = apply_jump_files(&base, "x").unwrap_err();
+            assert!(e.contains("plugins.js"), "{e}");
+        }
     }
 
     #[test]

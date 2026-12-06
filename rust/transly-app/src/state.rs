@@ -1496,11 +1496,12 @@ impl AppState {
         let own_t = self.target_of(f, r);
         let cache = self.tm_cache.borrow();
         let Some((_, idx)) = cache.as_ref() else { return vec![] };
-        let mut found = idx.find(&own_s, &FindOpts { min: Some(60.0), limit: Some(8), exclude: None });
+        let mut found = idx.find(&own_s, &FindOpts { min: Some(60.0), limit: Some(40), exclude: None });
         // власний запис рядка не підказка самому собі
-        if let Some(at) = found.iter().position(|m| m.s == own_s && m.t == own_t) {
-            found.remove(at);
-        }
+        found.retain(|m| !(m.s == own_s && m.t == own_t));
+        // однакові пари (оригінал і переклад) з різних рядків — одна підказка, а не шість однакових карток
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|m| seen.insert((m.s.clone(), m.t.clone())));
         found.truncate(6);
         found
     }

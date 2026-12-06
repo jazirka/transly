@@ -89,6 +89,80 @@ pub(crate) fn paint_row_number(ui: &egui::Ui, thumb: Rect, n: usize) {
     ui.painter().galley(pill.min + vec2(2.5, 0.5), g, TEXT);
 }
 
+/// Розмір піктограми гри всередині рядка тексту.
+pub(crate) const INLINE_ICON: f32 = 16.0;
+
+/// Знаходить у тексті коди `\i[N]` (і `\I[N]`): `(початок, кінець, N)` у байтах.
+pub(crate) fn icon_codes(text: &str) -> Vec<(usize, usize, usize)> {
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 3 < b.len() {
+        if b[i] == b'\\' && (b[i + 1] == b'i' || b[i + 1] == b'I') && b[i + 2] == b'[' {
+            let mut j = i + 3;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 3 && j < b.len() && b[j] == b']' {
+                if let Ok(n) = text[i + 3..j].parse::<usize>() {
+                    out.push((i, j + 1, n));
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+impl App {
+    /// Піктограма гри 16×16 для рядка тексту (окрема від плиток: тут вона зменшена один раз, а не щокадру).
+    pub(crate) fn icon16(&mut self, ctx: &egui::Context, n: usize) -> Option<egui::TextureHandle> {
+        let key = format!("ic16:{n}");
+        if let Some(t) = self.pic_tex.get(&key) {
+            return t.clone();
+        }
+        let tex = self.build_pic(ctx, &Pic::Icon { n, label: String::new() }, &key, INLINE_ICON as u32);
+        if self.pic_tex.len() >= 200 {
+            self.pic_tex.clear();
+        }
+        self.pic_tex.insert(key, tex.clone());
+        tex
+    }
+
+    /// Текст клітинки з місцями під піктограми замість кодів `\i[N]`, для яких у грі є картинка: код заміняється нерозривними
+    /// пробілами потрібної ширини. Повертає новий текст і, де малювати кожну піктограму (номер символа початку місця).
+    /// Без картинок гри (або для номера поза набором) код лишається текстом.
+    pub(crate) fn with_icon_slots(&mut self, ctx: &egui::Context, text: &str, space_w: f32) -> (String, Vec<(usize, egui::TextureHandle)>) {
+        let codes = icon_codes(text);
+        if codes.is_empty() || space_w <= 0.0 {
+            return (text.to_string(), Vec::new());
+        }
+        let count = ((INLINE_ICON + 3.0) / space_w).ceil().max(1.0) as usize;
+        let (mut out, mut slots, mut at) = (String::new(), Vec::new(), 0usize);
+        for (a, b, n) in codes {
+            let Some(tex) = self.icon16(ctx, n) else { continue };
+            out.push_str(&text[at..a]);
+            slots.push((out.chars().count(), tex));
+            out.extend(std::iter::repeat_n('\u{a0}', count));
+            at = b;
+        }
+        out.push_str(&text[at..]);
+        (out, slots)
+    }
+}
+
+/// Малює піктограми на місцях, залишених `with_icon_slots`.
+pub(crate) fn paint_icon_slots(painter: &egui::Painter, galley: &egui::Galley, origin: egui::Pos2, slots: &[(usize, egui::TextureHandle)]) {
+    for (idx, tex) in slots {
+        let c = galley.pos_from_ccursor(egui::text::CCursor { index: *idx, prefer_next_row: true });
+        let top = origin.y + c.min.y + (c.height() - INLINE_ICON) / 2.0;
+        let r = Rect::from_min_size(pos2(origin.x + c.min.x + 1.0, top), vec2(INLINE_ICON, INLINE_ICON));
+        painter.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
+}
+
 impl App {
     /// Картинки вибраного рядка, що вдалося завантажити (картинка може бути відсутня в теці гри).
     pub(crate) fn current_pics(&mut self, ctx: &egui::Context) -> Vec<(Pic, egui::TextureHandle)> {

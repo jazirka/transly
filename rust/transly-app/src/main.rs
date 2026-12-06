@@ -4376,6 +4376,35 @@ mod ui_tests {
         assert!(h.state().pic_tex.get("picture:potion_big").is_some_and(|t| t.is_none()));
     }
 
+    /// Коди `\i[N]` у таблиці показуються справжньою піктограмою гри (а не текстом коду), якщо в грі є `IconSet.png`.
+    #[test]
+    fn icon_codes_in_table_cells_show_the_real_icon() {
+        assert_eq!(pictures::icon_codes(r"\>\i[74]\}ARIN \I[5]x \i[] \i[9"), vec![(2, 8, 74), (15, 20, 5)]);
+        let base = std::env::temp_dir().join(format!("transly-icon-cell-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(root.join("img").join("system")).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"\\i[73]Potion","description":"Heals","iconIndex":5}]"#).unwrap();
+        image::RgbaImage::from_pixel(512, 192, image::Rgba([200, 30, 30, 255])).save(root.join("img").join("system").join("IconSet.png")).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let st = h.state();
+        assert!(st.pic_tex.get("ic16:73").is_some_and(|t| t.is_some()), "піктограму 73 вирізано з IconSet.png для таблиці");
+        let (text, slots) = {
+            let ctx = h.ctx.clone();
+            let w = ctx.fonts(|f| f.glyph_width(&ip(12.5), '\u{a0}'));
+            h.state_mut().with_icon_slots(&ctx, r"\i[73]Potion", w)
+        };
+        assert_eq!(slots.len(), 1);
+        assert!(text.ends_with("Potion") && !text.contains("\\i["), "код замінено місцем під піктограму: {text:?}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Великі картинки в таблиці й плитках зменшуються (економія пам'яті: повна 1920×1080 — це ≈8 МБ двічі), а великий перегляд бере повний розмір.
     #[test]
     fn big_pictures_are_shrunk_for_tiles_and_full_size_only_in_the_viewer() {
@@ -6348,6 +6377,44 @@ mod ui_tests {
         shot(&mut h, "p2-edit");
         h.state_mut().pic_view = Some(pictures::PicView { idx: 1, zoom: 0.0, bg: 0 });
         shot(&mut h, "p4-fullscreen");
+    }
+
+    /// Знімок таблиці з піктограмами замість кодів `\i[N]`: `TRANSLY_SHOTS=<тека> cargo test -p transly-app icons_cell_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn icons_cell_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-iconcell-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(root.join("img").join("system")).unwrap();
+        let items = [
+            r#"\\>\\i[73]\\}ARIN\\{\\< «I will teach you to run away! Ha-ha-ha»"#,
+            r#"\\i[5]Potion \\i[6]\\i[7] and more text that is long enough to wrap onto the second line of the cell, \\i[8] ok"#,
+            "No codes here",
+        ];
+        let list: Vec<String> = items.iter().enumerate().map(|(i, t)| format!(r#"{{"id":{},"name":"{}","description":"d","iconIndex":0,"note":""}}"#, i + 1, t)).collect();
+        std::fs::write(data.join("Items.json"), format!("[null,{}]", list.join(","))).unwrap();
+        let mut icons = image::RgbaImage::from_pixel(512, 192, image::Rgba([0, 0, 0, 0]));
+        for n in 0..96u32 {
+            for y in 3..29 {
+                for x in 3..29 {
+                    icons.put_pixel((n % 16) * 32 + x, (n / 16) * 32 + y, image::Rgba([(60 + n * 2) as u8, 200 - n as u8, 90 + n as u8, 255]));
+                }
+            }
+        }
+        icons.save(root.join("img").join("system").join("IconSet.png")).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        app.st.file = Some(0);
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("icons-table.png")).unwrap();
     }
 
     /// Знімки лівої колонки (файли разом із рядками й сценами, пошук) і «Картинок» у редагуванні: `TRANSLY_SHOTS=<тека> cargo test -p transly-app left_shots -- --ignored`.

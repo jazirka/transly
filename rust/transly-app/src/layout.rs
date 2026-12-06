@@ -2113,9 +2113,11 @@ impl App {
                     let (src, tgt, st) = self.st.row_view(f, r);
                     let ghost = if tgt.is_empty() && editing != Some((f, r)) { self.st.ghost_of(f, r) } else { None };
                     // тексти клітинок переносяться за шириною колонки (8 px полів з боків); висота рядка — за найвищим із них
-                    let src_flat = src.replace('\n', " ");
+                    let nbsp_w = ui.fonts(|fo| fo.glyph_width(&font, '\u{a0}'));
+                    let (src_flat, src_icons) = self.with_icon_slots(ui.ctx(), &src.replace('\n', " "), nbsp_w);
                     let gsrc = ui.fonts(|fo| fo.layout(src_flat.clone(), font.clone(), SRC_TEXT, src_w - 16.0));
                     let is_edit = editing == Some((f, r));
+                    let mut tgt_icons: Vec<(usize, egui::TextureHandle)> = Vec::new();
                     let (gtgt, edit_h) = if is_edit {
                         let gd = ui.fonts(|fo| fo.layout(self.draft.clone(), font.clone(), TEXT, tr_w - 16.0));
                         let eh = gd.size().y + 12.0;
@@ -2126,7 +2128,13 @@ impl App {
                         job.wrap.max_width = tr_w - 16.0;
                         (Some(ui.fonts(|fo| fo.layout_job(job))), None)
                     } else {
-                        let (t, c) = if tgt.is_empty() { ("—".to_string(), DIM) } else { (tgt.replace('\n', " "), TEXT) };
+                        let (t, c) = if tgt.is_empty() {
+                            ("—".to_string(), DIM)
+                        } else {
+                            let (t, icons) = self.with_icon_slots(ui.ctx(), &tgt.replace('\n', " "), nbsp_w);
+                            tgt_icons = icons;
+                            (t, TEXT)
+                        };
                         (Some(ui.fonts(|fo| fo.layout(t, font.clone(), c, tr_w - 16.0))), None)
                     };
                     let content = gsrc.size().y.max(gtgt.as_ref().map_or(0.0, |g| g.size().y));
@@ -2217,7 +2225,12 @@ impl App {
                         let name = self.st.speaker_of_row(f, r);
                         ui.painter().with_clip_rect(col(3, who_w)).text(pos2(rect.left() + xs[3] + 8.0, mid), Align2::LEFT_CENTER, name, ip(12.5), VIOLET);
                     }
-                    ui.painter().with_clip_rect(col(4, src_w)).galley(pos2(rect.left() + xs[4] + 8.0, text_top), gsrc, SRC_TEXT);
+                    {
+                        let sp = ui.painter().with_clip_rect(col(4, src_w));
+                        let at = pos2(rect.left() + xs[4] + 8.0, text_top);
+                        sp.galley(at, gsrc.clone(), SRC_TEXT);
+                        crate::pictures::paint_icon_slots(&sp, &gsrc, at, &src_icons);
+                    }
                     let tcell = col(5, tr_w);
                     if is_edit {
                         ui.painter().rect_filled(tcell, CornerRadius::ZERO, BG);
@@ -2246,7 +2259,8 @@ impl App {
                             if let Some((segs, state)) = &lex {
                                 crate::lexscreen::paint_lex_underlines(&clipped, &gg, origin, segs, *state);
                             }
-                            clipped.galley(origin, gg, ink);
+                            clipped.galley(origin, gg.clone(), ink);
+                            crate::pictures::paint_icon_slots(&clipped, &gg, origin, &tgt_icons);
                         }
                         if let Some(g) = &ghost {
                             // примара: пунктирна смуга зліва клітинки, звідки вона — у підказці
@@ -2524,7 +2538,7 @@ impl App {
         Some(tex)
     }
 
-    fn build_pic(&self, ctx: &egui::Context, pic: &Pic, key: &str, cap: u32) -> Option<egui::TextureHandle> {
+    pub(crate) fn build_pic(&self, ctx: &egui::Context, pic: &Pic, key: &str, cap: u32) -> Option<egui::TextureHandle> {
         let load = |rel: &str| self.st.game_image(rel).and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8());
         let crop = |img: &image::RgbaImage, x: u32, y: u32, w: u32, h: u32| -> Option<egui::ColorImage> {
             if w == 0 || h == 0 || x + w > img.width() || y + h > img.height() {

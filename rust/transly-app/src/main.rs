@@ -260,6 +260,8 @@ struct App {
     panel_w: (f32, f32),
     /// Права колонка не вміщається в цьому вікні (полотну лишалось би замало місця): показується лише смужка значків.
     squeeze_right: bool,
+    /// Ліва колонка згорнута через брак місця: праву відкрито силою, а таблиці однаково лишалось би замало.
+    squeeze_left: bool,
     /// Перекладач сам відкрив праву колонку у вузькому вікні: тримати її попри брак місця.
     right_force: bool,
     /// Останній ввід — клавіша Tab (а не клік): тоді навколо віджета з фокусом малюється кільце, як `:focus-visible` у вебі.
@@ -410,7 +412,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -942,7 +944,8 @@ impl App {
         if self.squeeze_right {
             right_open = false;
         }
-        self.panel_w = layout::panel_widths(win_w, self.left_open, right_open);
+        self.squeeze_left = self.left_open && right_open && win_w - 34.0 - layout::panel_widths(win_w, true, true).0 - layout::panel_widths(win_w, true, true).1 - 6.0 < min_canvas;
+        self.panel_w = layout::panel_widths(win_w, self.left_open && !self.squeeze_left, right_open);
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("panel-w"), self.panel_w));
         self.focus_ring(ctx);
         // робоче вікно: куди клацнули в попередньому кадрі (прямокутники панелей запам'ятовують самі панелі)
@@ -1053,7 +1056,7 @@ impl App {
             self.rail = [0, 1, 2][mode as usize];
         }
         self.strip(ctx);
-        if self.left_open {
+        if self.left_open && !self.squeeze_left {
             self.left_panel(ctx);
         }
         self.right_panel(ctx);
@@ -6521,6 +6524,27 @@ mod ui_tests {
             h.state_mut().search_win = Some((String::new(), 0));
             shot(&mut h, "wb-search");
             h.state_mut().search_win = None;
+            h.state_mut().ref_win = Some(String::new());
+            shot(&mut h, "we-refs");
+            h.state_mut().ref_win = None;
+            let spk = h.state().st.speaker_candidates();
+            h.state_mut().spk_win = Some(spk);
+            shot(&mut h, "wf-speakers");
+            h.state_mut().spk_win = None;
+            let fl = h.state().st.autofill_proposals(500).into_iter().map(|p| (p, true)).collect();
+            h.state_mut().fill_win = Some(fl);
+            shot(&mut h, "wg-autofill");
+            h.state_mut().fill_win = None;
+            h.state_mut().plug_win = Some(Default::default());
+            shot(&mut h, "wh-plugins");
+            h.state_mut().plug_win = None;
+            let rr = h.state().focus;
+            let _ = rr;
+            let (f0, r0) = (h.state().st.file.unwrap(), h.state().st.row.unwrap());
+            h.state_mut().st.comment(f0, r0, "Це довгий коментар до рядка, який має переноситися в кілька рядків у вузькій правій колонці без обрізання.");
+            h.state_mut().right_secs = [[true, true, true, false], [true, true, true, false]];
+            h.state_mut().right_force = true;
+            shot(&mut h, "wi-right-panels");
         }
     }
 
@@ -6619,6 +6643,7 @@ mod ui_tests {
         narrow.run();
         narrow.run();
         assert!(!narrow.state().squeeze_right && narrow.state().right_force, "клік по смужці показує колонку попри брак місця");
+        assert!(narrow.state().squeeze_left, "а щоб таблиця лишилась придатною, згортається ліва колонка");
         let _ = std::fs::remove_dir_all(&base);
     }
 

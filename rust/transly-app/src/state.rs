@@ -908,7 +908,7 @@ impl AppState {
         // як у старому застосунку (без цього тексти GabText тощо не потрапили б у таблицю)
         let mut auto: Option<Vec<String>> = None;
         let settings = project.settings.clone();
-        let (files, views) = self.load_dir(dir, &mut |raw| {
+        let (files, mut views) = self.load_dir(dir, &mut |raw| {
             let (opts, likely) = plugin_options(&settings, raw);
             auto = likely;
             opts
@@ -927,6 +927,12 @@ impl AppState {
                 auto_note = format!("Додано тексти команд плагінів: {} (змінити: Інструменти → Тексти плагінів). ", likely.join(", "));
             }
         }
+        // файл гри міг уже містити наш переклад: оригіналом лишається збережений у проєкті, а не переклад
+        let old_snap: Option<indexmap::IndexMap<String, Vec<Unit>>> = project.snapshot.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
+        let kept = transly_core::workflow::keep_saved_sources(&mut views, &project.files, old_snap.as_ref());
+        if kept > 0 {
+            auto_note.push_str(&format!("У {kept} рядках файл гри вже містив переклад: оригінал узято зі збереженого в проєкті. "));
+        }
         for v in &views {
             if let Some(entries) = project.files.get_mut(&v.name) {
                 reconcile(&v.units, entries, now_ms());
@@ -938,7 +944,6 @@ impl AppState {
         *self.names_cache.borrow_mut() = None;
         self.pics_files.borrow_mut().clear();
         *self.auto_limit.borrow_mut() = None;
-        let old_snap: Option<indexmap::IndexMap<String, Vec<Unit>>> = project.snapshot.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
         // довідкові мови теж слідують за рядками, коли гру оновлено (раніше вони лишались на старих ключах і показувались не до того рядка)
         if let Some(snap) = old_snap.as_ref() {
             let bundle: Option<transly_core::reference::ReferenceBundle> = project.reference.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());

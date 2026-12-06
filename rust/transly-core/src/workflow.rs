@@ -107,6 +107,31 @@ pub fn source_changed(entry: Option<&Entry>, unit: &Unit) -> bool {
     }
 }
 
+/// Захист оригіналів від підміни перекладом. Файл гри міг уже містити наш переклад (збірка пише в нього; його могла
+/// переписати й інша програма чи стара версія), тоді «оригінал» з файлу — це переклад. Якщо текст у грі дослівно
+/// збігається з перекладом рядка, а запам'ятований проєктом оригінал (`src`, а за його браком — знімок рядків гри)
+/// інший, оригіналом лишається запам'ятований. Повертає, у скількох рядках це довелось зробити.
+pub fn keep_saved_sources(views: &mut [crate::project::FileView], files: &indexmap::IndexMap<String, Translations>, snap: Option<&indexmap::IndexMap<String, Vec<Unit>>>) -> usize {
+    let mut fixed = 0;
+    for v in views.iter_mut() {
+        let Some(ents) = files.get(&v.name) else { continue };
+        let old: Option<std::collections::HashMap<&str, &str>> = snap.and_then(|s| s.get(&v.name)).map(|us| us.iter().map(|u| (u.key.as_str(), u.source.as_str())).collect());
+        for u in v.units.iter_mut() {
+            let Some(e) = ents.get(&u.key) else { continue };
+            let t = js::trim(&e.target);
+            if t.is_empty() || js::trim(&u.source) != t {
+                continue;
+            }
+            let saved = e.src.as_deref().or_else(|| old.as_ref().and_then(|m| m.get(u.key.as_str()).copied()));
+            if let Some(s) = saved.filter(|s| !s.is_empty() && js::trim(s) != t) {
+                u.source = s.to_string();
+                fixed += 1;
+            }
+        }
+    }
+    fixed
+}
+
 /// Після повторного читання файлів гри: перекладені рядки зі зміненим оригіналом повертаються в чернетки.
 /// Повертає ключі, які змінилися.
 pub fn reconcile(units: &[Unit], entries: &mut Translations, now: i64) -> Vec<String> {
@@ -204,4 +229,39 @@ pub fn approve_entry(prev: Option<&Entry>, unit: &Unit, now: i64, opts: &SubmitO
         }
     }
     submit(Some(&next), unit, Stage::Review, now, opts)
+}
+
+#[cfg(test)]
+mod keep_sources_tests {
+    use super::*;
+    use crate::model::UnitKind;
+    use crate::project::FileView;
+    use indexmap::IndexMap;
+
+    fn unit(key: &str, src: &str) -> Unit {
+        Unit { key: key.into(), source: src.into(), speaker: String::new(), face: None, event: None, note: None, db_note: None, page: None, kind: UnitKind::Dialogue, context: String::new() }
+    }
+    fn entry(target: &str, src: Option<&str>) -> Entry {
+        Entry { target: target.into(), status: Status::Done, src: src.map(String::from), ..Entry::blank() }
+    }
+
+    #[test]
+    fn a_game_file_that_already_holds_the_translation_does_not_replace_the_original() {
+        let mut views = vec![FileView { name: "Map001.json".into(), units: vec![unit("a", "Велика зала"), unit("b", "Hero"), unit("c", "Нове"), unit("d", "Велика зала")], label: None }];
+        let mut ents: Translations = IndexMap::new();
+        ents.insert("a".into(), entry("Велика зала", Some("Great Hall")));
+        ents.insert("b".into(), entry("Hero", Some("Hero"))); // оригінал і переклад однакові від початку: нічого не міняти
+        ents.insert("c".into(), entry("Нове", None)); // немає ні src, ні знімка: нічого вгадувати
+        ents.insert("d".into(), entry("Велика зала", None)); // src немає, але є знімок
+        let files: IndexMap<String, Translations> = IndexMap::from([("Map001.json".to_string(), ents)]);
+        let snap: IndexMap<String, Vec<Unit>> = IndexMap::from([("Map001.json".to_string(), vec![unit("d", "Great Hall")])]);
+        let n = keep_saved_sources(&mut views, &files, Some(&snap));
+        assert_eq!(n, 2);
+        let src: Vec<&str> = views[0].units.iter().map(|u| u.source.as_str()).collect();
+        assert_eq!(src, ["Great Hall", "Hero", "Нове", "Great Hall"]);
+        // і після цього рядок не вважається змінений
+        assert!(!source_changed(files["Map001.json"].get("a"), &views[0].units[0]));
+        // повторно нічого не робиться
+        assert_eq!(keep_saved_sources(&mut views, &files, Some(&snap)), 0);
+    }
 }

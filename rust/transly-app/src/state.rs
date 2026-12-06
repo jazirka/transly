@@ -788,10 +788,16 @@ impl AppState {
         let mut items: Vec<(String, String, Option<String>)> = Vec::new(); // (назва в проєкті, шлях, оригінал)
         let readable: Vec<&transly_platform::JsonFile> = listed.iter().filter(|f| transly_core::engine::format_of(&f.name).is_some() || self.host.reg.handler_of(&f.name).is_some()).collect();
         let rpg: Vec<&transly_platform::JsonFile> = readable.iter().copied().filter(|f| is_rpg(&f.name)).collect();
-        let in_data: Vec<&transly_platform::JsonFile> = rpg.iter().copied().filter(|f| {
-            let r = rel(&f.path);
-            r.rsplit_once('/').is_none_or(|(dir, _)| dir == "data" || dir.ends_with("/data"))
-        }).collect();
+        // файли гри RPG Maker лежать у `data` (чи `www/data`); коли обрано саму теку `data`, вони в корені вибору. Якщо є справжня тека
+        // `data`, файли поза нею (зокрема зайві копії в корені від старої збірки) не читаються: вони дублювали б файли й підміняли б
+        // оригінали перекладом. Із кількох таких тек (`data` і `www/data`) береться найближча до кореня.
+        let dir_of = |f: &transly_platform::JsonFile| -> String { rel(&f.path).rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default() };
+        let is_data = |d: &str| d == "data" || d.ends_with("/data");
+        let best_data: Option<String> = rpg.iter().map(|f| dir_of(f)).filter(|d| is_data(d)).min_by_key(|d| (d.matches('/').count(), d.clone()));
+        let in_data: Vec<&transly_platform::JsonFile> = match &best_data {
+            Some(b) => rpg.iter().copied().filter(|f| &dir_of(f) == b).collect(),
+            None => rpg.iter().copied().filter(|f| dir_of(f).is_empty()).collect(),
+        };
         let mut chosen: Vec<&transly_platform::JsonFile> = if !in_data.is_empty() { in_data } else if !rpg.is_empty() { rpg.clone() } else { readable.clone() };
         // у грі RPG Maker файли, які бере формат плагіна, лишаються (інші сторонні файли ні)
         if !rpg.is_empty() {
@@ -4048,10 +4054,18 @@ impl AppState {
         res
     }
 
+    /// Тека, куди пишеться збірка й звідки повертаються оригінали: справжня тека даних гри (`data` чи `www/data`, якщо обрано
+    /// всю гру), інакше сама обрана тека. Раніше файли клались у корінь гри, поряд із `data`, і гра їх не бачила.
+    fn data_target(&self) -> Result<PathBuf, String> {
+        let dir = self.dir.as_ref().ok_or("Проєкт не відкрито")?;
+        let found = transly_platform::data_folder(dir).or_else(|| [dir.join("data"), dir.join("www").join("data")].into_iter().find(|p| p.is_dir()));
+        Ok(found.unwrap_or_else(|| dir.clone()))
+    }
+
     /// Збирає переклад і кладе файли в теку гри (копії оригіналів лишаються поруч). Повертає підсумок.
     pub fn build_with(&mut self, c: &BuildChoice) -> Result<String, String> {
         let res = self.build_result(c)?;
-        let dir = self.dir.as_ref().ok_or("Проєкт не відкрито")?;
+        let dir = self.data_target()?;
         let out: Vec<OutFile> = res.files.iter().map(|f| OutFile { name: f.name.rsplit('/').next().unwrap_or(&f.name).to_string(), content: file_text(f) }).collect();
         let n = apply_data(&self.roots, &dir.to_string_lossy(), &out)?;
         let unsupported = if res.unsupported.is_empty() { String::new() } else { format!(", без запису (немає плагіна формату): {}", res.unsupported.len()) };
@@ -4064,7 +4078,7 @@ impl AppState {
 
     /// Повертає оригінальні файли гри з резервної копії.
     pub fn restore_originals(&mut self) -> Result<String, String> {
-        let dir = self.dir.as_ref().ok_or("Проєкт не відкрито")?;
+        let dir = self.data_target()?;
         let n = restore_data(&self.roots, &dir.to_string_lossy())?;
         Ok(format!("Повернуто оригіналів: {n}"))
     }
@@ -5189,6 +5203,44 @@ menu.quit=Quit game
         assert_eq!(s.file_names(), vec!["Actors.json".to_string()], "data1 і резервна тека не рахуються окремо");
         let r = (0..s.row_count(0)).find(|r| s.source_of(0, *r) == "Hero");
         assert!(r.is_some(), "оригінал береться з резервної копії, а не з перекладеного файлу");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn building_into_a_game_opened_by_its_root_writes_into_data_and_never_duplicates_files() {
+        let base = std::env::temp_dir().join(format!("transly-app-rootbuild-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let root = data.parent().unwrap().to_path_buf();
+        let mut s = AppState::default();
+        s.open_game(&root).unwrap();
+        s.submit(0, 0, "Герой").unwrap();
+        s.build_with(&BuildChoice { only_approved: false, include_drafts: true, block_errors: false }).unwrap();
+        assert!(!root.join("Actors.json").exists(), "файли гри не кладуться поряд із текою data");
+        assert!(std::fs::read_to_string(data.join("Actors.json")).unwrap().contains("Герой"), "переклад у теці data");
+        let mut again = AppState::default();
+        again.open_game(&root).unwrap();
+        assert_eq!(again.file_names().iter().filter(|n| *n == "Actors.json").count(), 1, "файл у списку один");
+        let r = (0..again.row_count(0)).find(|r| again.source_of(0, *r) == "Hero");
+        assert!(r.is_some(), "оригінал береться з резервної копії");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn stray_copies_outside_data_and_a_second_data_folder_do_not_duplicate_files_or_replace_originals() {
+        let base = std::env::temp_dir().join(format!("transly-app-stray-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let root = data.parent().unwrap().to_path_buf();
+        // зайва копія в корені гри (так збірка колись клала файли) з готовим перекладом
+        std::fs::write(root.join("Actors.json"), r#"[null,{"id":1,"name":"Герой","nickname":"","profile":"Хоробрий","note":""}]"#).unwrap();
+        // і друга тека даних глибше
+        std::fs::create_dir_all(root.join("www").join("data")).unwrap();
+        std::fs::write(root.join("www").join("data").join("Actors.json"), r#"[null,{"id":1,"name":"Other","nickname":"","profile":"x","note":""}]"#).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&root).unwrap();
+        assert_eq!(s.file_names().iter().filter(|n| *n == "Actors.json").count(), 1, "файл у списку один: {:?}", s.file_names());
+        assert!((0..s.row_count(0)).any(|r| s.source_of(0, r) == "Hero"), "оригінал із найближчої теки data, а не з копії в корені");
         let _ = std::fs::remove_dir_all(&base);
     }
 

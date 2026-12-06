@@ -382,7 +382,7 @@ pub fn unpatch_plugins_js(src: &str) -> String {
 
 /// The folder that really holds the game data (`System.json`). The translator may open the data folder itself or the game folder
 /// around it (`data`, or `www/data` in packaged MV games): all three are found.
-fn data_folder(dir: &Path) -> Option<PathBuf> {
+pub fn data_folder(dir: &Path) -> Option<PathBuf> {
     [dir.to_path_buf(), dir.join("data"), dir.join("www").join("data")].into_iter().find(|c| c.join("System.json").is_file())
 }
 

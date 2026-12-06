@@ -6461,6 +6461,10 @@ mod ui_tests {
         shot(&mut h, "l1-edit-pics");
         h.state_mut().left_both = true;
         shot(&mut h, "l2-files-rows");
+        h.input_mut().events.push(egui::Event::PointerMoved(pos2(190.0, 600.0)));
+        h.run();
+        h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -30.0), modifiers: Default::default() });
+        shot(&mut h, "l2b-rows-scrolled");
         h.state_mut().win_search[1] = true;
         h.state_mut().st.search = "elder".into();
         shot(&mut h, "l3-rows-search");

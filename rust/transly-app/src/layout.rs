@@ -129,24 +129,30 @@ pub(crate) fn scroll_fade<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, ui: &
     let r = out.inner_rect;
     let off = out.state.offset.y;
     let max = (out.content_size.y - r.height()).max(0.0);
-    const H: f32 = 16.0;
-    let paint = |top: f32, from: Color32, to: Color32| {
+    // біля самого краю фон суцільний (напіврядок, зрізаний краєм, зникає, а не лишає обрізані літери), далі плавно гасне
+    const SOLID: f32 = 7.0;
+    const H: f32 = 24.0;
+    // `edge` — краєвий бік: фон суцільний на ньому, прозорий на протилежному
+    let paint = |edge: f32, dir: f32, from: Color32, to: Color32| {
         let mut mesh = egui::Mesh::default();
-        let (a, b) = (Rect::from_min_size(pos2(r.left(), top), vec2(r.width(), 0.0)), Rect::from_min_size(pos2(r.left(), top + H), vec2(r.width(), 0.0)));
-        mesh.colored_vertex(a.left_top(), from);
-        mesh.colored_vertex(a.right_top(), from);
-        mesh.colored_vertex(b.right_top(), to);
-        mesh.colored_vertex(b.left_top(), to);
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(0, 2, 3);
+        for (dy, c) in [(0.0, from), (SOLID, from), (H, to)] {
+            let y = edge + dir * dy;
+            mesh.colored_vertex(pos2(r.left(), y), c);
+            mesh.colored_vertex(pos2(r.right(), y), c);
+        }
+        for k in 0..2u32 {
+            let b = k * 2;
+            mesh.add_triangle(b, b + 1, b + 3);
+            mesh.add_triangle(b, b + 3, b + 2);
+        }
         ui.painter().add(egui::Shape::mesh(mesh));
     };
     let clear = Color32::TRANSPARENT;
     if off > 1.0 {
-        paint(r.top(), bg, clear);
+        paint(r.top(), 1.0, bg, clear);
     }
     if off < max - 1.0 {
-        paint(r.bottom() - H, clear, bg);
+        paint(r.bottom(), -1.0, bg, clear);
     }
 }
 
@@ -2389,6 +2395,8 @@ impl App {
             ui.add_space(6.0);
             for (title, first, n) in list {
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+                let vis = ui.clip_rect();
+                let inside = rect.top() >= vis.top() && rect.bottom() <= vis.bottom();
                 let on = cur.as_deref() == Some(title.as_str());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("Сцена {title}")));
                 if on {
@@ -2398,28 +2406,30 @@ impl App {
                 } else if resp.hovered() {
                     ui.painter().rect_filled(rect, CornerRadius::same(8), GHOST_HOVER);
                 }
-                // значок ▶ 22×16 (mono 12, біле 7 %), назва, кількість рядків, частка, шкала 26×4
-                let chip = Rect::from_min_size(pos2(rect.left() + 8.0, rect.top() + 4.0), vec2(22.0, 16.0));
-                ui.painter().rect_filled(chip, CornerRadius::same(R1), over_color(BG, Color32::WHITE, 0.07));
-                ui.painter().add(egui::Shape::convex_polygon(vec![pos2(chip.center().x - 3.0, chip.center().y - 4.0), pos2(chip.center().x - 3.0, chip.center().y + 4.0), pos2(chip.center().x + 4.0, chip.center().y)], MUTE, Stroke::NONE));
-                // частка перекладеного: лише для рядків, що видно
-                let (mut pc, mut full) = (0usize, false);
-                if ui.is_rect_visible(rect) {
-                    if let Some(v) = self.st.scene_view(f, first) {
-                        let tot = v.lines.len().max(1);
-                        let d = v.lines.iter().filter(|x| x.status != RowStatus::Untranslated).count();
-                        pc = d * 100 / tot;
-                        full = d == tot;
+                if inside {
+                    // значок ▶ 22×16 (mono 12, біле 7 %), назва, кількість рядків, частка, шкала 26×4
+                    let chip = Rect::from_min_size(pos2(rect.left() + 8.0, rect.top() + 4.0), vec2(22.0, 16.0));
+                    ui.painter().rect_filled(chip, CornerRadius::same(R1), over_color(BG, Color32::WHITE, 0.07));
+                    ui.painter().add(egui::Shape::convex_polygon(vec![pos2(chip.center().x - 3.0, chip.center().y - 4.0), pos2(chip.center().x - 3.0, chip.center().y + 4.0), pos2(chip.center().x + 4.0, chip.center().y)], MUTE, Stroke::NONE));
+                    // частка перекладеного: лише для рядків, що видно
+                    let (mut pc, mut full) = (0usize, false);
+                    if ui.is_rect_visible(rect) {
+                        if let Some(v) = self.st.scene_view(f, first) {
+                            let tot = v.lines.len().max(1);
+                            let d = v.lines.iter().filter(|x| x.status != RowStatus::Untranslated).count();
+                            pc = d * 100 / tot;
+                            full = d == tot;
+                        }
                     }
+                    let bar = Rect::from_min_size(pos2(rect.right() - 8.0 - 26.0, rect.center().y - 2.0), vec2(26.0, 4.0));
+                    ui.painter().rect_filled(bar, CornerRadius::same(4), TRACK);
+                    ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pc as f32 / 100.0, 4.0)), CornerRadius::same(4), if full { OK } else if on { accent() } else { MUTE });
+                    ui.painter().text(pos2(bar.left() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("{pc}%"), mp(12.0), if full { OK } else { MUTE });
+                    let count_right = bar.left() - 6.0 - 32.0 - 12.0;
+                    ui.painter().text(pos2(count_right, rect.center().y), Align2::RIGHT_CENTER, n.to_string(), mp(12.0), MUTE);
+                    let clip = Rect::from_min_max(pos2(rect.left() + 36.0, rect.top()), pos2(count_right - 14.0, rect.bottom()));
+                    ui.painter().with_clip_rect(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, &title, ip(12.5), TEXT);
                 }
-                let bar = Rect::from_min_size(pos2(rect.right() - 8.0 - 26.0, rect.center().y - 2.0), vec2(26.0, 4.0));
-                ui.painter().rect_filled(bar, CornerRadius::same(4), TRACK);
-                ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pc as f32 / 100.0, 4.0)), CornerRadius::same(4), if full { OK } else if on { accent() } else { MUTE });
-                ui.painter().text(pos2(bar.left() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("{pc}%"), mp(12.0), if full { OK } else { MUTE });
-                let count_right = bar.left() - 6.0 - 32.0 - 12.0;
-                ui.painter().text(pos2(count_right, rect.center().y), Align2::RIGHT_CENTER, n.to_string(), mp(12.0), MUTE);
-                let clip = Rect::from_min_max(pos2(rect.left() + 36.0, rect.top()), pos2(count_right - 14.0, rect.bottom()));
-                ui.painter().with_clip_rect(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, &title, ip(12.5), TEXT);
                 if resp.clicked() {
                     self.st.row = Some(first);
                 }
@@ -2458,24 +2468,35 @@ impl App {
                 } else if resp.hovered() {
                     ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
                 }
+                // текст і значки, що не вміщаються у видиму частину списку, не малюються (не залазять під шапку й за низ): картка лише обрізається
+                let vis = ui.clip_rect();
+                let seen = |y: f32| y - 14.0 >= vis.top() && y + 14.0 <= vis.bottom();
                 let tx = card.left() + 30.0;
                 let top = card.top() + 7.0 + 8.4;
                 // крапка стану: верхній лівий кут (8; 11) від картки, розмір 10, а «вичитано» — 12
                 let dot_c = if st == RowStatus::Approved && !bad_rows.contains(&r) { pos2(card.left() + 14.0, card.top() + 17.0) } else { pos2(card.left() + 13.0, card.top() + 16.0) };
-                paint_state(ui, dot_c, st, bad_rows.contains(&r));
+                if seen(dot_c.y) {
+                    paint_state(ui, dot_c, st, bad_rows.contains(&r));
+                }
                 let num = format!("{}", r + 1);
                 let ng = ui.painter().layout_no_wrap(num, ip(12.0), MUTE);
                 let nw = ng.size().x;
-                ui.painter().galley(pos2(tx, top - ng.size().y / 2.0), ng, MUTE);
-                ui.painter().text(pos2(tx + nw + 8.0, top), Align2::LEFT_CENTER, self.st.kind_label(f, r), ipw(12.0, 500), accent_text());
-                ui.painter().text(pos2(card.right() - 8.0, top), Align2::RIGHT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
+                if seen(top) {
+                    ui.painter().galley(pos2(tx, top - ng.size().y / 2.0), ng, MUTE);
+                    ui.painter().text(pos2(tx + nw + 8.0, top), Align2::LEFT_CENTER, self.st.kind_label(f, r), ipw(12.0, 500), accent_text());
+                    ui.painter().text(pos2(card.right() - 8.0, top), Align2::RIGHT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
+                }
                 let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 8.0, card.bottom()));
                 let p = ui.painter().with_clip_rect(clip);
                 // довгий текст закінчується «…», а не обривається посеред слова
                 let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
-                p.text(pos2(tx, top + 18.15), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
+                if seen(top + 18.15) {
+                    p.text(pos2(tx, top + 18.15), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
+                }
                 let (t, c) = if tgt.is_empty() { ("—".to_string(), MUTE) } else { (fit_font(ui, &tgt.replace('\n', " / "), clip.width(), ip(12.5)), MUTE) };
-                p.text(pos2(tx, top + 35.65), Align2::LEFT_CENTER, t, ip(12.5), c);
+                if seen(top + 35.65) {
+                    p.text(pos2(tx, top + 35.65), Align2::LEFT_CENTER, t, ip(12.5), c);
+                }
                 if resp.clicked() {
                     self.st.row = Some(r);
                 }

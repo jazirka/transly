@@ -258,6 +258,10 @@ struct App {
     /// Чи відкрита ліва колонка (клік по активній кнопці смужки ховає її) і ширини колонок цього кадру (ліва, права).
     left_open: bool,
     panel_w: (f32, f32),
+    /// Права колонка не вміщається в цьому вікні (полотну лишалось би замало місця): показується лише смужка значків.
+    squeeze_right: bool,
+    /// Перекладач сам відкрив праву колонку у вузькому вікні: тримати її попри брак місця.
+    right_force: bool,
     /// Останній ввід — клавіша Tab (а не клік): тоді навколо віджета з фокусом малюється кільце, як `:focus-visible` у вебі.
     kb_nav: bool,
     /// Віджет, що мав фокус у попередньому кадрі (щоб помітити зміну фокусу).
@@ -406,7 +410,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -926,8 +930,19 @@ impl App {
     fn frame_inner(&mut self, ctx: &egui::Context) {
         theme::sync_weights(ctx);
         // ширини колонок цього кадру: закрита колонка не займає місця, і полотно розтягується
-        let right_open = self.right_secs[usize::from(self.focus && !self.scene_mode)].iter().any(|b| *b);
-        self.panel_w = layout::panel_widths(ctx.screen_rect().width(), self.left_open, right_open);
+        let mut right_open = self.right_secs[usize::from(self.focus && !self.scene_mode)].iter().any(|b| *b);
+        if !right_open {
+            self.right_force = false;
+        }
+        // у вузькому вікні права колонка згортається до смужки, коли полотну (таблиці) лишається замало місця
+        let win_w = ctx.screen_rect().width();
+        let (pl, pr) = layout::panel_widths(win_w, self.left_open, right_open);
+        let min_canvas = if self.focus || self.scene_mode { 420.0 } else { 540.0 };
+        self.squeeze_right = right_open && !self.right_force && win_w - 34.0 - pl - pr - 6.0 < min_canvas;
+        if self.squeeze_right {
+            right_open = false;
+        }
+        self.panel_w = layout::panel_widths(win_w, self.left_open, right_open);
         ctx.data_mut(|d| d.insert_temp(egui::Id::new("panel-w"), self.panel_w));
         self.focus_ring(ctx);
         // робоче вікно: куди клацнули в попередньому кадрі (прямокутники панелей запам'ятовують самі панелі)
@@ -6412,6 +6427,104 @@ mod ui_tests {
         let st = h.state();
         assert_eq!(st.st.search, "Potion", "оригінал уписано в пошук");
         assert!(!st.focus, "відкрито таблицю");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Матриця знімків для пошуку візуальних конфліктів: режими × розміри вікна, з довгими текстами, кодами піктограм, копіями
+    /// й помилками QA: `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_matrix -- --ignored`.
+    #[test]
+    #[ignore]
+    fn visual_matrix() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-matrix-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(root.join("img").join("system")).unwrap();
+        let long = "The old village elder, who had lived there for more than eighty winters, slowly took his heavy woollen cloak off and carefully placed it over the back of the wooden chair beside the fire";
+        let mut items: Vec<String> = (1..=10).map(|i| format!(r#"{{"id":{i},"name":"Potion","description":"{long} ({i})","iconIndex":{},"note":""}}"#, i * 3)).collect();
+        items.push(r#"{"id":11,"name":"\\>\\i[73]\\}ARIN\\{\\< «I will teach you to run away! Ha-ha-ha»","description":"x","iconIndex":0,"note":""}"#.to_string());
+        items.push(r#"{"id":12,"name":"SuperlongunbrokenwordwithoutanyspacesthatcannotwrapSuperlongunbrokenwordwithoutanyspaces","description":"y","iconIndex":0,"note":""}"#.to_string());
+        std::fs::write(data.join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut icons = image::RgbaImage::from_pixel(512, 192, image::Rgba([0, 0, 0, 0]));
+        for n in 0..96u32 {
+            for y in 3..29 {
+                for x in 3..29 {
+                    icons.put_pixel((n % 16) * 32 + x, (n / 16) * 32 + y, image::Rgba([(60 + n * 2) as u8, 200 - n as u8, 90 + n as u8, 255]));
+                }
+            }
+        }
+        icons.save(root.join("img").join("system").join("IconSet.png")).unwrap();
+        let list: Vec<String> = (0..6).flat_map(|i| vec![format!(r#"{{"code":101,"indent":0,"parameters":["",0,0,2,"Elder {i}"]}}"#), format!(r#"{{"code":401,"indent":0,"parameters":["\\C[2]Hello\\C[0] {i}, {long}"]}}"#)]).collect();
+        let ev = |id: i64| format!(r#"{{"id":{id},"name":"EV{id}","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{},{{"code":0,"indent":0,"parameters":[]}}]}}]}}"#, list.join(","));
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Village of the Old Elders and Very Long Names","events":[null,{},{}]}}"#, ev(1), ev(2))).unwrap();
+        let sizes: [(f32, f32); 3] = [(1360.0, 800.0), (1024.0, 640.0), (800.0, 560.0)];
+        for (w, hh) in sizes {
+            let mut app = App::default();
+            app.st.open_game(&root).unwrap();
+            let items_f = app.st.file_names().iter().position(|n| n == "Items.json").unwrap();
+            app.st.switch_file(items_f);
+            let r0 = (0..app.st.row_count(items_f)).find(|r| app.st.source_of(items_f, *r) == "Potion").unwrap();
+            let _ = app.st.submit(items_f, r0, "Зілля з дуже довгою назвою, що не вміщається в одну лінію клітинки й переноситься на кілька рядків угору");
+            app.st.row = Some(r0);
+            let mut h = Harness::builder().with_size(egui::vec2(w, hh)).build_state(|ctx, app: &mut App| {
+                theme::apply(ctx);
+                app.frame(ctx);
+            }, app);
+            let tag = format!("{}x{}", w as i32, hh as i32);
+            let shot = |h: &mut Harness<'static, App>, n: &str| {
+                h.run();
+                h.run();
+                h.render().unwrap().save(out.join(format!("{tag}-{n}.png"))).unwrap();
+            };
+            shot(&mut h, "1-table");
+            h.state_mut().focus = true;
+            h.state_mut().rail = 1;
+            shot(&mut h, "2-edit");
+            h.state_mut().focus = false;
+            h.state_mut().left_both = true;
+            h.state_mut().rail = 2;
+            let map_f = h.state().st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+            h.state_mut().st.switch_file(map_f);
+            h.state_mut().st.row = Some(0);
+            h.state_mut().scene_mode = true;
+            shot(&mut h, "3-scene");
+            h.state_mut().scene_mode = false;
+            h.state_mut().lex_open = true;
+            shot(&mut h, "4-glossary");
+        }
+    }
+
+    /// У вузькому вікні права колонка згортається до смужки, коли таблиці лишилось би замало місця; клік по смужці показує її.
+    #[test]
+    fn the_right_column_folds_in_a_narrow_window_and_a_click_brings_it_back() {
+        let base = std::env::temp_dir().join(format!("transly-squeeze-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::fs::write(root.join("data").join("Items.json"), r#"[null,{"id":1,"name":"Potion","description":"a","iconIndex":0,"note":""}]"#).unwrap();
+        let mk = |w: f32| {
+            let mut app = App::default();
+            app.st.open_game(&root).unwrap();
+            app.st.row = Some(0);
+            app.right_secs = [[false, true, false, false], [false, true, false, false]];
+            Harness::builder().with_size(egui::vec2(w, 640.0)).build_state(|ctx, app: &mut App| {
+                theme::apply(ctx);
+                app.frame(ctx);
+            }, app)
+        };
+        let mut wide = mk(1360.0);
+        wide.run();
+        assert!(!wide.state().squeeze_right, "у широкому вікні права колонка на місці");
+        let mut narrow = mk(1024.0);
+        narrow.run();
+        assert!(narrow.state().squeeze_right, "у вузькому вікні для таблиці права колонка згортається");
+        narrow.get_by_label("Права панель: Пов’язане: терміни, пам’ять, однакові рядки").click();
+        narrow.run();
+        narrow.run();
+        assert!(!narrow.state().squeeze_right && narrow.state().right_force, "клік по смужці показує колонку попри брак місця");
         let _ = std::fs::remove_dir_all(&base);
     }
 

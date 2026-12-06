@@ -112,7 +112,7 @@ impl App {
         let shown: Vec<&transly_core::glossary::GlossaryTerm> = terms.iter().filter(|t| q.is_empty() || t.en.to_lowercase().contains(&q) || t.uk.to_lowercase().contains(&q)).collect();
         col_head(ui, "Записи", Some(terms.len()));
         let mut pick: Option<String> = None;
-        let edit_h = 76.0;
+        let edit_h = 96.0;
         let list = Rect::from_min_max(ui.cursor().min, pos2(ui.max_rect().right(), ui.max_rect().bottom() - edit_h));
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list));
         let fade = egui::ScrollArea::vertical().id_salt("lex-terms").auto_shrink([false; 2]).show_rows(&mut lui, 30.0, shown.len(), |ui, range| {
@@ -151,11 +151,12 @@ impl App {
             let mut nui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(12.0, 8.0))));
             nui.label(RichText::new("Новий запис").size(11.5).color(MUTE));
             let mut add = false;
+            // дві поля одне під одним: у вузькій колонці поряд вони обрізали підказки («Оригіна», «Перекл»)
+            let w = nui.available_width();
+            let a = nui.add(egui::TextEdit::singleline(&mut self.lex_new.0).hint_text("Оригінал").desired_width(w).font(ip(13.0)));
+            a.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: оригінал"));
             nui.horizontal(|ui| {
-                let w = (ui.available_width() - 96.0) / 2.0;
-                let a = ui.add(egui::TextEdit::singleline(&mut self.lex_new.0).hint_text("Оригінал").desired_width(w).font(ip(13.0)));
-                a.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: оригінал"));
-                let b = ui.add(egui::TextEdit::singleline(&mut self.lex_new.1).hint_text("Переклад").desired_width(w).font(ip(13.0)));
+                let b = ui.add(egui::TextEdit::singleline(&mut self.lex_new.1).hint_text("Переклад").desired_width((ui.available_width() - 84.0 - ui.spacing().item_spacing.x).max(40.0)).font(ip(13.0)));
                 b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: переклад"));
                 if ui.add(egui::Button::new("Додати").min_size(vec2(84.0, 26.0))).clicked() || (b.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                     add = true;

@@ -334,7 +334,11 @@ pub(crate) fn who_color(name: &str) -> Color32 {
 pub(crate) fn empty_note(ui: &mut egui::Ui, text: &str) {
     let area = ui.available_rect_before_wrap();
     ui.allocate_rect(area, Sense::hover());
-    ui.painter().text(pos2(area.center().x, (area.top() + 6.0 + area.bottom() - 12.0) / 2.0), Align2::CENTER_CENTER, text, ip(14.0), MUTE);
+    // текст переноситься в ширину колонки (у вузькій колонці він не обрізається з боків)
+    let job = egui::text::LayoutJob::simple(text.to_string(), ip(14.0), MUTE, (area.width() - 24.0).max(40.0));
+    let g = ui.fonts(|f| f.layout_job(job));
+    let c = pos2(area.center().x, (area.top() + 6.0 + area.bottom() - 12.0) / 2.0);
+    ui.painter().galley(pos2(c.x - g.size().x / 2.0, c.y - g.size().y / 2.0), g, MUTE);
 }
 
 /// Ширини бічних колонок (ліва — картка з проміжком, права — картки зі смужкою) за шириною вікна. У повному вікні 306 і 396; у малому вони стискаються
@@ -871,14 +875,20 @@ impl App {
             let tips = [("history", "Активність у рядку: хто, коли й що змінював"), ("link", "Пов’язане: терміни, пам’ять, однакові рядки"), ("cmt", "Обговорення рядка"), ("image", "Картинки рядка: іконка, обличчя, ворог, картинка")];
             for (i, (ic, tip)) in tips.iter().enumerate().take(nsec) {
                 let r = Rect::from_min_size(pos2(rx, full.top() + RAIL_TOP + i as f32 * 34.0), vec2(28.0, 28.0));
-                let on = self.right_secs[mi][i];
+                let on = self.right_secs[mi][i] && !self.squeeze_right;
                 let resp = rail_button(ui, r, ui.id().with(("rrail", i)), ic, on, self.lit(Pane::Right), true);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("Права панель: {tip}")));
                 if resp.on_hover_text(*tip).clicked() {
-                    self.right_secs[mi][i] = !self.right_secs[mi][i];
+                    if self.squeeze_right {
+                        // колонку згорнуто через брак місця: клік показує її попри це
+                        self.right_force = true;
+                        self.right_secs[mi][i] = true;
+                    } else {
+                        self.right_secs[mi][i] = !self.right_secs[mi][i];
+                    }
                 }
             }
-            let on: Vec<usize> = (0..nsec).filter(|i| self.right_secs[mi][*i]).collect();
+            let on: Vec<usize> = (0..nsec).filter(|i| self.right_secs[mi][*i] && !self.squeeze_right).collect();
             if on.is_empty() {
                 return;
             }
@@ -2682,7 +2692,18 @@ impl App {
             for (i, (v, t)) in list.iter().enumerate() {
                 // текст внеску переноситься в ширину картки, рядок росте за ним (раніше він обривався за краєм картки)
                 let tg = ui.painter().layout(v.text.clone(), ip(13.5), TEXT, (ui.available_width() - 46.0 - 14.0).max(60.0));
-                let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), (40.0 + tg.size().y + 14.0).max(66.0)), Sense::hover());
+                // у вузькій картці кнопки не вміщаються праворуч від імені, дати й позначки: тоді вони йдуть окремим рядком під текстом
+                let meta_w = {
+                    let who = if v.who.is_empty() { "Хтось".to_string() } else { v.who.clone() };
+                    let when = chrono::DateTime::from_timestamp_millis(v.at).map(|d| d.with_timezone(&chrono::Local).format("%d.%m, %H:%M").to_string()).unwrap_or_default();
+                    let wn = ui.painter().layout_no_wrap(who, ipw(12.5, 500), TEXT).size().x;
+                    let wd = ui.painter().layout_no_wrap(when, ip(12.0), MUTE).size().x;
+                    46.0 + wn + 8.0 + wd + 8.0 + 78.0
+                };
+                let buttons_w = 28.0 + 28.0 + 46.0 + 46.0 + 3.0 * 6.0 + 14.0;
+                let stacked = ui.available_width() - meta_w < buttons_w;
+                let row_h = if stacked { 40.0 + tg.size().y + 8.0 + 28.0 + 12.0 } else { (40.0 + tg.size().y + 14.0).max(66.0) };
+                let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::hover());
                 if i + 1 < n {
                     ui.painter().hline(row.x_range(), row.bottom(), Stroke::new(1.0_f32, LINE));
                 }
@@ -2717,7 +2738,7 @@ impl App {
                 let mut rx = row.right() - 14.0;
                 let id = v.id.clone();
                 let mut btn = |ui: &mut egui::Ui, w: f32, label: &str, tip: &str, on: bool, color: Color32, kind: u8| {
-                    let rect = Rect::from_min_size(pos2(rx - w, row.top() + 10.0), vec2(w, 28.0));
+                    let rect = Rect::from_min_size(pos2(rx - w, if stacked { row.bottom() - 12.0 - 28.0 } else { row.top() + 10.0 }), vec2(w, 28.0));
                     rx -= w + 6.0;
                     let resp = ui.interact(rect, ui.id().with(("var", &id, kind)), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{tip}: {}", v.text)));

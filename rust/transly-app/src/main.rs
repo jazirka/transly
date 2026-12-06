@@ -6430,6 +6430,100 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Знімки вікон і діалогів у двох розмірах (пошук візуальних конфліктів): `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_windows -- --ignored`.
+    #[test]
+    #[ignore]
+    fn visual_windows() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-windows-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(root.join("img").join("system")).unwrap();
+        let long = "The old village elder, who had lived there for more than eighty winters, slowly took his heavy woollen cloak off";
+        let items: Vec<String> = (1..=6).map(|i| format!(r#"{{"id":{i},"name":"Potion {i}","description":"{long} ({i})","iconIndex":{},"note":""}}"#, i * 3)).collect();
+        std::fs::write(data.join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let list: Vec<String> = (0..6).flat_map(|i| vec![format!(r#"{{"code":101,"indent":0,"parameters":["",0,0,2,"Elder {i}"]}}"#), format!(r#"{{"code":401,"indent":0,"parameters":["\\C[2]Hello\\C[0] {i}, {long}"]}}"#)]).collect();
+        let ev = |id: i64| format!(r#"{{"id":{id},"name":"EV{id}","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{},{{"code":0,"indent":0,"parameters":[]}}]}}]}}"#, list.join(","));
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Village","events":[null,{},{}]}}"#, ev(1), ev(2))).unwrap();
+        for (w, hh) in [(1360.0_f32, 800.0_f32), (1000.0, 600.0)] {
+            let mut app = App::default();
+            app.st.open_game(&root).unwrap();
+            let map_f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+            app.st.switch_file(map_f);
+            let first = (0..app.st.row_count(map_f)).find(|r| app.st.source_of(map_f, *r).starts_with("Hello") || app.st.source_of(map_f, *r).contains("Hello")).unwrap_or(1);
+            app.st.row = Some(first);
+            let mut h = Harness::builder().with_size(egui::vec2(w, hh)).build_state(|ctx, app: &mut App| {
+                theme::apply(ctx);
+                app.frame(ctx);
+            }, app);
+            let tag = format!("{}x{}", w as i32, hh as i32);
+            let shot = |h: &mut Harness<'static, App>, n: &str| {
+                h.run();
+                h.run();
+                h.render().unwrap().save(out.join(format!("{tag}-{n}.png"))).unwrap();
+            };
+            h.state_mut().left_both = true;
+            h.state_mut().rail = 2;
+            h.state_mut().scene_mode = true;
+            shot(&mut h, "w0-scene");
+            h.state_mut().scene_mode = false;
+            h.state_mut().focus = false;
+            h.state_mut().rail = 0;
+            let wrap = h.state().st.wrap_settings();
+            h.state_mut().wrap_win = Some((wrap, "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг.".into(), false));
+            shot(&mut h, "w1-wrap");
+            h.state_mut().wrap_win = None;
+            h.state_mut().qar_win = true;
+            shot(&mut h, "w2-qa-rules");
+            h.state_mut().qar_win = false;
+            let bd = h.state().st.build_defaults();
+            h.state_mut().build_win = Some(bd);
+            shot(&mut h, "w3-build");
+            h.state_mut().build_win = None;
+            h.state_mut().find_win = Some((String::new(), String::new(), false, false));
+            shot(&mut h, "w4-find");
+            h.state_mut().find_win = None;
+            h.state_mut().keys_win = true;
+            shot(&mut h, "w5-keys");
+            h.state_mut().keys_win = false;
+            h.state_mut().activity_win = true;
+            shot(&mut h, "w6-activity");
+            h.state_mut().activity_win = false;
+            h.state_mut().import_win = Some((0, String::new()));
+            shot(&mut h, "w7-import");
+            h.state_mut().import_win = None;
+            h.state_mut().br_win = Some(String::new());
+            shot(&mut h, "w8-branches");
+            h.state_mut().br_win = None;
+            h.state_mut().groups_win = Some(String::new());
+            shot(&mut h, "w9-groups");
+            h.state_mut().groups_win = None;
+            if let Some(v) = h.state().st.settings_view() {
+                h.state_mut().settings = Some(v);
+                shot(&mut h, "wa-project-settings");
+                h.state_mut().settings = None;
+            }
+            h.run();
+            h.run();
+            if let Some(b) = h.query_by_label("Головне меню") {
+                b.click();
+                shot(&mut h, "wc-burger");
+                h.state_mut().menu_row = false;
+            }
+            h.run();
+            if let Some(b) = h.query_by_label("+ фільтр") {
+                b.click();
+                shot(&mut h, "wd-filter");
+            }
+            h.state_mut().search_win = Some((String::new(), 0));
+            shot(&mut h, "wb-search");
+            h.state_mut().search_win = None;
+        }
+    }
+
     /// Матриця знімків для пошуку візуальних конфліктів: режими × розміри вікна, з довгими текстами, кодами піктограм, копіями
     /// й помилками QA: `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_matrix -- --ignored`.
     #[test]

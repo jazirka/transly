@@ -129,6 +129,35 @@ pub(crate) fn scroll_fade<R>(_out: &egui::scroll_area::ScrollAreaOutput<R>, _ui:
     // «димку» на краях списків прибрано: рядок, що виходить за край, просто заходить за нього (обрізається по вікну списку, див. `PainterExt::clip_in`)
 }
 
+/// Значок рядка бічного списку (22×16, mono 12): однаковий для файлів і сцен. `None` у `label` — трикутник «▶» сцени.
+pub(crate) fn list_badge(ui: &egui::Ui, left: f32, mid_y: f32, label: Option<&str>, bg: Color32, fg: Color32) {
+    let badge = Rect::from_min_size(pos2(left, mid_y - 8.0), vec2(22.0, 16.0));
+    ui.painter().rect_filled(badge, CornerRadius::same(R1), bg);
+    match label {
+        Some(t) => {
+            ui.painter().text(badge.center(), Align2::CENTER_CENTER, t, mp(12.0), fg);
+        }
+        None => {
+            let c = badge.center();
+            ui.painter().add(egui::Shape::convex_polygon(vec![pos2(c.x - 3.0, c.y - 4.0), pos2(c.x - 3.0, c.y + 4.0), pos2(c.x + 4.0, c.y)], fg, Stroke::NONE));
+        }
+    }
+}
+
+/// Частка перекладеного праворуч у рядку списку: «40%» і шкала 26×4 (повна — зелена, інакше колір теми). Повертає, де закінчується місце під назву.
+pub(crate) fn list_progress(ui: &egui::Ui, rect: Rect, pct: usize, on: bool) -> f32 {
+    let bar = Rect::from_min_size(pos2(rect.right() - 8.0 - 26.0, rect.center().y - 2.0), vec2(26.0, 4.0));
+    // на вибраному рядку доріжка світліша за заливку, інакше шкала зливається з нею
+    ui.painter().rect_filled(bar, CornerRadius::same(4), if on { Color32::from_white_alpha(46) } else { TRACK });
+    if pct > 0 {
+        ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pct as f32 / 100.0, 4.0)), CornerRadius::same(4), if pct == 100 { OK } else { accent() });
+    }
+    let g = ui.painter().layout_no_wrap(format!("{pct}%"), mp(12.0), if pct == 100 { OK } else { MUTE });
+    let gw = g.size().x;
+    ui.painter().galley(pos2(bar.left() - 6.0 - gw, rect.center().y - g.size().y / 2.0), g, MUTE);
+    bar.left() - 6.0 - gw - 6.0
+}
+
 /// Позначка групи однакових рядків: «×6 ▾» (розгорнуто) чи «×6 ▸»; клік розгортає чи згортає. Повертає, чи клікнули.
 pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2, g: &state::SameGroup, tip: &str) -> bool {
     let txt = format!("×{}", g.n);
@@ -848,25 +877,12 @@ impl App {
                         2 => ("Aa", Color32::from_rgb(0x35, 0x29, 0x4a), VIOLET, 22.0),
                         _ => ("{}", Color32::from_rgb(0x3b, 0x35, 0x24), Color32::from_rgb(0xe5, 0xc0, 0x6a), 22.0),
                     };
-                    let badge = Rect::from_min_size(pos2(rect.left() + 20.0, rect.center().y - 8.0), vec2(bw, 16.0));
-                    ui.painter().rect_filled(badge, CornerRadius::same(R1), bg);
-                    ui.painter().text(badge.center(), Align2::CENTER_CENTER, label, mp(12.0), fg);
+                    list_badge(ui, rect.left() + 20.0, rect.center().y, Some(label), bg, fg);
+                    let _ = bw;
                     let (total, done) = prog.get(i).copied().unwrap_or((0, 0));
                     let pct = (done * 100).checked_div(total).unwrap_or(0);
-                    let bar = Rect::from_min_size(pos2(rect.right() - 8.0 - 26.0, rect.center().y - 2.0), vec2(26.0, 4.0));
-                    let name_right = if done > 0 || cur || total > 0 {
-                        ui.painter().rect_filled(bar, CornerRadius::same(4), Color32::from_rgb(0x3d, 0x40, 0x45));
-                        if pct > 0 {
-                            ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pct as f32 / 100.0, 4.0)), CornerRadius::same(4), if pct == 100 { OK } else { accent() });
-                        }
-                        let g = ui.painter().layout_no_wrap(format!("{pct}%"), mp(12.0), if pct == 100 { OK } else { MUTE });
-                        let gw = g.size().x;
-                        ui.painter().galley(pos2(bar.left() - 6.0 - gw, rect.center().y - g.size().y / 2.0), g, MUTE);
-                        bar.left() - 6.0 - gw - 6.0
-                    } else {
-                        rect.right() - 8.0
-                    };
-                    let clip = Rect::from_min_max(pos2(badge.right() + 6.0, rect.top()), pos2(name_right, rect.bottom()));
+                    let name_right = if done > 0 || cur || total > 0 { list_progress(ui, rect, pct, cur) } else { rect.right() - 8.0 };
+                    let clip = Rect::from_min_max(pos2(rect.left() + 20.0 + 22.0 + 6.0, rect.top()), pos2(name_right, rect.bottom()));
                     let painter = ui.painter().clip_in(clip);
                     match self.st.map_title(i) {
                         Some(t) => {
@@ -2653,6 +2669,8 @@ impl App {
                 if !whole_in(ui, rect) {
                     continue;
                 }
+                // поля 6 з боків, як у рядках дерева файлів
+                let rect = rect.shrink2(vec2(6.0, 0.0));
                 let inside = true;
                 let on = cur.as_deref() == Some(title.as_str());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("Сцена {title}")));
@@ -2664,27 +2682,21 @@ impl App {
                     ui.painter().rect_filled(rect, CornerRadius::same(8), GHOST_HOVER);
                 }
                 if inside {
-                    // значок ▶ 22×16 (mono 12, біле 7 %), назва, кількість рядків, частка, шкала 26×4
-                    let chip = Rect::from_min_size(pos2(rect.left() + 8.0, rect.top() + 4.0), vec2(22.0, 16.0));
-                    ui.painter().rect_filled(chip, CornerRadius::same(R1), over_color(BG, Color32::WHITE, 0.07));
-                    ui.painter().add(egui::Shape::convex_polygon(vec![pos2(chip.center().x - 3.0, chip.center().y - 4.0), pos2(chip.center().x - 3.0, chip.center().y + 4.0), pos2(chip.center().x + 4.0, chip.center().y)], MUTE, Stroke::NONE));
+                    // значок ▶ (той самий, що в дереві файлів), назва, кількість рядків, частка й шкала (спільна з файлами)
+                    list_badge(ui, rect.left() + 8.0, rect.center().y, None, over_color(BG, INFO, 0.18), INFO);
                     // частка перекладеного: лише для рядків, що видно
-                    let (mut pc, mut full) = (0usize, false);
+                    let mut pc = 0usize;
                     if ui.is_rect_visible(rect) {
                         if let Some(v) = self.st.scene_view(f, first) {
                             let tot = v.lines.len().max(1);
                             let d = v.lines.iter().filter(|x| x.status != RowStatus::Untranslated).count();
                             pc = d * 100 / tot;
-                            full = d == tot;
                         }
                     }
-                    let bar = Rect::from_min_size(pos2(rect.right() - 8.0 - 26.0, rect.center().y - 2.0), vec2(26.0, 4.0));
-                    ui.painter().rect_filled(bar, CornerRadius::same(4), TRACK);
-                    ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pc as f32 / 100.0, 4.0)), CornerRadius::same(4), if full { OK } else if on { accent() } else { MUTE });
-                    ui.painter().text(pos2(bar.left() - 6.0, rect.center().y), Align2::RIGHT_CENTER, format!("{pc}%"), mp(12.0), if full { OK } else { MUTE });
-                    let count_right = bar.left() - 6.0 - 32.0 - 12.0;
+                    let bar_left = list_progress(ui, rect, pc, on);
+                    let count_right = bar_left - 8.0;
                     ui.painter().text(pos2(count_right, rect.center().y), Align2::RIGHT_CENTER, n.to_string(), mp(12.0), MUTE);
-                    let clip = Rect::from_min_max(pos2(rect.left() + 36.0, rect.top()), pos2(count_right - 14.0, rect.bottom()));
+                    let clip = Rect::from_min_max(pos2(rect.left() + 36.0, rect.top()), pos2(count_right - 28.0, rect.bottom()));
                     ui.painter().clip_in(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, &title, ip(12.5), TEXT);
                 }
                 if resp.clicked() {

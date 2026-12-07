@@ -1951,10 +1951,18 @@ impl App {
 
     fn menu_view(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
-            if mi(ui, if self.focus { "Режим таблиці" } else { "Режим «Фокус»" }, true).clicked() {
-                self.focus = !self.focus;
-                ui.close_menu();
+            // три режими (ті самі назви, що в шапці полотна); поточний — недоступний пункт з позначкою
+            let cur_mode = if self.scene_mode { 2 } else { usize::from(self.focus) };
+            for (i, label) in ["Таблиця  (F1)", "Редагування  (F2)", "Сцена  (F3)"].into_iter().enumerate() {
+                let text = if i == cur_mode { format!("● {label}") } else { format!("   {label}") };
+                if mi(ui, text, self.st.is_open() && i != cur_mode).clicked() {
+                    self.focus = i == 1;
+                    self.scene_mode = i == 2;
+                    self.pane = Pane::Centre;
+                    ui.close_menu();
+                }
             }
+            menu_sep(ui);
             if mi(ui, if self.bottom_open { "Сховати нижню панель" } else { "Показати нижню панель" }, true).clicked() {
                 self.bottom_open = !self.bottom_open;
                 ui.close_menu();
@@ -1972,6 +1980,7 @@ impl App {
                 self.rows_zebra = !self.rows_zebra;
                 ui.close_menu();
             }
+            menu_sep(ui);
             if mi(ui, if self.show_keys { "Не показувати ключі в таблиці" } else { "Показувати ключі в таблиці" }, self.st.is_open()).clicked() {
                 self.show_keys = !self.show_keys;
                 ui.close_menu();
@@ -1982,6 +1991,7 @@ impl App {
             }
             if self.st.group_same {
                 if let Some(f) = self.st.file {
+                    menu_sep(ui);
                     if mi(ui, "Розгорнути всі групи", self.st.is_open()).clicked() {
                         self.st.set_all_groups(f, true);
                         ui.close_menu();
@@ -7207,6 +7217,44 @@ mod ui_tests {
                 b.click();
                 shot(&mut h, "s8-bell");
             }
+        }
+    }
+
+    /// Відкриті меню стрічки (Файл, Перехід, Вигляд, Інструменти) і вікно фільтрів: `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_menus -- --ignored`.
+    #[test]
+    #[ignore]
+    fn visual_menus() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let data = game("menusshot");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        for (label, name) in [("Меню Файл", "m1-file"), ("Меню Перехід", "m2-goto"), ("Меню Вигляд", "m3-view"), ("Меню Інструменти", "m4-tools")] {
+            if h.query_by_label("Головне меню").is_some() {
+                h.get_by_label("Головне меню").click();
+                h.run();
+                h.run();
+            }
+            let p = center_of(&h, label);
+            press_at(&mut h, p);
+            h.run();
+            h.run();
+            h.render().unwrap().save(out.join(format!("{name}.png"))).unwrap();
+            press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+            h.run();
+            h.run();
+            h.run();
+        }
+        h.run();
+        if let Some(b) = h.query_by_label("Додати фільтр") {
+            b.click();
+            h.run();
+            h.run();
+            h.render().unwrap().save(out.join("m5-filter.png")).unwrap();
         }
     }
 

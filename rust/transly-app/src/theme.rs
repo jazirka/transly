@@ -74,7 +74,7 @@ fn pal() -> Palette {
     if let Some(p) = *PAL.read().unwrap() {
         return p;
     }
-    let p = palette_of(transly_core::theme::theme_hue("Transly", None));
+    let p = palette_of(project_hue("Transly", None));
     *PAL.write().unwrap() = Some(p);
     p
 }
@@ -173,6 +173,14 @@ pub fn over_ground_at(p: egui::Pos2, a: f32) -> Color32 {
 
 /// Тло оболонки між картками: трохи світліше за картки.
 pub const GROUND: Color32 = Color32::from_rgb(0x25, 0x27, 0x2a);
+
+/// Відтінок проєкту в застосунку: обраний вручну — як є; з назви — але без синього діапазону 196–235°, де акцент збігається з кольором
+/// стану «надіслано» (рядок, виділений кольором теми, тоді не відрізнити від надісланого). Такі відтінки зсуваються на +45° (в 241–280°).
+pub fn project_hue(name: &str, chosen: Option<&serde_json::Value>) -> u32 {
+    let explicit = chosen.and_then(serde_json::Value::as_f64).is_some_and(|v| v.is_finite() && (0.0..360.0).contains(&v));
+    let h = transly_core::theme::theme_hue(name, chosen);
+    if !explicit && (196..=235).contains(&h) { h + 45 } else { h }
+}
 
 /// Шкала розмірів тексту: 11 підпис · 12 службовий · 13 основний · 14 поле · 16 заголовок/редактор. Усі розміри інтерфейсу
 /// проходять через неї (`ip`, `ipw`, `mp`, `.size(..)`), тож змінити шкалу можна в одному місці. Більше 17 px (великі заголовки) не чіпається.

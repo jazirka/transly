@@ -502,6 +502,31 @@ fn fit_text(ui: &egui::Ui, text: &str, max_w: f32) -> String {
 }
 
 /// Скорочує текст до ширини `max_w` з «…» (бінарним пошуком по довжині: рядки бувають у сотні знаків).
+/// Команди палітри Ctrl+K: (назва, клавіша чи підказка, номер для `run_command`).
+const PALETTE_COMMANDS: &[(&str, &str, u8)] = &[
+    ("Зберегти проєкт", "Ctrl+S", 0),
+    ("Відкрити гру…", "", 1),
+    ("Налаштування проєкту…", "", 2),
+    ("Налаштування застосунку…", "", 3),
+    ("Глосарій", "F4", 4),
+    ("Збірка в гру…", "▶", 5),
+    ("Повернути оригінали гри", "", 6),
+    ("Режим: Таблиця", "F1", 7),
+    ("Режим: Редагування", "F2", 8),
+    ("Режим: Сцена", "F3", 9),
+    ("Правила QA…", "", 10),
+    ("Знайти й замінити…", "", 11),
+    ("Гілки перекладу…", "", 12),
+    ("Групи рядків…", "", 13),
+    ("Мовці…", "", 14),
+    ("Додати довідкову мову…", "", 15),
+    ("Автозаповнення…", "", 16),
+    ("Перенесення рядків…", "", 17),
+    ("Гарячі клавіші", "", 18),
+    ("Імпорт пам’яті й глосарія…", "", 19),
+    ("Групувати чи не групувати однакові рядки", "", 20),
+];
+
 fn fit_font(ui: &egui::Ui, text: &str, max_w: f32, font: FontId) -> String {
     let width = |s: &str| ui.painter().layout_no_wrap(s.to_string(), font.clone(), TEXT).size().x;
     if width(text) <= max_w {
@@ -1132,7 +1157,7 @@ impl App {
         // поки відкрито налаштування проєкту, колір пробується на всьому застосунку одразу; скасували — повертається збережений
         let hue = match &self.settings {
             Some(v) => self.st.settings_preview(v).2,
-            None => transly_core::theme::theme_hue(&title, self.st.project.as_ref().and_then(|p| p.settings.get("hue"))),
+            None => theme::project_hue(&title, self.st.project.as_ref().and_then(|p| p.settings.get("hue"))),
         };
         if theme::set_hue(hue) {
             theme::apply_style(ctx);
@@ -1509,12 +1534,51 @@ impl App {
             }
     }
 
-    /// «Пошук скрізь» (Ctrl+K): файли, рядки й терміни одним списком; стрілки й Enter, клік відкриває результат.
+    /// Виконує команду палітри (Ctrl+K) за номером зі списку `PALETTE_COMMANDS`: ті самі дії, що й у меню.
+    fn run_command(&mut self, id: u8) {
+        match id {
+            0 => self.message = self.st.save_project().map(|p| format!("Збережено: {p}")).unwrap_or_else(|e| e),
+            1 => self.open_dialog(),
+            2 => self.act_settings(),
+            3 => self.app_set = self.st.settings_view(),
+            4 => self.lex_open = true,
+            5 => self.build_win = Some(self.st.build_defaults()),
+            6 => self.act_restore(),
+            7..=9 => {
+                self.focus = id == 8;
+                self.scene_mode = id == 9;
+                self.pane = Pane::Centre;
+            }
+            10 => self.qar_win = true,
+            11 => self.find_win = Some((String::new(), String::new(), false, false)),
+            12 => self.br_win = Some(String::new()),
+            13 => self.groups_win = Some(String::new()),
+            14 => self.spk_win = Some(self.st.speaker_candidates()),
+            15 => self.ref_win = Some(String::new()),
+            16 => self.fill_win = Some(self.st.autofill_proposals(500).into_iter().map(|p| (p, true)).collect()),
+            17 => self.wrap_win = Some((self.st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг, якого він не бачив багато років.".into(), false)),
+            18 => self.keys_win = true,
+            19 => self.import_win = Some((0, String::new())),
+            20 => self.st.group_same = !self.st.group_same,
+            _ => {}
+        }
+    }
+
+    /// «Пошук скрізь» (Ctrl+K): файли, рядки, терміни й команди одним списком; стрілки й Enter, клік відкриває результат.
     fn search_window(&mut self, ctx: &egui::Context) {
         let Some((mut q, mut sel)) = self.search_win.take() else { return };
-        let hits = self.st.search_all(&q, 8);
-        // позиції результатів по порядку: файли, рядки, терміни
-        let n = hits.files.len() + hits.rows.len() + hits.terms.len();
+        // «>» на початку — лише команди; інакше команди додаються до результатів, коли запит збігається з їхньою назвою
+        let only_cmds = q.trim_start().starts_with('>');
+        let cmd_q = q.trim_start().trim_start_matches('>').trim().to_lowercase();
+        let hits = if only_cmds { state::SearchHits::default() } else { self.st.search_all(&q, 8) };
+        let opened = self.st.is_open();
+        let cmds: Vec<(&'static str, &'static str, u8)> = if cmd_q.is_empty() && !only_cmds {
+            Vec::new()
+        } else {
+            PALETTE_COMMANDS.iter().filter(|(t, _, id)| (opened || *id == 1) && t.to_lowercase().contains(&cmd_q)).copied().collect()
+        };
+        // позиції результатів по порядку: файли, рядки, терміни, команди
+        let n = hits.files.len() + hits.rows.len() + hits.terms.len() + cmds.len();
         let (down, up, enter, esc) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, egui::Key::Enter), i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
         if n > 0 {
             if down {
@@ -1529,7 +1593,7 @@ impl App {
         let mut open = !esc;
         let names = self.st.file_names();
         egui::Window::new("Пошук скрізь").title_bar(false).anchor(Align2::CENTER_TOP, vec2(0.0, 70.0)).fixed_size(vec2(560.0, 0.0)).frame(egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(12)).shadow(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: Color32::from_black_alpha(153) }).inner_margin(egui::Margin::same(12))).show(ctx, |ui| {
-            let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text("Файл, рядок чи термін").desired_width(f32::INFINITY).font(ip(14.0)).margin(vec2(10.0, 8.0)));
+            let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text("Файл, рядок, термін чи команда (> — лише команди)").desired_width(f32::INFINITY).font(ip(14.0)).margin(vec2(10.0, 8.0)));
             te.request_focus();
             ui.add_space(8.0);
             let mut idx = 0usize;
@@ -1591,12 +1655,26 @@ impl App {
                     idx += 1;
                 }
             }
+            if !cmds.is_empty() {
+                group(ui, "Команди".into());
+                for (title, key, _) in &cmds {
+                    if item(ui, idx, None, title, "", key) {
+                        pick = Some(idx);
+                    }
+                    idx += 1;
+                }
+            }
             if n == 0 {
                 ui.label(RichText::new("Нічого не знайдено").color(MUTE));
             }
         });
         if let Some(p) = pick.filter(|p| *p < n) {
             let (nf, nr) = (hits.files.len(), hits.rows.len());
+            if p >= nf + nr + hits.terms.len() {
+                let id = cmds[p - nf - nr - hits.terms.len()].2;
+                self.run_command(id);
+                open = false;
+            } else {
             if p < nf {
                 self.st.switch_file(hits.files[p].0);
             } else if p < nf + nr {
@@ -1612,6 +1690,7 @@ impl App {
             self.draft_for = None;
             self.cell_edit = None;
             open = false;
+            }
         }
         if open {
             self.search_win = Some((q, sel));
@@ -4973,7 +5052,7 @@ mod ui_tests {
         app.st.open_game(&data).unwrap();
         let title = |app: &App| transly_core::projname::project_title(app.st.project.as_ref().unwrap());
         assert_eq!(title(&app), "MyGame", "назва береться з папки гри");
-        let own_hue = transly_core::theme::theme_hue("MyGame", None);
+        let own_hue = theme::project_hue("MyGame", None);
         let mut h = harness(app);
         h.state_mut().settings = h.state().st.settings_view();
         h.run();
@@ -6969,6 +7048,43 @@ mod ui_tests {
             let uniq: std::collections::BTreeSet<&String> = seen.iter().collect();
             println!("унікальних зупинок: {}, повторів поспіль: {repeats}", uniq.len());
         }
+    }
+
+    /// Відтінок із назви проєкту не потрапляє в синій діапазон (колір стану «надіслано»), а обраний вручну лишається як є.
+    #[test]
+    fn the_name_hue_keeps_away_from_the_sent_blue_but_a_chosen_hue_is_untouched() {
+        let name = (0..400).map(|i| format!("Game {i}")).find(|n| (196..=235).contains(&transly_core::theme::theme_hue(n, None))).expect("є назва із синім відтінком");
+        let core = transly_core::theme::theme_hue(&name, None);
+        assert_eq!(theme::project_hue(&name, None), core + 45);
+        assert_eq!(theme::project_hue(&name, Some(&serde_json::json!(core))), core, "обраний вручну не зсувається");
+        for i in 0..400 {
+            let h = theme::project_hue(&format!("Game {i}"), None);
+            assert!(!(196..=235).contains(&h), "{i}: {h}");
+        }
+    }
+
+    /// Палітра Ctrl+K знаходить команди за назвою, «>» показує лише команди, Enter/клік виконує.
+    #[test]
+    fn the_palette_finds_and_runs_commands() {
+        let data = game("palette");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.search_win = Some((">глосар".into(), 0));
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        assert!(h.query_by_label_contains("Глосарій").is_some(), "команда «Глосарій» у списку");
+        h.get_by_label_contains("Глосарій").click();
+        h.run();
+        h.run();
+        assert!(h.state().lex_open, "команда виконана");
+        assert!(h.state().search_win.is_none(), "палітру закрито");
+        // звичайний запит додає команди, коли збігається назва
+        h.state_mut().lex_open = false;
+        h.state_mut().search_win = Some(("режим".into(), 0));
+        h.run();
+        h.run();
+        assert!(h.query_by_label_contains("Режим: Редагування").is_some());
     }
 
     /// Знімок меню запуску (конфігурації й стан збірки): `TRANSLY_SHOTS=<тека> cargo test -p transly-app cfg_menu_shot -- --ignored`.

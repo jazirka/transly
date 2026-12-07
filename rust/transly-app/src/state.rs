@@ -1884,7 +1884,7 @@ impl AppState {
         slim.settings.insert("nameFrom".into(), serde_json::json!("custom"));
         slim.settings.insert("title".into(), serde_json::json!(title));
         slim.settings.insert("iconText".into(), serde_json::json!(v.icon_text));
-        let hue = transly_core::theme::theme_hue(&title, v.hue.map(|h| serde_json::json!(h)).as_ref());
+        let hue = crate::theme::project_hue(&title, v.hue.map(|h| serde_json::json!(h)).as_ref());
         (title, icon_letters(&slim), hue)
     }
 

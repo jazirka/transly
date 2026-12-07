@@ -86,6 +86,8 @@ pub type WordDict = IndexMap<String, String>;
 pub struct Learned {
     pub dict: WordDict,
     pub ambiguous: IndexMap<String, Vec<(String, usize)>>,
+    /// На скількох рядках тримається переклад слова (для запису глосарія — 99): з цього складається довіра до перекладу зі слів. Лише Rust-версія.
+    pub support: IndexMap<String, usize>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -128,6 +130,7 @@ pub fn learn_detailed(views: &[FileView], saved: &SavedProject, opts: FillOpts) 
     }
     let mut dict: WordDict = IndexMap::new();
     let mut ambiguous: IndexMap<String, Vec<(String, usize)>> = IndexMap::new();
+    let mut support: IndexMap<String, usize> = IndexMap::new();
     for (w, m) in &votes {
         let mut ranked: Vec<(String, usize)> = m.iter().map(|(k, n)| (k.clone(), *n)).collect();
         ranked.sort_by_key(|x| std::cmp::Reverse(x.1));
@@ -137,6 +140,7 @@ pub fn learn_detailed(views: &[FileView], saved: &SavedProject, opts: FillOpts) 
         if ranked.len() == 1 {
             if ranked[0].1 >= 2 {
                 dict.insert(w.clone(), ranked[0].0.clone());
+                support.insert(w.clone(), ranked[0].1);
             }
         } else {
             // «ліва», «ліве», «лівий»: форми одного прикметника — не розбіжність, слово — «лівий», і воно бере рід свого іменника
@@ -153,6 +157,7 @@ pub fn learn_detailed(views: &[FileView], saved: &SavedProject, opts: FillOpts) 
             let total: usize = ranked.iter().map(|x| x.1).sum();
             if lemmas.len() == 1 && lemmas[0].is_some() && total >= 2 {
                 dict.insert(w.clone(), lemmas[0].clone().unwrap());
+                support.insert(w.clone(), total);
             } else {
                 ambiguous.insert(w.clone(), ranked);
             }
@@ -164,10 +169,21 @@ pub fn learn_detailed(views: &[FileView], saved: &SavedProject, opts: FillOpts) 
         let toks = tokenize(&en);
         if toks.len() == 1 && toks[0].word && !uk.is_empty() {
             dict.insert(lower(&en), lower(&uk));
+            support.insert(lower(&en), 99);
             ambiguous.shift_remove(&lower(&en));
         }
     }
-    Learned { dict, ambiguous }
+    Learned { dict, ambiguous, support }
+}
+
+/// Довіра (відсотки) до перекладу рядка зі слів: слабка ланка — слово, яке тримається на найменшій кількості рядків. 60 — одне слово на двох рядках,
+/// 85 — стеля (переклад зі слів гірший за повтор і за близьку пам'ять). Лише Rust-версія.
+pub fn words_trust(source: &str, learned: &Learned) -> u8 {
+    let weakest = tokenize(source).iter().filter(|t| t.word).filter_map(|t| learned.support.get(&lower(&t.text)).copied()).min();
+    match weakest {
+        Some(s) => (53 + 8 * s.min(4)).min(85) as u8,
+        None => 60,
+    }
 }
 
 /// Звідки пропозиція: рядок з тим самим оригіналом, що перекладений, чи слова перекладених рядків.

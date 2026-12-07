@@ -245,6 +245,8 @@ type BuildPrev = Option<(u64, [bool; 3], Result<(usize, usize, usize), String>)>
 pub type QaRuleRow = (String, String, String, String, usize, usize);
 
 pub struct AppState {
+    words_cache: std::cell::RefCell<WordsCache>,
+    hint_scan: std::cell::RefCell<HintScan>,
     /// Недавні ігри (нові спереду, не більше `RECENT_MAX`): список у меню «Файл» і на порожньому екрані.
     pub recent: Vec<PathBuf>,
     /// Чи має файл картинки гри (мініатюри в таблиці): рахується раз на файл.
@@ -337,7 +339,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -625,6 +627,28 @@ const MINE_ROWS: usize = 20000;
 type NamesInRow = Vec<(transly_core::gamenames::GameName, String)>;
 type SpeakerCounts = Vec<(String, usize)>;
 
+/// Підказки зі слів: переклад рядків, складений зі слів, яких навчились (фонова задача, як автословник): (файл, ключ рядка) → (переклад, довіра).
+type WordHints = std::collections::HashMap<(String, String), (String, i64)>;
+
+#[derive(Default)]
+struct WordsCache {
+    stamp: u64,
+    rev_seen: u64,
+    started: Option<std::time::Instant>,
+    map: std::sync::Arc<WordHints>,
+    have: bool,
+    pending: Option<std::sync::mpsc::Receiver<WordHints>>,
+}
+
+/// Знімок сканування підказок файлу: які рядки вже переглянуто й що для них знайшлося.
+#[derive(Default)]
+struct HintScan {
+    key: Option<(usize, u64)>,
+    next: usize,
+    found: Vec<(usize, Ghost)>,
+    total: usize,
+}
+
 /// Автословник: те саме, що `MineCache`, для пар «слово → слово».
 #[derive(Default)]
 struct AutoCache {
@@ -638,6 +662,12 @@ struct AutoCache {
 
 /// Скільки надісланих і вичитаних рядків переглядає автословник.
 const AUTO_ROWS: usize = 60000;
+
+/// Найнижчий збіг пам'яті перекладів, з якого рядок отримує підказку.
+pub const HINT_MEMORY_MIN: f64 = 70.0;
+
+/// Скільки рядків проєкту переглядає розрахунок підказок зі слів.
+const WORDS_ROWS: usize = 120000;
 
 /// Відкладені пропозиції («Не зараз»): `конструкція:…`, `автословник:…` окремо для кожного проєкту; файл `dismissed.json` у теці даних програми.
 #[derive(Default)]
@@ -760,6 +790,8 @@ pub enum GhostFrom {
     Twin { file: String, key: String, row: usize },
     /// Найближчий збіг пам'яті перекладів, у відсотках.
     Memory(i64),
+    /// Переклад, складений зі слів, яких перекладач уже навчив застосунок; число — довіра, відсотки (див. `transly_core::autofill::words_trust`).
+    Words(i64),
 }
 
 /// Примара: переклад, який можна взяти в порожній рядок, але який не записано в проєкт, поки його не прийняли.
@@ -770,12 +802,32 @@ pub struct Ghost {
 }
 
 impl Ghost {
+    /// Довіра до підказки, відсотки: повтор 100, пам'ять за збігом, переклад зі слів за найслабшим словом.
+    pub fn trust(&self) -> i64 {
+        match &self.from {
+            GhostFrom::Twin { .. } => 100,
+            GhostFrom::Memory(score) => (*score).clamp(0, 100),
+            GhostFrom::Words(t) => (*t).clamp(0, 100),
+        }
+    }
+
+    /// Джерело одним словом для підпису біля відсотка: «повтор рядка 1», «пам'ять», «зі слів».
+    pub fn source_label(&self, here: &str) -> String {
+        match &self.from {
+            GhostFrom::Twin { file, row, .. } if file == here => format!("повтор рядка {row}"),
+            GhostFrom::Twin { file, row, .. } => format!("повтор {} · рядок {row}", file.trim_end_matches(".json")),
+            GhostFrom::Memory(_) => "пам’ять".to_string(),
+            GhostFrom::Words(_) => "зі слів".to_string(),
+        }
+    }
+
     /// Коротко, звідки: «як рядок 1», «як Map001 · рядок 3», «пам'ять 82 %». `here` — файл рядка, для якого показано примару.
     pub fn label(&self, here: &str) -> String {
         match &self.from {
             GhostFrom::Twin { file, row, .. } if file == here => format!("як рядок {row}"),
             GhostFrom::Twin { file, row, .. } => format!("як {} · рядок {row}", file.trim_end_matches(".json")),
             GhostFrom::Memory(score) => format!("пам’ять {score} %"),
+            GhostFrom::Words(t) => format!("зі слів {t} %"),
         }
     }
 }
@@ -2338,46 +2390,6 @@ impl AppState {
         transly_core::journal::undo_report(&r)
     }
 
-    /// Пропозиції автозаповнення: неперекладені короткі рядки, чиї слова вже відомі з перекладених (і з глосарія).
-    pub fn autofill_proposals(&self, limit: usize) -> Vec<transly_core::autofill::Proposal> {
-        let Some(p) = self.project.as_ref() else { return vec![] };
-        // вчаться й на чернетках: пропозиції все одно переглядає сам перекладач
-        let opts = transly_core::autofill::FillOpts { drafts: true };
-        let dict = transly_core::autofill::learn_words(&self.views, p, opts);
-        transly_core::autofill::proposals(&self.views, p, Some(&dict), limit, opts)
-    }
-
-    /// Записує обрані пропозиції чернетками однією дією журналу.
-    pub fn apply_autofill(&mut self, picked: &[transly_core::autofill::Proposal]) -> String {
-        let now = now_ms();
-        let mut changes = Vec::new();
-        {
-            let Some(p) = self.project.as_ref() else { return "Проєкт не відкрито".into() };
-            for pr in picked {
-                let Some(v) = self.views.iter().find(|v| v.name == pr.file) else { continue };
-                let Some(u) = v.units.iter().find(|u| u.key == pr.key) else { continue };
-                let prev = p.files.get(&pr.file).and_then(|m| m.get(&pr.key));
-                // чужого перекладу не перезаписуємо
-                if prev.is_some_and(|e| !e.target.trim().is_empty()) {
-                    continue;
-                }
-                let next = edit(prev, u, &pr.target, Stage::Translate, now);
-                changes.push(transly_core::journal::RowChange { file: pr.file.clone(), key: pr.key.clone(), text: pr.target.clone(), next, what: None });
-            }
-        }
-        if changes.is_empty() {
-            return "Нічого не записано".into();
-        }
-        let n = changes.len();
-        let who = self.who();
-        let p = self.project.as_mut().expect("проєкт відкрито");
-        let id = commit_rows(&mut p.files, &changes, "autofill", &who, now, None, &mut Self::seeded_rand());
-        self.note_undo(&id);
-        self.rev += 1;
-        self.dirty = true;
-        format!("Автозаповнено рядків: {n} (чернетки)")
-    }
-
     /// Пропозиції правил, виведені з перекладених рядків (динамічний глосарій). Рахується з рядків, нічого не зберігає.
     pub fn lex_proposals(&self) -> Vec<transly_core::lexinfer::RuleProposal> {
         let Some(p) = self.project.as_ref() else { return vec![] };
@@ -2937,6 +2949,17 @@ impl AppState {
         if let Some(g) = self.twin_ghosts(f).get(&r) {
             return Some(g.clone());
         }
+        let memory = self.memory_ghost(f, r);
+        let words = self.words_ghost(f, r);
+        // підказка з вищою довірою виграє: близька пам'ять добра, переклад зі слів — запасний
+        match (memory, words) {
+            (Some(m), Some(w)) => Some(if w.trust() > m.trust() { w } else { m }),
+            (m, w) => m.or(w),
+        }
+    }
+
+    /// Підказка з пам'яті перекладів (збіг від 70 %), порахована не більше кількох рядків за кадр і запам'ятована.
+    fn memory_ghost(&self, f: usize, r: usize) -> Option<Ghost> {
         if let Some((rev, m)) = self.frame_caches.borrow().mem_ghosts.as_ref() {
             if *rev == self.rev {
                 if let Some(g) = m.get(&(f, r)) {
@@ -2953,7 +2976,7 @@ impl AppState {
         self.ghost_budget.set(left - 1);
         self.ensure_tm();
         let source = self.source_of(f, r);
-        let found = self.tm_cache.borrow().as_ref().and_then(|(_, idx)| idx.find(&source, &FindOpts { min: Some(80.0), limit: Some(1), exclude: None }).into_iter().next());
+        let found = self.tm_cache.borrow().as_ref().and_then(|(_, idx)| idx.find(&source, &FindOpts { min: Some(HINT_MEMORY_MIN), limit: Some(1), exclude: None }).into_iter().next());
         let ghost = found.map(|m| Ghost { text: m.t, from: GhostFrom::Memory(m.score) });
         let mut c = self.frame_caches.borrow_mut();
         if c.mem_ghosts.as_ref().is_none_or(|(rev, _)| *rev != self.rev) {
@@ -2963,6 +2986,173 @@ impl AppState {
             m.insert((f, r), ghost.clone());
         }
         ghost
+    }
+
+    /// Чи ще рахуються підказки зі слів (інтерфейс тоді перемальовується трохи згодом, щоб підхопити результат).
+    pub fn words_pending(&self) -> bool {
+        self.words_cache.borrow().pending.is_some()
+    }
+
+    /// Підказка зі слів для порожнього рядка: з фонового розрахунку (`words_hints`).
+    fn words_ghost(&self, f: usize, r: usize) -> Option<Ghost> {
+        let v = self.views.get(f)?;
+        let key = &v.units.get(r)?.key;
+        let map = self.words_hints();
+        map.get(&(v.name.clone(), key.clone())).map(|(text, t)| Ghost { text: text.clone(), from: GhostFrom::Words(*t) })
+    }
+
+    /// Переклади зі слів для всіх порожніх рядків проєкту. Рахується у фоні (вивчення слів по всьому проєкту довге), не частіше ніж раз на 10 с, коли змінились рядки,
+    /// або одразу, коли змінились терміни.
+    fn words_hints(&self) -> std::sync::Arc<WordHints> {
+        use std::hash::{Hash, Hasher};
+        let mut c = self.words_cache.borrow_mut();
+        if let Some(rx) = c.pending.as_ref() {
+            match rx.try_recv() {
+                Ok(m) => {
+                    c.map = std::sync::Arc::new(m);
+                    c.have = true;
+                    c.pending = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    c.have = true;
+                    c.pending = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if self.project.is_none() || self.views.is_empty() {
+            return c.map.clone();
+        }
+        let terms: Vec<String> = self.terms().into_iter().map(|t| format!("{}={}", t.en, t.uk)).collect();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&terms, self.views.len(), self.dir.as_ref()).hash(&mut h);
+        let stamp = h.finish();
+        let stale = !c.have || c.stamp != stamp || (c.rev_seen != self.rev && c.started.is_none_or(|t| t.elapsed() >= MINE_AGAIN));
+        if stale && c.pending.is_none() {
+            let (views, saved) = self.slim_for_hints(WORDS_ROWS);
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let opts = transly_core::autofill::FillOpts { drafts: true };
+                let learned = transly_core::autofill::learn_detailed(&views, &saved, opts);
+                let mut out: WordHints = WordHints::new();
+                for p in transly_core::autofill::proposals(&views, &saved, Some(&learned.dict), WORDS_ROWS, opts) {
+                    let trust = match p.from {
+                        transly_core::autofill::ProposalFrom::Same => 90,
+                        transly_core::autofill::ProposalFrom::Words => i64::from(transly_core::autofill::words_trust(&p.source, &learned)),
+                    };
+                    out.insert((p.file, p.key), (p.target, trust));
+                }
+                let _ = tx.send(out);
+            });
+            c.stamp = stamp;
+            c.rev_seen = self.rev;
+            c.started = Some(std::time::Instant::now());
+            c.pending = Some(rx);
+        }
+        c.map.clone()
+    }
+
+    /// Легка копія проєкту для розрахунку підказок зі слів: усі рядки (оригінали) і записи з перекладом. Не більше `limit` рядків.
+    fn slim_for_hints(&self, limit: usize) -> (Vec<FileView>, SavedProject) {
+        let (mut views, mut saved, mut n) = (Vec::new(), transly_core::project::empty_project("", "", ""), 0usize);
+        let Some(p) = self.project.as_ref() else { return (views, saved) };
+        saved.terms = p.terms.clone();
+        for v in &self.views {
+            let ents = p.files.get(&v.name);
+            let mut units = Vec::new();
+            let mut slim = indexmap::IndexMap::new();
+            for u in &v.units {
+                if n >= limit {
+                    break;
+                }
+                units.push(u.clone());
+                if let Some(e) = ents.and_then(|m| m.get(&u.key)).filter(|e| !e.target.trim().is_empty()) {
+                    slim.insert(u.key.clone(), e.clone());
+                }
+                n += 1;
+            }
+            if !units.is_empty() {
+                saved.files.insert(v.name.clone(), slim);
+                views.push(FileView { name: v.name.clone(), units, label: v.label.clone() });
+            }
+        }
+        (views, saved)
+    }
+
+    /// Скільки рядків файлу `f` уже переглянуто сканом підказок, скільки всього й чи скан закінчено.
+    pub fn hint_scan_progress(&self, f: usize) -> (usize, usize, bool) {
+        let sc = self.hint_scan.borrow();
+        if sc.key != Some((f, self.rev)) {
+            return (0, self.row_count(f), false);
+        }
+        (sc.next, sc.total, sc.next >= sc.total)
+    }
+
+    /// Переглядає наступні рядки файлу (не більше `budget` розрахунків пам'яті за раз) і збирає підказки для порожніх. Викликається кожен кадр, поки відкрито
+    /// вікно прийняття; повертає, чи скан закінчено.
+    pub fn hint_scan_step(&self, f: usize, budget: usize) -> bool {
+        let n = self.row_count(f);
+        let mut sc = self.hint_scan.borrow_mut();
+        if sc.key != Some((f, self.rev)) {
+            *sc = HintScan { key: Some((f, self.rev)), next: 0, found: Vec::new(), total: n };
+        }
+        self.ghost_budget.set(budget.min(255) as u8);
+        while sc.next < n {
+            // порожній рядок із розрахунком пам'яті забирає бюджет; коли його не лишилось, чекаємо наступного кадру
+            let before = self.ghost_budget.get();
+            if before == 0 {
+                break;
+            }
+            let r = sc.next;
+            if let Some(g) = self.ghost_of(f, r) {
+                sc.found.push((r, g));
+            }
+            if self.ghost_more.get() {
+                // не вистачило бюджету саме на цей рядок: лишаємо його на наступний кадр
+                self.ghost_more.set(false);
+                break;
+            }
+            sc.next += 1;
+        }
+        sc.next >= n
+    }
+
+    /// Підказки файлу, знайдені скануванням (рядок, підказка), у порядку рядків.
+    pub fn hint_rows(&self, f: usize) -> Vec<(usize, Ghost)> {
+        let sc = self.hint_scan.borrow();
+        if sc.key == Some((f, self.rev)) { sc.found.clone() } else { Vec::new() }
+    }
+
+    /// Приймає підказки файлу з довірою від `min` відсотків одним записом журналу: рядки стають чернетками, «Скасувати» повертає. Повертає, скільки заповнено.
+    pub fn accept_hints(&mut self, f: usize, min: i64) -> usize {
+        let picked: Vec<(usize, Ghost)> = self.hint_rows(f).into_iter().filter(|(_, g)| g.trust() >= min).collect();
+        if picked.is_empty() {
+            return 0;
+        }
+        let name = self.views[f].name.clone();
+        let now = now_ms();
+        let mut changes = Vec::new();
+        for (r, g) in &picked {
+            let Some(u) = self.unit(f, *r).cloned() else { continue };
+            // чужого перекладу не перезаписуємо
+            if self.entry(f, *r).is_some_and(|e| !e.target.trim().is_empty()) {
+                continue;
+            }
+            let next = edit(self.entry(f, *r), &u, &g.text, Stage::Translate, now);
+            changes.push(transly_core::journal::RowChange { file: name.clone(), key: u.key.clone(), text: g.text.clone(), next, what: Some(format!("прийнято підказку: {} · {}%", g.source_label(&name), g.trust())) });
+        }
+        let n = changes.len();
+        if n == 0 {
+            return 0;
+        }
+        let who = self.who();
+        let mut rand = Self::seeded_rand();
+        let Some(p) = self.project.as_mut() else { return 0 };
+        let id = commit_rows(&mut p.files, &changes, "autofill", &who, now, None, &mut rand);
+        self.note_undo(&id);
+        self.rev += 1;
+        self.dirty = true;
+        n
     }
 
     /// Скільки примар однакових оригіналів у файлі (їх можна прийняти всі разом).
@@ -2978,51 +3168,13 @@ impl AppState {
         let next = edit(self.entry(f, r), &u, &g.text, Stage::Translate, now);
         let change = transly_core::journal::RowChange { file: name, key: u.key.clone(), text: g.text.clone(), next, what: Some(format!("прийнято примару ({})", g.label(&self.views[f].name))) };
         let mut rand = Self::seeded_rand();
-        let kind = if matches!(g.from, GhostFrom::Memory(_)) { "memory" } else { "twin" };
+        let kind = match g.from { GhostFrom::Memory(_) => "memory", GhostFrom::Words(_) => "words", GhostFrom::Twin { .. } => "twin" };
         let Some(p) = self.project.as_mut() else { return false };
         let id = commit_rows(&mut p.files, &[change], kind, &who, now, None, &mut rand);
         self.note_undo(&id);
         self.rev += 1;
         self.dirty = true;
         true
-    }
-
-    /// Приймає всі примари однакових оригіналів файлу одним записом журналу; скільки рядків заповнено.
-    pub fn accept_twin_ghosts(&mut self, f: usize) -> usize {
-        let ghosts = self.twin_ghosts(f);
-        if ghosts.is_empty() {
-            return 0;
-        }
-        let Some(p) = self.project.as_ref() else { return 0 };
-        let Some(v) = self.views.get(f) else { return 0 };
-        let idx = self.links();
-        let (mut seen, mut changes) = (std::collections::HashSet::new(), Vec::new());
-        let mut rows: Vec<usize> = ghosts.keys().copied().collect();
-        rows.sort_unstable();
-        for r in rows {
-            let key = &v.units[r].key;
-            let Some((text, _)) = idx.cluster_of(&v.name, key) else { continue };
-            if !seen.insert(text.to_string()) {
-                continue;
-            }
-            let Some(view) = transly_core::links::link_view(p, &idx, &v.name, key) else { continue };
-            let Some(rf) = view.reference else { continue };
-            let reference = view.rows[rf].target.clone();
-            let mine: Vec<&transly_core::links::LinkRowView> = view.rows.iter().filter(|x| x.file == v.name && x.state == transly_core::links::LinkState::Empty).collect();
-            changes.extend(transly_core::links::link_changes(&reference, &mine, now_ms()));
-        }
-        let n = changes.len();
-        if n == 0 {
-            return 0;
-        }
-        let who = self.who();
-        let mut rand = Self::seeded_rand();
-        let Some(p) = self.project.as_mut() else { return 0 };
-        let id = commit_rows(&mut p.files, &changes, "twin", &who, now_ms(), None, &mut rand);
-        self.note_undo(&id);
-        self.rev += 1;
-        self.dirty = true;
-        n
     }
 
     /// Нитки вивчених пар у рядку для малювання (пунктиром): слово оригіналу, його місце в перекладі (`dst`) і підсумок пари. Не показуються слова, що вже є записами
@@ -3734,7 +3886,12 @@ impl AppState {
         let v = transly_core::links::link_view(p, &idx, &self.views[f].name, &key)?;
         let is_main = v.main == Some(v.self_i);
         let unlinked = v.rows[v.self_i].state == transly_core::links::LinkState::Unlinked;
-        let main_ref = v.reference.filter(|i| *i != v.self_i).map(|i| v.rows[i].r#ref.clone());
+        // головний рядок для людини: «Map001 · рядок 2» (а не службовий ідентифікатор)
+        let main_ref = v.reference.filter(|i| *i != v.self_i).map(|i| {
+            let r = &v.rows[i];
+            let row = self.views.iter().find(|x| x.name == r.file).and_then(|x| x.units.iter().position(|y| y.key == r.key)).map_or(0, |p| p + 1);
+            format!("{} · рядок {row}", r.file.trim_end_matches(".json"))
+        });
         Some(CopiesInfo { others, fills, updates, edited, is_main, unlinked, main_ref })
     }
 
@@ -3951,7 +4108,7 @@ impl AppState {
         if mode == transly_core::links::LinkMode::Ask {
             let n = self.twin_ghost_count(f);
             if n > 0 {
-                self.last_note = format!("Однакові рядки: {} показано примарами (Tab приймає)", transly_core::plural::plural(n as i64, ["порожній", "порожні", "порожніх"]));
+                self.last_note = format!("Однакові рядки: {} показано підказками (Tab приймає, «Прийняти підказки» — усі разом)", transly_core::plural::plural(n as i64, ["порожній", "порожні", "порожніх"]));
             }
             return;
         }
@@ -4774,8 +4931,9 @@ menu.quit=Quit game
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Підказка зі слів: рядок «Red Blue» складається зі слів, яких навчили; приймається за порогом довіри одним записом, «Скасувати» повертає.
     #[test]
-    fn autofill_fills_short_lines_from_known_words() {
+    fn hints_from_known_words_are_found_scanned_and_accepted_by_trust() {
         let base = std::env::temp_dir().join(format!("transly-app-fill-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let data = base.join("MyGame").join("data");
@@ -4785,14 +4943,36 @@ menu.quit=Quit game
         let mut s = AppState::default();
         s.open_game(&data).unwrap();
         let at = |s: &AppState, name: &str| (0..s.row_count(0)).find(|r| s.source_of(0, *r) == name).unwrap();
-        let (red, blue) = (at(&s, "Red"), at(&s, "Blue"));
+        let (red, blue, rb) = (at(&s, "Red"), at(&s, "Blue"), at(&s, "Red Blue"));
         s.edit(0, red, "Червоний");
         s.edit(0, blue, "Синій");
-        let props = s.autofill_proposals(100);
-        assert!(props.iter().any(|p| p.source == "Red Blue" && p.target.to_lowercase().contains("червон") && p.target.to_lowercase().contains("син")), "{props:?}");
-        let n = s.apply_autofill(&props);
-        assert!(n.starts_with("Автозаповнено"), "{n}");
-        let rb = at(&s, "Red Blue");
+        // фоновий розрахунок слів: чекаємо, поки підказка з'явиться
+        let mut g = None;
+        for _ in 0..500 {
+            s.begin_frame();
+            g = s.ghost_of(0, rb);
+            if g.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let g = g.expect("підказка зі слів для «Red Blue»");
+        assert!(matches!(g.from, GhostFrom::Words(_)), "{g:?}");
+        assert!(g.text.to_lowercase().contains("червон") && g.text.to_lowercase().contains("син"), "{g:?}");
+        assert!((60..=85).contains(&g.trust()), "довіра зі слів між 60 і 85: {}", g.trust());
+        assert_eq!(g.source_label("Actors.json"), "зі слів");
+        // скан файлу збирає підказки всіх порожніх рядків
+        for _ in 0..200 {
+            if s.hint_scan_step(0, 60) {
+                break;
+            }
+        }
+        let rows = s.hint_rows(0);
+        assert!(rows.iter().any(|(r, _)| *r == rb), "{rows:?}");
+        // вищий поріг нічого не бере, нижчий записує чернетки одним записом
+        assert_eq!(s.accept_hints(0, 99), 0);
+        let n = s.accept_hints(0, 60);
+        assert!(n >= 1, "{n}");
         assert!(!s.target_of(0, rb).is_empty());
         assert!(s.undo_last().starts_with("Скасовано"));
         assert!(s.target_of(0, rb).is_empty());

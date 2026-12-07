@@ -217,7 +217,9 @@ struct App {
     esc_at: Option<std::time::Instant>,
     imp_terms: String,
     imp_tm: String,
-    fill_win: Option<Vec<(transly_core::autofill::Proposal, bool)>>,
+    /// Вікно «Прийняти підказки» і найнижча довіра (відсотки), з якої вони приймаються.
+    hints_open: bool,
+    hint_min: i64,
     links_win: Option<links_dialog::LinksWin>,
     /// Власний заголовок вікна (кнопки в застосунку) чи системний.
     chrome_own: bool,
@@ -458,7 +460,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -563,7 +565,7 @@ const PALETTE_COMMANDS: &[(&str, &str, u8)] = &[
     ("Групи рядків…", "", 13),
     ("Мовці…", "", 14),
     ("Додати довідкову мову…", "", 15),
-    ("Автозаповнення…", "", 16),
+    ("Прийняти підказки…", "", 16),
     ("Перенесення рядків…", "", 17),
     ("Гарячі клавіші", "", 18),
     ("Імпорт пам’яті й глосарія…", "", 19),
@@ -1083,7 +1085,7 @@ impl App {
             || self.spk_win.is_some()
             || self.import_win.is_some()
             || self.build_win.is_some()
-            || self.fill_win.is_some()
+            || self.hints_open
             || self.links_win.is_some()
             || self.find_win.is_some()
             || self.settings.is_some()
@@ -1237,7 +1239,7 @@ impl App {
         self.update_window(ctx);
         self.find_window(ctx);
         self.pic_viewer(ctx);
-        self.fill_window(ctx);
+        self.hints_window(ctx);
         self.links_window(ctx);
         self.build_window(ctx);
         self.import_window(ctx);
@@ -1280,6 +1282,9 @@ impl App {
         self.editor(ctx);
         if self.st.take_ghost_more() {
             ctx.request_repaint();
+        }
+        if self.st.words_pending() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 150 }));
         }
     }
 
@@ -1339,7 +1344,7 @@ impl App {
                     if tab || enter {
                         self.st.accept_ghost(f, r);
                         self.draft_for = None;
-                        self.message = "Примару прийнято (чернетка)".into();
+                        self.message = "Підказку прийнято (чернетка)".into();
                         if tab {
                             self.st.step_row(1);
                         }
@@ -1689,7 +1694,7 @@ impl App {
             13 => self.groups_win = Some(String::new()),
             14 => self.spk_win = Some(self.st.speaker_candidates()),
             15 => self.ref_win = Some(String::new()),
-            16 => self.fill_win = Some(self.st.autofill_proposals(500).into_iter().map(|p| (p, true)).collect()),
+            16 => self.hints_open = self.st.file.is_some(),
             17 => self.wrap_win = Some((self.st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг, якого він не бачив багато років.".into(), false)),
             18 => self.keys_win = true,
             19 => self.import_win = Some((0, String::new())),
@@ -2295,8 +2300,8 @@ impl App {
                 self.draft_for = None;
                 ui.close_menu();
             }
-            if mi(ui, "Автозаповнення…", true).clicked() {
-                self.fill_win = Some(self.st.autofill_proposals(500).into_iter().map(|p| (p, true)).collect());
+            if mi(ui, "Прийняти підказки…", self.st.file.is_some()).clicked() {
+                self.hints_open = true;
                 ui.close_menu();
             }
             if mi(ui, "Пошук і заміна…", true).clicked() {
@@ -3472,52 +3477,96 @@ impl App {
         }
     }
 
-    fn fill_window(&mut self, ctx: &egui::Context) {
-        let Some(mut list) = self.fill_win.take() else { return };
+    /// Вікно «Прийняти підказки»: усі підказки файлу (повтори, пам'ять, переклад зі слів) з відсотком довіри; повзунок задає, від скількох відсотків приймати.
+    fn hints_window(&mut self, ctx: &egui::Context) {
+        if !self.hints_open {
+            return;
+        }
+        let Some(f) = self.st.file else {
+            self.hints_open = false;
+            return;
+        };
+        // скан кількох рядків за кадр: великий файл не підвішує вікно
+        let done = self.st.hint_scan_step(f, 60);
+        if !done {
+            ctx.request_repaint();
+        }
+        let rows = self.st.hint_rows(f);
+        let (seen, total, _) = self.st.hint_scan_progress(f);
+        let here = self.st.file_names()[f].clone();
         let mut open = true;
-        let (mut apply, mut close) = (false, false);
-        dlg("Автозаповнення").open(&mut open).collapsible(false).default_width(640.0).default_height(460.0).show(ctx, |ui| {
-            if list.is_empty() {
-                stshell::dlg_empty(ui, "pencil", "Немає чого заповнювати", "Усі короткі рядки або вже перекладені, або містять слова, яких ще немає в глосарії.");
+        let (mut accept, mut close) = (false, false);
+        let mut min = self.hint_min;
+        let n = rows.iter().filter(|(_, g)| g.trust() >= min).count();
+        dlg("Прийняти підказки").open(&mut open).collapsible(false).resizable(false).default_width(480.0).show(ctx, |ui| {
+            stshell::hint(ui, "Для порожніх рядків застосунок пропонує переклад із повторів, пам'яті й знайомих слів. Оберіть, від скількох відсотків довіри приймати; усе стане чернетками, це можна скасувати.");
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Від");
+                ui.spacing_mut().slider_width = 280.0;
+                let r = ui.add(egui::Slider::new(&mut min, 60..=100).suffix("%").trailing_fill(true));
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, "Мінімальна довіра, відсотки"));
+            });
+            // смуга: скільки з підказок пройде поріг
+            let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
+            ui.painter().rect_filled(bar, CornerRadius::same(4), TRACK);
+            if !rows.is_empty() {
+                let w = bar.width() * n as f32 / rows.len() as f32;
+                ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(w, 8.0)), CornerRadius::same(4), accent_solid());
+            }
+            ui.add_space(4.0);
+            if rows.is_empty() {
+                if done {
+                    stshell::dlg_empty(ui, "pencil", "Підказок немає", "Для порожніх рядків цього файлу не знайшлося повторів, збігів у пам'яті чи знайомих слів.");
+                } else {
+                    stshell::hint(ui, &format!("Шукаю підказки… {seen} з {total} рядків"));
+                }
             } else {
-                ui.label(RichText::new("Рядки, де кожне слово вже відоме з ваших перекладів і глосарія. Знімете позначку з зайвих.").color(MUTE));
-                ui.horizontal(|ui| {
-                    if plain_button(ui, "Позначити всі").clicked() {
-                        list.iter_mut().for_each(|x| x.1 = true);
-                    }
-                    if plain_button(ui, "Зняти всі").clicked() {
-                        list.iter_mut().for_each(|x| x.1 = false);
+                egui::ScrollArea::vertical().max_height(260.0).auto_shrink([false, true]).show(ui, |ui| {
+                    for (r, g) in rows.iter().take(200) {
+                        let on = g.trust() >= min;
+                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+                        let ink = if on { TEXT } else { DIM };
+                        let c = pos2(rect.left() + 9.0, rect.center().y);
+                        ui.painter().rect_filled(Rect::from_center_size(c, vec2(14.0, 14.0)), CornerRadius::same(R1), if on { accent_solid() } else { Color32::TRANSPARENT });
+                        ui.painter().rect_stroke(Rect::from_center_size(c, vec2(14.0, 14.0)), CornerRadius::same(R1), Stroke::new(1.0_f32, if on { accent_solid() } else { EDGE }), StrokeKind::Inside);
+                        if on {
+                            icons::paint(ui, Rect::from_center_size(c, vec2(10.0, 10.0)), "check", Color32::WHITE);
+                        }
+                        let chip = crate::layout::trust_chip(ui, pos2(rect.right() - 6.0, rect.center().y), g.trust(), on);
+                        let src_g = ui.painter().layout_no_wrap(g.source_label(&here), ip(11.0), DIM);
+                        let sx = chip.left() - 8.0 - src_g.size().x;
+                        ui.painter().galley(pos2(sx, rect.center().y - src_g.size().y / 2.0), src_g, DIM);
+                        let source = self.st.source_of(f, *r).replace('\n', " / ");
+                        let line = format!("{source}  →  {}", g.text.replace('\n', " / "));
+                        let clip = Rect::from_min_max(pos2(rect.left() + 24.0, rect.top()), pos2(sx - 8.0, rect.bottom()));
+                        let line = fit_font(ui, &line, clip.width(), ip(12.5));
+                        ui.painter().clip_in(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, line, ip(12.5), ink);
                     }
                 });
-                egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
-                    for (p, on) in list.iter_mut() {
-                        ui.horizontal(|ui| {
-                            stshell::check(ui, on, "");
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(&p.source).color(SRC_TEXT));
-                                ui.label(RichText::new(&p.target).color(TEXT));
-                            });
-                        });
-                        ui.separator();
-                    }
-                });
+                if rows.len() > 200 {
+                    stshell::hint(ui, &format!("Показано 200 із {}: решта приймається за тим самим порогом.", rows.len()));
+                }
             }
             dlg_footer(ui, |ui| {
-                let n = list.iter().filter(|x| x.1).count();
-                if !list.is_empty() && ui.add_enabled(n > 0, egui::Button::new(RichText::new(format!("Записати чернетками ({n})")).color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
-                    apply = true;
+                let label = if done { format!("Прийняти {n}") } else { format!("Прийняти {n} (скан триває)") };
+                if ui.add_enabled(n > 0, egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
+                    accept = true;
                 }
                 if plain_button(ui, "Закрити").clicked() {
                     close = true;
                 }
+                ui.label(RichText::new(if done { format!("Буде прийнято {n} з {}", rows.len()) } else { format!("Знайдено {}, шукаю далі", rows.len()) }).size(crate::theme::snap(12.0)).color(MUTE));
             });
         });
-        if apply {
-            let picked: Vec<_> = list.iter().filter(|x| x.1).map(|x| x.0.clone()).collect();
-            self.message = self.st.apply_autofill(&picked);
+        self.hint_min = min;
+        if accept {
+            let n = self.st.accept_hints(f, min);
+            self.message = format!("Прийнято підказок: {n} (чернетки)");
             self.draft_for = None;
-        } else if !close && open {
-            self.fill_win = Some(list);
+            self.hints_open = false;
+        } else if close || !open {
+            self.hints_open = false;
         }
     }
 
@@ -6137,8 +6186,8 @@ mod ui_tests {
         assert!(h.query_by_label_contains("У вас «take» зазвичай").is_none());
     }
 
-    /// Примарні пов'язані рядки замість чернеток: у порожній клітинці сірий переклад із підписом, Tab приймає й веде далі, «Прийняти примари (N)» — усі однакові оригінали
-    /// файлу одним записом журналу; «Скасувати» повертає порожні рядки. У проєкт примара не пишеться, у відсотки не рахується.
+    /// Підказки-повтори замість чернеток: у порожній клітинці сірий переклад із відсотком довіри, Tab приймає й веде далі, «Прийняти підказки» відкриває вікно, де їх
+    /// усі з довірою від порогу приймає один запис журналу; «Скасувати» повертає порожні рядки. У проєкт підказка не пишеться, у відсотки не рахується.
     #[test]
     fn ghost_rows_replace_drafts_and_are_accepted_with_tab_or_in_bulk() {
         let base = std::env::temp_dir().join(format!("transly-ui-ghosts-{}", std::process::id()));
@@ -6161,9 +6210,9 @@ mod ui_tests {
         assert_eq!(app.st.twin_ghost_count(f), 3, "три порожні двійники мають примару");
         let mut h = harness(app);
         h.run();
-        // у таблиці: рядок з примарою називається «… — примара: …» і є кнопка «Прийняти примари (3)»
-        assert_eq!(h.get_all_by_label_contains("— примара: Ласкаво просимо до села, мандрівнику").count(), 3, "три рядки з примарою");
-        h.get_by_label("Прийняти примари (3)");
+        // у таблиці: рядок з підказкою називається «… — підказка: …» і є кнопка «Прийняти підказки»
+        assert_eq!(h.get_all_by_label_contains("— підказка: Ласкаво просимо до села, мандрівнику").count(), 3, "три рядки з підказкою");
+        h.get_by_label("Прийняти підказки");
         assert_eq!(h.state().st.progress(), before, "примари не рахуються у відсотках");
         assert!(h.state().st.target_of(f, rows[1]).is_empty());
         // Tab на вибраному рядку приймає примару й веде до наступного рядка
@@ -6172,8 +6221,10 @@ mod ui_tests {
         h.run();
         assert_eq!(h.state().st.target_of(f, rows[1]), "Ласкаво просимо до села, мандрівнику");
         assert_eq!(h.state().st.row.map(|r| r > rows[1]), Some(true), "перейшли далі");
-        // «Прийняти примари» заповнює решту одним записом
-        h.get_by_label_contains("Прийняти примари (2)").click();
+        // «Прийняти підказки»: вікно з повзунком; повтори мають довіру 100 %, тож проходять будь-який поріг
+        h.get_by_label("Прийняти підказки").click();
+        h.run_steps(6);
+        h.get_by_label("Прийняти 2").click();
         h.run();
         assert_eq!(rows.iter().filter(|r| !h.state().st.target_of(f, **r).is_empty()).count(), 4);
         assert_eq!(h.state().st.twin_ghost_count(f), 0);
@@ -6191,8 +6242,8 @@ mod ui_tests {
         app.st.edit(0, ring, "");
         assert_eq!(app.st.row_view(0, ring).2, RowStatus::Untranslated);
         app.st.begin_frame();
-        // описи інших предметів («Take the hat off», 76 %) нижчі за поріг 80 %: примари нема
-        assert!(app.st.ghost_of(0, ring).is_none(), "76 % — ще не примара");
+        // описи інших предметів («Take the hat off», 76 %) — слабка підказка з пам'яті (поріг 70 %), яка далі поступиться кращій
+        assert!(matches!(app.st.ghost_of(0, ring), Some(state::Ghost { from: GhostFrom::Memory(s), .. }) if s < 80));
         app.st.import_memory("Take the ring off now\tЗніми каблучку зараз");
         app.st.begin_frame();
         let g = app.st.ghost_of(0, ring).expect("примара з пам'яті");
@@ -6516,9 +6567,9 @@ mod ui_tests {
         h.state_mut().search_win = Some(("Thing number".into(), 0));
         frame(&mut h, "«Пошук скрізь» із запитом");
         h.state_mut().search_win = None;
-        h.state_mut().fill_win = Some(h.state().st.autofill_proposals(500).into_iter().map(|p| (p, true)).collect());
-        frame(&mut h, "діалог «Автозаповнення»");
-        h.state_mut().fill_win = None;
+        h.state_mut().hints_open = true;
+        frame(&mut h, "діалог «Прийняти підказки»");
+        h.state_mut().hints_open = false;
         for page in ["look", "branches", "lang", "qa", "terms", "danger"] {
             h.state_mut().settings = h.state().st.settings_view();
             h.state_mut().nav_proj.cur = page;
@@ -6599,6 +6650,10 @@ mod ui_tests {
         h.state_mut().focus = true;
         h.run();
         h.render().unwrap().save(dir.join("28-ghost-edit.png")).unwrap();
+        h.state_mut().focus = false;
+        h.state_mut().hints_open = true;
+        h.run_steps(8);
+        h.render().unwrap().save(dir.join("28-hints-dialog.png")).unwrap();
     }
 
     /// Діалоги не пересуваються: вони стоять по центру й затемнюють решту вікна (плаваючих вікон, які можна тягати, у застосунку немає).
@@ -6921,10 +6976,9 @@ mod ui_tests {
             h.state_mut().spk_win = Some(spk);
             shot(&mut h, "wf-speakers");
             h.state_mut().spk_win = None;
-            let fl = h.state().st.autofill_proposals(500).into_iter().map(|p| (p, true)).collect();
-            h.state_mut().fill_win = Some(fl);
+            h.state_mut().hints_open = true;
             shot(&mut h, "wg-autofill");
-            h.state_mut().fill_win = None;
+            h.state_mut().hints_open = false;
             h.state_mut().plug_win = Some(Default::default());
             shot(&mut h, "wh-plugins");
             h.state_mut().plug_win = None;
@@ -8696,10 +8750,9 @@ mod ui_tests {
         h.state_mut().build_win = Some(h.state().st.build_defaults());
         shot(&mut h, "17-dlg-build");
         h.state_mut().build_win = None;
-        let fill = h.state().st.autofill_proposals(500).into_iter().map(|p| (p, true)).collect();
-        h.state_mut().fill_win = Some(fill);
+        h.state_mut().hints_open = true;
         shot(&mut h, "18-dlg-autofill");
-        h.state_mut().fill_win = None;
+        h.state_mut().hints_open = false;
         h.state_mut().keys_win = true;
         shot(&mut h, "19-dlg-keys");
         h.state_mut().keys_win = false;

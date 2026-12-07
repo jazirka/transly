@@ -158,6 +158,24 @@ pub(crate) fn list_progress(ui: &egui::Ui, rect: Rect, pct: usize, on: bool) -> 
     bar.left() - 6.0 - gw - 6.0
 }
 
+/// Позначка довіри до підказки («91%»): насичена від 90 (можна довіряти), м'яка від 70, бліда нижче (перевірте). `strong = false` — приглушена (нижче порога).
+/// `right_mid` — права середина; повертає прямокутник позначки.
+pub(crate) fn trust_chip(ui: &egui::Ui, right_mid: egui::Pos2, trust: i64, strong: bool) -> Rect {
+    let (fill, ink) = if trust >= 90 {
+        (accent_solid(), Color32::WHITE)
+    } else if trust >= 70 {
+        (theme::over(BG, accent(), 0.18), accent_text())
+    } else {
+        (TAG_FILL, DIM)
+    };
+    let g = ui.painter().layout_no_wrap(format!("{trust}%"), mp(11.0), ink);
+    let r = Rect::from_min_size(pos2(right_mid.x - g.size().x - 14.0, right_mid.y - 9.0), vec2(g.size().x + 14.0, 18.0));
+    let fade = if strong { 1.0 } else { 0.5 };
+    ui.painter().rect_filled(r, CornerRadius::same(R1), fill.gamma_multiply(fade));
+    ui.painter().galley(pos2(r.left() + 7.0, r.center().y - g.size().y / 2.0), g, ink.gamma_multiply(fade));
+    r
+}
+
 /// Позначка групи однакових рядків: «×6 ▾» (розгорнуто) чи «×6 ▸»; клік розгортає чи згортає. Повертає, чи клікнули.
 pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2, g: &state::SameGroup, tip: &str) -> bool {
     let txt = format!("×{}", g.n);
@@ -1595,7 +1613,7 @@ impl App {
                 } else if info.unlinked {
                     "Цей рядок окремий: копії його не змінюють, і він не йде за ними".to_string()
                 } else if let Some(m) = &info.main_ref {
-                    format!("Переклад беруть з головного рядка: {}", m.trim_end_matches(".json"))
+                    format!("Переклад беруть з головного рядка: {m}")
                 } else {
                     "Головний рядок ще не обрано: за зразок береться той, що перекладено останнім".to_string()
                 };
@@ -1614,7 +1632,7 @@ impl App {
                 }
                 let state = if parts.is_empty() { "усі збігаються".to_string() } else { parts.join(", ") };
                 let head = match (&info.main_ref, info.is_main) {
-                    (Some(m), false) if !info.unlinked => format!("головний: {} · ", m.trim_end_matches(".json")),
+                    (Some(m), false) if !info.unlinked => format!("головний: {m} · "),
                     _ => String::new(),
                 };
                 ui.label(RichText::new(format!("{head}{} · {state}", transly_core::plural::plural(info.others as i64, ["повтор", "повтори", "повторів"]))).size(crate::theme::snap(12.0)).color(MUTE));
@@ -2027,21 +2045,19 @@ impl App {
     /// (статус, мовець, довжина). Коли поле відкрито, воно накриває назву й займає все місце. `right` — правий край (ліворуч від ⋮); повертає лівий край поля.
     fn table_field(&mut self, ui: &mut egui::Ui, f: usize, hd: Rect, right: f32, open: bool) -> f32 {
         let top = hd.top() + 5.0;
-        // примари однакових оригіналів: кнопка праворуч від поля
+        // підказки (повтори, пам'ять, переклад зі слів): кнопка праворуч від поля відкриває вікно прийняття
         let mut field_right = right;
-        let nghost = self.st.twin_ghost_count(f);
-        if nghost > 0 {
-            let label = format!("Прийняти примари ({nghost})");
+        let empty_left = self.st.file_progress().get(f).is_some_and(|(total, done)| total > done);
+        if empty_left {
+            let label = "Прийняти підказки".to_string();
             let g = ui.painter().layout_no_wrap(label.clone(), ip(12.0), Color32::WHITE);
             let rect = Rect::from_min_size(pos2(right - (g.size().x + 20.0), top), vec2(g.size().x + 20.0, 24.0));
-            let resp = ui.interact(rect, ui.id().with("accept-ghosts"), Sense::click());
+            let resp = ui.interact(rect, ui.id().with("accept-hints"), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.clone()));
             ui.painter().rect_filled(rect, CornerRadius::same(8), if resp.hovered() { accent_hover() } else { accent_solid() });
             ui.painter().galley(pos2(rect.left() + 10.0, rect.center().y - g.size().y / 2.0), g, Color32::WHITE);
-            if resp.on_hover_text("Однакові оригінали, де вже є переклад: порожні рядки стають чернетками одним записом, його можна скасувати").clicked() {
-                let n = self.st.accept_twin_ghosts(f);
-                self.message = format!("Прийнято примар: {n} (чернетки)");
-                self.draft_for = None;
+            if resp.on_hover_text("Переклад для порожніх рядків із повторів, пам'яті й знайомих слів: оберіть, від скількох відсотків довіри приймати").clicked() {
+                self.hints_open = true;
             }
             field_right = rect.left() - 6.0;
         }
@@ -2424,7 +2440,7 @@ impl App {
                     let rect = Rect::from_min_size(pos2(origin.x, origin.y + y), vec2(w, h));
                     y += h;
                     let resp = ui.interact(rect, ui.id().with(("grow", r)), Sense::click());
-                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, match &ghost { Some(g) => format!("{src} — примара: {}", g.text), None => format!("{src} — {tgt}") }));
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, match &ghost { Some(g) => format!("{src} — підказка: {}", g.text), None => format!("{src} — {tgt}") }));
                     let body = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - 1.0));
                     if sel {
                         ui.painter().rect_filled(body, CornerRadius::ZERO, self.chosen(Pane::Centre).0);
@@ -2561,7 +2577,9 @@ impl App {
                             // примара: пунктирна смуга зліва клітинки, звідки вона — у підказці
                             let ring = theme::over(BG, accent(), 0.75);
                             ui.painter().extend(egui::Shape::dashed_line(&[pos2(tcell.left() + 1.5, tcell.top() + 2.0), pos2(tcell.left() + 1.5, tcell.bottom() - 2.0)], Stroke::new(2.0_f32, ring), 4.0, 3.0));
-                            let hint = format!("Примара · {} (Tab у полі, щоб прийняти)", g.label(&self.st.file_names()[f]));
+                            // позначка довіри в кутку клітинки; джерело й підказка про Tab: у підказці при наведенні
+                            trust_chip(ui, pos2(tcell.right() - 8.0, tcell.top() + 17.0), g.trust(), true);
+                            let hint = format!("Підказка · {} · довіра {}% (Tab у полі, щоб прийняти)", g.source_label(&self.st.file_names()[f]), g.trust());
                             ui.interact(tcell, ui.id().with(("ghost-tip", r)), Sense::hover()).on_hover_text(hint);
                         }
                         if sel {
@@ -3285,7 +3303,7 @@ impl App {
                         let c = pos2(bar.left() + 20.0, bar.center().y);
                         let cr: Vec<egui::Pos2> = (0..=24).map(|i| { let a = i as f32 / 24.0 * std::f32::consts::TAU; c + vec2(4.5 * a.cos(), 4.5 * a.sin()) }).collect();
                         ui.painter().extend(egui::Shape::dotted_line(&cr, accent_text(), 3.0, 0.7));
-                        let tag = ui.painter().layout_no_wrap(format!("Примара · {}", g.label(&self.st.file_names()[f])), ipw(12.5, 500), accent_text());
+                        let tag = ui.painter().layout_no_wrap(format!("Підказка · {} · {}%", g.source_label(&self.st.file_names()[f]), g.trust()), ipw(12.5, 500), accent_text());
                         ui.painter().galley(pos2(bar.left() + 34.0, bar.center().y - tag.size().y / 2.0), tag, accent_text());
                         let bt = ui.painter().layout_no_wrap("Прийняти".to_string(), ipw(12.5, 600), Color32::WHITE);
                         let kb = ui.painter().layout_no_wrap("Tab".to_string(), mp(10.5), Color32::from_rgb(0xd6, 0xf3, 0xef));
@@ -3293,13 +3311,13 @@ impl App {
                         let right_edge = bar.right() - 90.0 - 8.0;
                         let br = Rect::from_min_size(pos2(right_edge - bw, bar.center().y - 14.0), vec2(bw, 28.0));
                         let bresp = ui.interact(br, ui.id().with("ghost-take"), Sense::click());
-                        bresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Прийняти примару"));
+                        bresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Прийняти підказку"));
                         ui.painter().rect_filled(br, CornerRadius::same(8), if bresp.hovered() { accent_hover() } else { accent_solid() });
                         ui.painter().galley(pos2(br.left() + 12.0, br.center().y - bt.size().y / 2.0), bt.clone(), Color32::WHITE);
                         let kr = Rect::from_min_size(pos2(br.left() + 12.0 + bt.size().x + 8.0, br.center().y - 9.0), vec2(kb.size().x + 12.0, 18.0));
                         ui.painter().rect_filled(kr, CornerRadius::same(crate::theme::R1), over_color(accent_solid(), Color32::BLACK, 0.35));
                         ui.painter().galley(pos2(kr.left() + 6.0, kr.center().y - kb.size().y / 2.0), kb, Color32::WHITE);
-                        if bresp.on_hover_text("Вставити примару в поле (те саме робить Tab у полі)").clicked() {
+                        if bresp.on_hover_text("Вставити підказку в поле (те саме робить Tab у полі)").clicked() {
                             take = true;
                         }
                     } else {

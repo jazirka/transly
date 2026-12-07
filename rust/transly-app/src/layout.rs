@@ -1383,7 +1383,7 @@ impl App {
                         let gp = ui.painter().layout_no_wrap(format!("пам’ять {}%", m.score), mp(12.0), accent_text());
                         let pill_w = gp.size().x + 16.0;
                         let inline = gt.rows.len() == 1 && gt.size().x + 8.0 + pill_w <= wcol;
-                        let gh = ui.painter().layout(format!("«{}» · {}", short(&m.s, 70), m.src.trim_end_matches(".json")), mp(10.5), MUTE, wcol);
+                        let gh = ui.painter().layout(format!("«{}» · {}", short(&m.s, 70), m.src.trim_end_matches(".json")), mp(11.0), MUTE, wcol);
                         let line_h = 22.0_f32;
                         let text_h = if inline { line_h.max(gt.size().y) } else { gt.size().y + 2.0 + line_h };
                         let (blk, _) = ui.allocate_exact_size(vec2(avail, text_h + 2.0 + gh.size().y), Sense::hover());
@@ -1392,14 +1392,14 @@ impl App {
                         let t_w = gt.size().x;
                         ui.painter().galley(pos2(tx, t_top), gt, TEXT);
                         let pill = if inline { Rect::from_min_size(pos2(tx + t_w + 8.0, blk.top() + (text_h - line_h) / 2.0), vec2(pill_w, line_h)) } else { Rect::from_min_size(pos2(tx, blk.top() + text_h - line_h), vec2(pill_w, line_h)) };
-                        ui.painter().rect(pill, CornerRadius::same(5), Color32::from_rgb(0x34, 0x36, 0x3b), Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
+                        ui.painter().rect(pill, CornerRadius::same(5), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
                         ui.painter().galley(pos2(pill.left() + 8.0, pill.center().y - gp.size().y / 2.0), gp, accent_text());
                         ui.painter().galley(pos2(tx, blk.top() + text_h + 2.0), gh, MUTE);
                         ui.painter().circle_filled(pos2(blk.left() + 4.5, blk.center().y), 4.5, Color32::from_rgb(0x7d, 0x82, 0x8b));
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
                             ui.add_space(24.0);
-                            if ui.add(egui::Button::new(RichText::new("Підставити").font(mp(10.5)).color(TEXT)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x4a, 0x4d, 0x54))).corner_radius(CornerRadius::same(8)).min_size(vec2(89.0, 28.0))).clicked() {
+                            if ui.add(egui::Button::new(RichText::new("Підставити").font(mp(11.0)).color(TEXT)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0_f32, crate::theme::EDGE)).corner_radius(CornerRadius::same(8)).min_size(vec2(89.0, 28.0))).clicked() {
                                 self.draft = m.t.clone();
                                 self.draft_for = Some((f, r));
                                 if self.cell_edit.is_none() {
@@ -2791,7 +2791,7 @@ impl App {
                     let ink = if color == OK { OK } else { accent_text() };
                     let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), ink);
                     let pill = Rect::from_min_size(pos2(x, row.top() + 24.0 - 11.0), vec2(g.size().x + 16.0, 22.0));
-                    ui.painter().rect(pill, CornerRadius::same(5), Color32::from_rgb(0x34, 0x36, 0x3b), Stroke::new(1.0_f32, if color == OK { over_color(BG, OK, 0.55) } else { accent_ring() }), egui::StrokeKind::Inside);
+                    ui.painter().rect(pill, CornerRadius::same(5), crate::theme::TAG_FILL, Stroke::new(1.0_f32, if color == OK { over_color(BG, OK, 0.55) } else { accent_ring() }), egui::StrokeKind::Inside);
                     ui.painter().galley(pos2(pill.left() + 8.0, pill.center().y - g.size().y / 2.0), g, ink);
                 }
                 ui.painter().galley(pos2(row.left() + 46.0, row.top() + 40.0), tg, TEXT);
@@ -2929,8 +2929,8 @@ impl App {
                 ui.painter().galley(pos2(hr.left(), hr.center().y - lg.size().y / 2.0), lg, MUTE);
                 ui.painter().galley(pos2(hr.right() - rw, hr.center().y - rg.size().y / 2.0), rg, MUTE);
                 let (x0, x1) = (hr.left() + lw + 10.0, hr.right() - rw - 18.0);
-                ui.painter().hline(x0..=x1, hr.center().y, Stroke::new(1.0_f32, Color32::from_rgb(0x4a, 0x4d, 0x54)));
-                ui.painter().add(egui::Shape::convex_polygon(vec![pos2(x1, hr.center().y - 3.5), pos2(x1 + 7.0, hr.center().y), pos2(x1, hr.center().y + 3.5)], Color32::from_rgb(0x4a, 0x4d, 0x54), Stroke::NONE));
+                ui.painter().hline(x0..=x1, hr.center().y, Stroke::new(1.0_f32, crate::theme::EDGE));
+                ui.painter().add(egui::Shape::convex_polygon(vec![pos2(x1, hr.center().y - 3.5), pos2(x1 + 7.0, hr.center().y), pos2(x1, hr.center().y + 3.5)], crate::theme::EDGE, Stroke::NONE));
                 ui.add_space(6.0);
                 // примара порожнього рядка: підказка в полі (сірим), Tab вставляє
                 let ghost = if self.draft.trim().is_empty() { self.st.ghost_of(f, r) } else { None };
@@ -3127,7 +3127,7 @@ impl App {
                     let job = game_job(&shown, 14.0, &who);
                     egui::Frame::new().fill(Color32::from_rgb(0x10, 0x10, 0x18)).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(RichText::new("ЯК У ГРІ").size(10.5).color(MUTE));
+                        ui.label(RichText::new("ЯК У ГРІ").size(11.0).color(MUTE));
                         ui.label(job);
                     });
                 }

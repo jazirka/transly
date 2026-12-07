@@ -14,7 +14,7 @@ pub(crate) struct PicView {
     pub bg: u8,
 }
 
-const TEX_BG: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x33);
+const TEX_BG: Color32 = crate::theme::DIALOG_BG;
 const TEX_BG2: Color32 = Color32::from_rgb(0x34, 0x36, 0x3c);
 
 /// Колір рамки й бейджа за типом картинки.
@@ -340,7 +340,7 @@ impl App {
         let id = egui::Id::new("pic-viewer");
         let area = egui::Modal::default_area(id).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0));
         let stage_col = if v.bg == 2 { Color32::from_rgb(0xe9, 0xec, 0xf1) } else { Color32::from_rgb(0x0f, 0x10, 0x12) };
-        let resp = egui::Modal::new(id).area(area).backdrop_color(Color32::from_rgb(0x0b, 0x0c, 0x0e)).frame(egui::Frame::NONE).show(ctx, |ui| {
+        let resp = egui::Modal::new(id).area(area).backdrop_color(crate::theme::SCRIM).frame(egui::Frame::NONE).show(ctx, |ui| {
             dialog::dialog_style(ui);
             ui.set_min_size(screen.size());
             ui.set_max_size(screen.size());
@@ -348,10 +348,10 @@ impl App {
             let top = Rect::from_min_size(full.min, vec2(full.width(), 46.0));
             let foot = Rect::from_min_max(pos2(full.left(), full.bottom() - 46.0), full.max);
             let stage = Rect::from_min_max(pos2(full.left(), top.bottom()), pos2(full.right(), foot.top()));
-            ui.painter().rect_filled(top, CornerRadius::ZERO, Color32::from_rgb(0x0b, 0x0c, 0x0e));
+            ui.painter().rect_filled(top, CornerRadius::ZERO, crate::theme::SCRIM);
             ui.painter().hline(top.x_range(), top.bottom() - 0.5, Stroke::new(1.0_f32, LINE));
             ui.painter().rect_filled(stage, CornerRadius::ZERO, stage_col);
-            ui.painter().rect_filled(foot, CornerRadius::ZERO, Color32::from_rgb(0x0b, 0x0c, 0x0e));
+            ui.painter().rect_filled(foot, CornerRadius::ZERO, crate::theme::SCRIM);
             ui.painter().hline(foot.x_range(), foot.top() + 0.5, Stroke::new(1.0_f32, LINE));
             // зображення (за потреби з прокручуванням, якщо більше за сцену)
             let img = sz * k;
@@ -380,8 +380,8 @@ impl App {
                 let r = Rect::from_min_size(pos2(*x, top.center().y - 12.0), vec2(w, 24.0));
                 let resp = ui.interact(r, ui.id().with(("pvb", label)), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, label));
-                let fill = if on { theme::over(Color32::from_rgb(0x0b, 0x0c, 0x0e), accent(), 0.25) } else if resp.hovered() { Color32::from_white_alpha(18) } else { Color32::TRANSPARENT };
-                ui.painter().rect(r, CornerRadius::same(8), fill, Stroke::new(1.0_f32, if on { accent() } else { Color32::from_rgb(0x4a, 0x4d, 0x54) }), StrokeKind::Inside);
+                let fill = if on { theme::over(crate::theme::SCRIM, accent(), 0.25) } else if resp.hovered() { Color32::from_white_alpha(18) } else { Color32::TRANSPARENT };
+                ui.painter().rect(r, CornerRadius::same(8), fill, Stroke::new(1.0_f32, if on { accent() } else { crate::theme::EDGE }), StrokeKind::Inside);
                 ui.painter().galley(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g, TEXT);
                 *x -= 6.0;
                 resp
@@ -401,7 +401,7 @@ impl App {
                     let r = Rect::from_min_size(pos2(lx, stage.center().y - 28.0), vec2(40.0, 56.0));
                     let resp = ui.interact(r, ui.id().with(("pva", dir)), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, lab));
-                    ui.painter().rect(r, CornerRadius::same(10), if resp.hovered() { Color32::from_rgba_unmultiplied(40, 42, 46, 235) } else { Color32::from_rgba_unmultiplied(20, 21, 23, 215) }, Stroke::new(1.0_f32, Color32::from_rgb(0x4a, 0x4d, 0x54)), StrokeKind::Inside);
+                    ui.painter().rect(r, CornerRadius::same(10), if resp.hovered() { Color32::from_rgba_unmultiplied(40, 42, 46, 235) } else { Color32::from_rgba_unmultiplied(20, 21, 23, 215) }, Stroke::new(1.0_f32, crate::theme::EDGE), StrokeKind::Inside);
                     icons::paint(ui, Rect::from_center_size(r.center(), vec2(18.0, 18.0)), if dir < 0 { "left" } else { "right" }, TEXT);
                     if resp.clicked() {
                         step = dir;
@@ -417,8 +417,8 @@ impl App {
                 *fx += w + 6.0;
                 let resp = ui.interact(r, ui.id().with(("pvf", label)), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, label));
-                let fill = if on { theme::over(Color32::from_rgb(0x0b, 0x0c, 0x0e), accent(), 0.25) } else if resp.hovered() { Color32::from_white_alpha(18) } else { Color32::TRANSPARENT };
-                ui.painter().rect(r, CornerRadius::same(8), fill, Stroke::new(1.0_f32, if on { accent() } else { Color32::from_rgb(0x4a, 0x4d, 0x54) }), StrokeKind::Inside);
+                let fill = if on { theme::over(crate::theme::SCRIM, accent(), 0.25) } else if resp.hovered() { Color32::from_white_alpha(18) } else { Color32::TRANSPARENT };
+                ui.painter().rect(r, CornerRadius::same(8), fill, Stroke::new(1.0_f32, if on { accent() } else { crate::theme::EDGE }), StrokeKind::Inside);
                 ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, TEXT);
                 resp
             };

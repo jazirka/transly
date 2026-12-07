@@ -18,6 +18,16 @@ pub const WARN: Color32 = Color32::from_rgb(0xe5, 0xa0, 0x4b);
 pub const BAD: Color32 = Color32::from_rgb(0xf7, 0x54, 0x64);
 pub const INFO: Color32 = Color32::from_rgb(0x56, 0xa8, 0xf5);
 pub const VIOLET: Color32 = Color32::from_rgb(0xb5, 0x89, 0xd6);
+/// Рамка вікон і випадних меню (`#4a4d54` у вебі).
+pub const EDGE: Color32 = Color32::from_rgb(0x4a, 0x4d, 0x54);
+/// Заливка нейтральних позначок («таблеток») і міток.
+pub const TAG_FILL: Color32 = Color32::from_rgb(0x34, 0x36, 0x3b);
+/// Тло діалогових вікон.
+pub const DIALOG_BG: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x33);
+/// Лінія-роздільник у меню.
+pub const MENU_SEP: Color32 = Color32::from_rgb(0x43, 0x45, 0x4a);
+/// Затемнення за модальними вікнами й тло перегляду картинок.
+pub const SCRIM: Color32 = Color32::from_rgb(0x0b, 0x0c, 0x0e);
 pub const BTN: Color32 = Color32::from_rgb(0x34, 0x36, 0x3a);
 pub const BTN_HOVER: Color32 = Color32::from_rgb(0x3d, 0x40, 0x46);
 pub const GHOST_HOVER: Color32 = Color32::from_rgb(0x39, 0x3b, 0x40);

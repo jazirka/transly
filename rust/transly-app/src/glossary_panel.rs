@@ -105,7 +105,7 @@ fn simple_card(ui: &mut egui::Ui, id: (&str, usize), head: &str, note: Option<&s
     y += 4.0;
     let g = ui.painter().layout_no_wrap(tag.to_string(), ip(12.0), accent_text());
     let pill = Rect::from_min_size(pos2(x, y), vec2(g.size().x + 18.0, 22.0));
-    ui.painter().rect(pill, CornerRadius::same(5), Color32::from_rgb(0x34, 0x36, 0x3b), Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
+    ui.painter().rect(pill, CornerRadius::same(5), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
     ui.painter().galley(pos2(pill.left() + 9.0, pill.center().y - g.size().y / 2.0), g, accent_text());
     ui.painter().text(pos2(pill.right() + 8.0, y + 11.0), Align2::LEFT_CENTER, hint, ip(12.0), MUTE);
     let mut clicked = None;
@@ -135,7 +135,7 @@ pub(crate) fn button28(ui: &mut egui::Ui, label: &str, primary: bool) -> egui::R
     if primary {
         ui.painter().rect_filled(rect, CornerRadius::same(8), if resp.hovered() { accent_hover() } else { accent_solid() });
     } else {
-        ui.painter().rect(rect, CornerRadius::same(8), if resp.hovered() { BTN_HOVER } else { Color32::TRANSPARENT }, Stroke::new(1.0_f32, Color32::from_rgb(0x4a, 0x4d, 0x54)), StrokeKind::Inside);
+        ui.painter().rect(rect, CornerRadius::same(8), if resp.hovered() { BTN_HOVER } else { Color32::TRANSPARENT }, Stroke::new(1.0_f32, crate::theme::EDGE), StrokeKind::Inside);
     }
     ui.painter().galley(pos2(rect.center().x - g.size().x / 2.0, rect.center().y - g.size().y / 2.0), g, if primary { Color32::WHITE } else { TEXT });
     resp
@@ -396,7 +396,7 @@ impl App {
                     };
                     let g = ui.painter().layout_no_wrap(kind.to_string(), ip(12.0), accent_text());
                     let pill = Rect::from_min_size(pos2(x, my), vec2(g.size().x + 18.0, 22.0));
-                    ui.painter().rect(pill, CornerRadius::same(5), Color32::from_rgb(0x34, 0x36, 0x3b), Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
+                    ui.painter().rect(pill, CornerRadius::same(5), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
                     ui.painter().galley(pos2(pill.left() + 9.0, pill.center().y - g.size().y / 2.0), g, accent_text());
                     let mut mx = pill.right() + 8.0;
                     if shown_n < 30 {

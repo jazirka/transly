@@ -800,7 +800,7 @@ fn inbox_item(ui: &mut egui::Ui, icon: Option<&str>, title: &str, sub: &str) -> 
     }
     ui.painter().galley(pos2(rect.left() + 10.0 + lead, top + (title_h - tg.size().y) / 2.0), tg, TEXT);
     if let Some(g) = sg {
-        ui.painter().galley(pos2(rect.left() + 10.0, top + title_h + 2.0), g, MUTE);
+        ui.painter().galley(pos2(rect.left() + 10.0 + lead, top + title_h + 2.0), g, MUTE);
     }
     resp
 }
@@ -831,7 +831,7 @@ pub(crate) fn menu_style(ui: &mut egui::Ui) {
 pub(crate) fn menu_sep(ui: &mut egui::Ui) {
     ui.add_space(5.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().hline((r.left() + 8.0)..=(r.right() - 8.0), r.center().y, Stroke::new(1.0_f32, Color32::from_rgb(0x43, 0x45, 0x4a)));
+    ui.painter().hline((r.left() + 8.0)..=(r.right() - 8.0), r.center().y, Stroke::new(1.0_f32, crate::theme::MENU_SEP));
     ui.add_space(5.0);
 }
 
@@ -882,7 +882,7 @@ struct ExtOut {
 fn extensions_page(ui: &mut egui::Ui, rows: &[plugins::PluginRow], glossaries: &[(String, String, String)], cmds: &[transly_core::commands::PluginCommand], out: &mut ExtOut) {
     stshell::sub(ui, &format!("Встановлені · {}", rows.len()), glossaries.is_empty() && !cmds.iter().any(|c| c.action == "replace"), |ui| {
         for r in rows {
-            egui::Frame::new().fill(Color32::from_rgb(0x2b, 0x2d, 0x33)).corner_radius(CornerRadius::same(R2)).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+            egui::Frame::new().fill(crate::theme::DIALOG_BG).corner_radius(CornerRadius::same(R2)).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     // значок 34: дві літери назви на тлі кольору теми
@@ -958,7 +958,7 @@ fn extensions_page(ui: &mut egui::Ui, rows: &[plugins::PluginRow], glossaries: &
 }
 
 fn label_caps(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text.to_uppercase()).size(10.5).color(MUTE));
+    ui.label(RichText::new(text.to_uppercase()).size(11.0).color(MUTE));
 }
 
 fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
@@ -1431,9 +1431,9 @@ impl App {
                         // у вузькому вікні прогрес поступається: спершу текст стискається до відсотка, потім шкала коротшає
                         ui.add_space(6.0);
                         if sw > 1560.0 {
-                            ui.label(RichText::new(full).monospace().size(10.0).color(MUTE));
+                            ui.label(RichText::new(full).monospace().size(11.0).color(MUTE));
                         } else if sw > 1000.0 {
-                            ui.label(RichText::new(format!("{}%", pc(done))).monospace().size(10.0).color(MUTE)).on_hover_text(full);
+                            ui.label(RichText::new(format!("{}%", pc(done))).monospace().size(11.0).color(MUTE)).on_hover_text(full);
                         } else {
                             ui.add(egui::Label::new("").sense(Sense::hover())).on_hover_text(full);
                         }
@@ -3689,7 +3689,7 @@ impl App {
                     let mine = r.mine.as_ref().map_or("", |e| e.target.as_str()).to_string();
                     egui::Frame::new().fill(PANEL2).corner_radius(CornerRadius::same(R2)).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(RichText::new(format!("{} · {}", r.file, r.key)).monospace().size(10.5).color(MUTE));
+                        ui.label(RichText::new(format!("{} · {}", r.file, r.key)).monospace().size(11.0).color(MUTE));
                         let cur = dec.get(&id).cloned();
                         if ui.radio(matches!(cur, None | Some(Decision::Mine)), format!("Мій: {mine}")).clicked() {
                             dec.insert(id.clone(), Decision::Mine);

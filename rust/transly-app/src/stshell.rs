@@ -12,7 +12,7 @@ pub(crate) const NAV_W: f32 = 236.0;
 /// Рядок кнопок: лінія 1 + відступи 10 + кнопки 28 + 10.
 pub(crate) const BAR_H: f32 = 49.0;
 const CRUMB_H: f32 = 45.0;
-const DLG_BG: Color32 = Color32::from_rgb(0x2b, 0x2d, 0x33);
+const DLG_BG: Color32 = crate::theme::DIALOG_BG;
 
 /// Група дерева: назва й сторінки (`id`, назва).
 /// Сторінка дерева: ідентифікатор, назва, піктограма.
@@ -99,7 +99,7 @@ impl StShell<'_> {
         let h = self.height.min(screen.height() - 40.0 - 24.0).max(240.0);
         let frame = egui::Frame::new()
             .fill(DLG_BG)
-            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x4a, 0x4d, 0x54)))
+            .stroke(Stroke::new(1.0_f32, crate::theme::EDGE))
             .corner_radius(CornerRadius::same(12))
             .shadow(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: Color32::from_black_alpha(153) })
             .inner_margin(egui::Margin::ZERO);
@@ -417,7 +417,7 @@ pub(crate) fn chip_val<T: PartialEq + Clone>(ui: &mut egui::Ui, current: &mut T,
     if on {
         ui.painter().rect(r, CornerRadius::same(12), theme::over(BG, accent(), 0.22), Stroke::new(1.0_f32, theme::over(BG, accent(), 0.70)), StrokeKind::Inside);
     } else {
-        ui.painter().rect(r, CornerRadius::same(12), if resp.hovered() { theme::over(BG, Color32::WHITE, 0.07) } else { Color32::TRANSPARENT }, Stroke::new(1.0_f32, Color32::from_rgb(0x4a, 0x4d, 0x54)), StrokeKind::Inside);
+        ui.painter().rect(r, CornerRadius::same(12), if resp.hovered() { theme::over(BG, Color32::WHITE, 0.07) } else { Color32::TRANSPARENT }, Stroke::new(1.0_f32, crate::theme::EDGE), StrokeKind::Inside);
     }
     ui.painter().galley(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
     if resp.clicked() {

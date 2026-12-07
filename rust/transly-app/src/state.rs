@@ -678,6 +678,9 @@ struct AutoCache {
 /// Скільки надісланих і вичитаних рядків переглядає автословник.
 const AUTO_ROWS: usize = 60000;
 
+/// Довіра до підказки, складеної з сусіднього рядка з тим самим іменем і відомими частинами в дужках.
+const SIBLING_TRUST: i64 = 88;
+
 /// Найнижчий збіг пам'яті перекладів, з якого рядок отримує підказку.
 pub const HINT_MEMORY_MIN: f64 = 70.0;
 
@@ -2997,15 +3000,23 @@ impl AppState {
         self.ghost_budget.set(left - 1);
         self.ensure_tm();
         let source = self.source_of(f, r);
-        let found = self.tm_cache.borrow().as_ref().and_then(|(_, idx)| idx.find(&source, &FindOpts { min: Some(HINT_MEMORY_MIN), limit: Some(1), exclude: None }).into_iter().next());
-        let ghost = found.and_then(|m| {
-            // збіг відрізняється від рядка відомими частинами чи словами («[torso]» → «[head]»): міняємо їх у перекладі за словником
+        let found: Vec<_> = self.tm_cache.borrow().as_ref().map(|(_, idx)| idx.find(&source, &FindOpts { min: Some(HINT_MEMORY_MIN), limit: Some(6), exclude: None })).unwrap_or_default();
+        // кращий збіг може не піддаватись ремонту, а наступний (інша частина того ж імені) піддасться: беремо першого придатного
+        let mut raw: Option<Ghost> = None;
+        let mut ghost: Option<Ghost> = None;
+        for m in found {
             match self.repair_match(&source, &m.s, &m.t) {
-                MatchRepair::Fixed(fixed) => Some(Ghost { text: fixed, from: GhostFrom::MemoryWords((m.score + (100 - m.score) / 2).min(95)) }),
-                MatchRepair::Drop => None,
-                MatchRepair::Keep => Some(Ghost { text: m.t, from: GhostFrom::Memory(m.score) }),
+                MatchRepair::Fixed(fixed) => {
+                    ghost = Some(Ghost { text: fixed, from: GhostFrom::MemoryWords((m.score + (100 - m.score) / 2).min(95)) });
+                    break;
+                }
+                MatchRepair::Keep => {
+                    raw.get_or_insert(Ghost { text: m.t, from: GhostFrom::Memory(m.score) });
+                }
+                MatchRepair::Drop => {}
             }
-        });
+        }
+        let ghost = ghost.or(raw);
         let mut c = self.frame_caches.borrow_mut();
         if c.mem_ghosts.as_ref().is_none_or(|(rev, _)| *rev != self.rev) {
             c.mem_ghosts = Some((self.rev, Default::default()));
@@ -3105,6 +3116,10 @@ impl AppState {
                     out.insert((p.file, p.key), (p.target, trust));
                 }
                 let brackets = transly_core::autofill::learn_brackets(&views, &saved, opts);
+                // сусідні рядки з тим самим іменем («Heartless one [head]» → «Heartless one [right arm]»): вища довіра, ніж у складання зі слів
+                for (file, key, target) in transly_core::autofill::sibling_proposals(&views, &saved, &brackets, opts) {
+                    out.insert((file, key), (target, SIBLING_TRUST));
+                }
                 let _ = tx.send((out, learned.dict, brackets));
             });
             c.stamp = stamp;
@@ -5097,7 +5112,74 @@ menu.quit=Quit game
         }
         let g = got.expect("підказка");
         assert_eq!(g.text, "Чотарка Сильвіян [ліва рука]", "{g:?}");
-        assert!(matches!(g.from, GhostFrom::MemoryWords(_)), "{g:?}");
+        assert!(matches!(g.from, GhostFrom::MemoryWords(_) | GhostFrom::Words(_)), "{g:?}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// «Heartless one [right arm]»: найближчі збіги — сусідні частини того ж імені, а «[right arm]» перекладено лише в одному іншому рядку; підказка все одно складається.
+    #[test]
+    fn a_bracket_label_seen_once_elsewhere_still_repairs_a_sibling_match() {
+        let base = std::env::temp_dir().join(format!("transly-app-bracket1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
+        let names = ["Heartless one [torso]", "Heartless one [head]", "Heartless one [left arm]", "Guard [right arm]", "Guard [head]", "Guard [torso]", "Guard [left arm]", "Heartless one [right arm]"];
+        let rows: Vec<String> = names.iter().enumerate().map(|(i, n)| row(i + 1, n)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", rows.join(","))).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let at = |s: &AppState, n: &str| (0..s.row_count(0)).find(|r| s.source_of(0, *r) == n).unwrap();
+        for (n, t) in [("Heartless one [torso]", "Безсерда [тулуб]"), ("Heartless one [head]", "Безсерда [голова]"), ("Heartless one [left arm]", "Безсерда [ліва рука]"), ("Guard [right arm]", "Вартовий [права рука]"), ("Guard [head]", "Вартовий [голова]"), ("Guard [torso]", "Вартовий [тулуб]"), ("Guard [left arm]", "Вартовий [ліва рука]")] {
+            let r = at(&s, n);
+            s.edit(0, r, t);
+        }
+        let target = at(&s, "Heartless one [right arm]");
+        let mut got = None;
+        for _ in 0..500 {
+            s.begin_frame();
+            got = s.ghost_of(0, target);
+            if matches!(&got, Some(g) if g.text == "Безсерда [права рука]") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let g = got.expect("підказка");
+        assert_eq!(g.text, "Безсерда [права рука]", "{g:?}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// «Heartless one [upper right arm part]» схожий на сусіда з тим самим іменем занадто мало для пам'яті (поріг 70 %), але підказка складається з сусіднього рядка.
+    #[test]
+    fn a_long_bracket_label_is_still_composed_from_a_sibling() {
+        let base = std::env::temp_dir().join(format!("transly-app-sibling-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
+        let names = ["Heartless one [head]", "Guard [head]", "Guard [upper right arm part]", "Woodsman [upper right arm part]", "Heartless one [upper right arm part]"];
+        let rows: Vec<String> = names.iter().enumerate().map(|(i, n)| row(i + 1, n)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", rows.join(","))).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let at = |s: &AppState, n: &str| (0..s.row_count(0)).find(|r| s.source_of(0, *r) == n).unwrap();
+        for (n, t) in [("Heartless one [head]", "Безсерда [голова]"), ("Guard [head]", "Вартовий [голова]"), ("Guard [upper right arm part]", "Вартовий [верхня права частина руки]"), ("Woodsman [upper right arm part]", "Лісник [верхня права частина руки]")] {
+            let r = at(&s, n);
+            s.edit(0, r, t);
+        }
+        let target = at(&s, "Heartless one [upper right arm part]");
+        let mut got = None;
+        for _ in 0..500 {
+            s.begin_frame();
+            got = s.ghost_of(0, target);
+            if matches!(&got, Some(g) if g.text == "Безсерда [верхня права частина руки]") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let g = got.expect("підказка");
+        assert_eq!(g.text, "Безсерда [верхня права частина руки]", "{g:?}");
+        assert!(g.trust() >= 88, "{g:?}");
         let _ = std::fs::remove_dir_all(&base);
     }
 

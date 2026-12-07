@@ -433,10 +433,10 @@ fn outside_brackets(s: &str, groups: &[Bracket]) -> String {
 }
 
 /// Скільки разів переклад частини в дужках має зустрітись, щоб їй довіряти.
-const BRACKET_MIN: usize = 2;
+const BRACKET_MIN: usize = 1;
 
 /// Переклади частин у квадратних дужках («left arm» → «ліва рука»), вивчені з перекладених рядків: рядок і переклад мають однакову кількість частин,
-/// частини ставляться одна проти одної; перемагає переклад, який бачили щонайменше двічі й частіше за інші. Лише Rust-версія.
+/// частини ставляться одна проти одної; перемагає переклад, який бачили частіше за інші (мітки на кшталт «[right arm]» однозначні й після одного рядка). Лише Rust-версія.
 pub fn learn_brackets(views: &[FileView], saved: &SavedProject, opts: FillOpts) -> IndexMap<String, String> {
     let mut votes: IndexMap<String, IndexMap<String, usize>> = IndexMap::new();
     for v in views {
@@ -509,4 +509,53 @@ pub fn repair_brackets(new_source: &str, old_source: &str, old_target: &str, loo
         chars.splice(gt[i].start + 1..gt[i].end, rep);
     }
     BracketRepair::Fixed(chars.into_iter().collect())
+}
+
+/// Підказки з «сусідніх» рядків (лише Rust-версія): порожній рядок «Ім'я [частина]» складається з перекладеного рядка з тим самим ім'ям і іншою частиною
+/// («Heartless one [head] → Безсерда [голова]» дає для «Heartless one [right arm]» «Безсерда [права рука]»), коли переклади обох частин відомі зі `brackets`.
+/// На відміну від збігу з пам'яті, не залежить від того, наскільки схожі рядки загалом: довга частина в дужках знижує схожість, а ім'я те саме.
+/// Повертає (файл, ключ, переклад).
+pub fn sibling_proposals(views: &[FileView], saved: &SavedProject, brackets: &IndexMap<String, String>, opts: FillOpts) -> Vec<(String, String, String)> {
+    let mut by_outside: IndexMap<String, Vec<(String, String)>> = IndexMap::new();
+    let empty = Default::default();
+    for v in views {
+        let ents = saved.files.get(&v.name).unwrap_or(&empty);
+        for u in &v.units {
+            let e = ents.get(&u.key);
+            if !trusted(e, opts.drafts) {
+                continue;
+            }
+            let target = &e.unwrap().target;
+            let (gs, gt) = (bracket_groups(&u.source), bracket_groups(target));
+            if gs.is_empty() || gs.len() != gt.len() {
+                continue;
+            }
+            let key = outside_brackets(&u.source, &gs);
+            if key.chars().any(|c| c.is_alphabetic()) {
+                by_outside.entry(key).or_default().push((u.source.clone(), target.clone()));
+            }
+        }
+    }
+    let lookup = |w: &str| brackets.get(w).cloned();
+    let mut out = Vec::new();
+    for v in views {
+        let ents = saved.files.get(&v.name).unwrap_or(&empty);
+        for u in &v.units {
+            if ents.get(&u.key).is_some_and(|e| !js::trim(&e.target).is_empty()) {
+                continue;
+            }
+            let gs = bracket_groups(&u.source);
+            if gs.is_empty() {
+                continue;
+            }
+            let Some(cands) = by_outside.get(&outside_brackets(&u.source, &gs)) else { continue };
+            for (os, ot) in cands.iter().take(8) {
+                if let BracketRepair::Fixed(t) = repair_brackets(&u.source, os, ot, &lookup) {
+                    out.push((v.name.clone(), u.key.clone(), t));
+                    break;
+                }
+            }
+        }
+    }
+    out
 }

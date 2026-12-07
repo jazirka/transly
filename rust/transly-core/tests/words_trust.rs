@@ -62,3 +62,34 @@ fn a_bracket_part_is_replaced_with_its_known_translation() {
     // керівні коди гри не вважаються частинами
     assert_eq!(repair_brackets("\\C[2]Hi", "\\C[3]Hi", "x", &l), BracketRepair::NotApplicable);
 }
+
+#[test]
+fn an_empty_row_is_composed_from_a_sibling_with_the_same_name() {
+    use transly_core::autofill::{learn_brackets, sibling_proposals, FillOpts};
+    use transly_core::project::{empty_project, FileView};
+    let mk = |rows: &[(&str, &str)]| -> (Vec<FileView>, transly_core::project::SavedProject) {
+        let mut saved = empty_project("t", "en", "uk");
+        let mut units = Vec::new();
+        let mut ents = indexmap::IndexMap::new();
+        for (i, (s, t)) in rows.iter().enumerate() {
+            let key = format!("k{i}");
+            units.push(serde_json::from_value::<transly_core::model::Unit>(serde_json::json!({"key": key, "source": s, "speaker": "", "kind": "name", "context": ""})).unwrap());
+            if !t.is_empty() {
+                ents.insert(key, serde_json::from_value::<transly_core::model::Entry>(serde_json::json!({"target": t, "status": "done", "mt": 1})).unwrap());
+            }
+        }
+        saved.files.insert("Actors.json".into(), ents);
+        (vec![FileView { name: "Actors.json".into(), units, label: None }], saved)
+    };
+    let (views, saved) = mk(&[
+        ("Heartless one [head]", "Безсерда [голова]"),
+        ("Guard [head]", "Вартовий [голова]"),
+        ("Guard [upper right arm part]", "Вартовий [верхня права частина руки]"),
+        ("Woodsman [upper right arm part]", "Лісник [верхня права частина руки]"),
+        ("Heartless one [upper right arm part]", ""),
+    ]);
+    let br = learn_brackets(&views, &saved, FillOpts { drafts: true });
+    assert_eq!(br.get("head").map(String::as_str), Some("голова"));
+    let out = sibling_proposals(&views, &saved, &br, FillOpts { drafts: true });
+    assert_eq!(out, vec![("Actors.json".to_string(), "k4".to_string(), "Безсерда [верхня права частина руки]".to_string())]);
+}

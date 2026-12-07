@@ -130,6 +130,21 @@ pub(crate) fn scroll_fade<R>(_out: &egui::scroll_area::ScrollAreaOutput<R>, _ui:
     // що не вміщаються цілком, не малюються (див. `whole_in`)
 }
 
+/// Позначка групи однакових рядків: «×6 ▾» (розгорнуто) чи «×6 ▸»; клік розгортає чи згортає. Повертає, чи клікнули.
+pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2, g: &state::SameGroup, tip: &str) -> bool {
+    let txt = format!("×{}", g.n);
+    let tg = ui.painter().layout_no_wrap(txt.clone(), mp(11.0), accent_text());
+    let w = tg.size().x + 8.0 + 14.0;
+    let r = Rect::from_min_size(pos2(right_mid.x - w, right_mid.y - 10.0), vec2(w, 20.0));
+    let resp = ui.interact(r, id, Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Однакові рядки: {} — {}", g.n, if g.open { "згорнути" } else { "розгорнути" })));
+    let fill = if resp.hovered() { theme::over(BG, accent(), 0.30) } else { theme::over(BG, accent(), 0.18) };
+    ui.painter().rect(r, CornerRadius::same(10), fill, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
+    ui.painter().galley(pos2(r.left() + 7.0, r.center().y - tg.size().y / 2.0), tg, accent_text());
+    icons::paint_rot(ui, Rect::from_center_size(pos2(r.right() - 9.0, r.center().y), vec2(8.0, 8.0)), "chev", accent_text(), if g.open { 0.0 } else { -std::f32::consts::FRAC_PI_2 });
+    resp.on_hover_text(tip).clicked()
+}
+
 /// Чи рядок цілком у видимій частині списку (інакше його не малюємо: без напівзрізаних літер, значків і підсвічувань).
 pub(crate) fn whole_in(ui: &egui::Ui, r: Rect) -> bool {
     let vis = ui.clip_rect();
@@ -2077,7 +2092,8 @@ impl App {
             }
             let total = self.st.visible_len(f);
             {
-                let all_on = total > 0 && self.checked.1.len() >= total && (0..total).all(|i| self.st.visible_at(f, i).is_some_and(|r| self.checked.1.contains(&r)));
+                let all_n = self.st.visible_all_len(f);
+                let all_on = all_n > 0 && self.checked.1.len() >= all_n && self.st.visible_all(f).iter().all(|r| self.checked.1.contains(r));
                 let c = pos2(hdr.left() + xs[0] + num_w / 2.0, hdr.center().y);
                 let resp = ui.interact(Rect::from_center_size(c, vec2(22.0, 22.0)), ui.id().with("selall"), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, all_on, "Вибрати всі видимі рядки"));
@@ -2086,7 +2102,7 @@ impl App {
                     if all_on {
                         self.checked.1.clear();
                     } else {
-                        self.checked.1 = (0..total).filter_map(|i| self.st.visible_at(f, i)).collect();
+                        self.checked.1 = self.st.visible_all(f).into_iter().collect();
                     }
                 }
             }
@@ -2183,6 +2199,7 @@ impl App {
                 area = area.vertical_scroll_offset(off.max(0.0));
             }
             let mut remeasured = false;
+            let mut group_toggle: Option<usize> = None;
             let area_out = area.show_viewport(ui, |ui, vp| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let origin = ui.cursor().min;
@@ -2307,7 +2324,18 @@ impl App {
                     } else {
                         paint_state(ui, pos2(rect.left() + xs[1] + 11.0, rect.top() + 17.0), st, bad_rows.contains(&r));
                     }
-                    ui.painter().with_clip_rect(col(2, key_w)).text(pos2(rect.left() + xs[2] + 8.0, rect.top() + 20.0), Align2::LEFT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
+                    // однакові рядки: у першого «×N ▾» (клік розгортає), у решти — смужка кольору теми зліва
+                    let gi = self.st.group_info(f, r);
+                    let head_chip = gi.is_some_and(|g| g.head == r);
+                    if gi.is_some_and(|g| g.head != r) {
+                        ui.painter().rect_filled(Rect::from_min_max(pos2(rect.left(), rect.top()), pos2(rect.left() + 3.0, rect.bottom() - 1.0)), CornerRadius::ZERO, accent_ring());
+                    }
+                    ui.painter().with_clip_rect(col(2, if head_chip { key_w - 50.0 } else { key_w })).text(pos2(rect.left() + xs[2] + 8.0, rect.top() + 20.0), Align2::LEFT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
+                    if let Some(g) = gi.filter(|g| g.head == r) {
+                        if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(rect.left() + xs[2] + key_w - 6.0, rect.top() + 17.0), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
+                            group_toggle = Some(r);
+                        }
+                    }
                     if who {
                         let name = self.st.speaker_of_row(f, r);
                         ui.painter().with_clip_rect(col(3, who_w)).text(pos2(rect.left() + xs[3] + 8.0, mid), Align2::LEFT_CENTER, name, ip(12.5), VIOLET);
@@ -2389,6 +2417,9 @@ impl App {
                 }
             });
             scroll_fade(&area_out, ui, BG);
+            if let Some(h) = group_toggle {
+                self.st.toggle_group(f, h);
+            }
             if remeasured {
                 ui.ctx().request_repaint();
             }
@@ -2539,13 +2570,18 @@ impl App {
                 scroll = scroll.vertical_scroll_offset((p as f32 * row_h - 3.0 * row_h).max(0.0));
             }
         }
+        let mut group_toggle: Option<usize> = None;
         let fade_out = scroll.show_rows(&mut lui, row_h, total, |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(0.0);
             for i in range {
                 let Some(r) = self.st.visible_at(f, i) else { continue };
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
-                let card = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 6.0), vec2(rect.width() - 12.0, 66.8));
+                // однакові рядки: перший у групі має позначку «×N ▾», решта (коли групу розгорнуто) зсунуті праворуч зі смужкою зліва
+                let gi = self.st.group_info(f, r);
+                let child = gi.is_some_and(|g| g.head != r);
+                let indent = if child { 16.0 } else { 0.0 };
+                let card = Rect::from_min_size(pos2(rect.left() + 6.0 + indent, rect.top() + 6.0), vec2(rect.width() - 12.0 - indent, 66.8));
                 // картка, що не вміщається у видиму частину списку цілком, не малюється (ні фон, ні текст, ні значки)
                 if !whole_in(ui, card) {
                     continue;
@@ -2553,6 +2589,9 @@ impl App {
                 let sel = self.st.row == Some(r);
                 let (src, tgt, st) = self.st.row_view(f, r);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, format!("{src} — {tgt}")));
+                if child {
+                    ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.top() + 4.0), vec2(2.0, 70.0)), CornerRadius::same(1), LINE);
+                }
                 if sel {
                     let (fill, ring) = self.chosen(Pane::Rows);
                     ui.painter().rect_filled(card, CornerRadius::same(8), fill);
@@ -2579,13 +2618,19 @@ impl App {
                 let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 8.0, card.bottom()));
                 let p = ui.painter().with_clip_rect(clip);
                 // довгий текст закінчується «…», а не обривається посеред слова
+                let chip_w = if gi.is_some_and(|g| g.head == r) { 56.0 } else { 0.0 };
                 let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
                 if seen(top + 18.15) {
                     p.text(pos2(tx, top + 18.15), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
                 }
-                let (t, c) = if tgt.is_empty() { ("—".to_string(), MUTE) } else { (fit_font(ui, &tgt.replace('\n', " / "), clip.width(), ip(12.5)), MUTE) };
+                let (t, c) = if tgt.is_empty() { ("—".to_string(), MUTE) } else { (fit_font(ui, &tgt.replace('\n', " / "), clip.width() - chip_w, ip(12.5)), MUTE) };
                 if seen(top + 35.65) {
                     p.text(pos2(tx, top + 35.65), Align2::LEFT_CENTER, t, ip(12.5), c);
+                }
+                if let Some(g) = gi.filter(|g| g.head == r) {
+                    if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(card.right() - 8.0, top + 35.65), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
+                        group_toggle = Some(r);
+                    }
                 }
                 if resp.clicked() {
                     self.st.row = Some(r);
@@ -2594,6 +2639,9 @@ impl App {
         });
         scroll_fade(&fade_out, &lui, BG);
         ui.allocate_rect(area, Sense::hover());
+        if let Some(h) = group_toggle {
+            self.st.toggle_group(f, h);
+        }
         // сторінки по 50 рядків: «‹ 13 / 14 ›»
         if pages <= 1 {
             return; // як у старому: одну сторінку без перемикача

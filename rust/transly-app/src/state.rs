@@ -188,6 +188,38 @@ struct Visible {
     key: (usize, u8, String, u64),
     rows: Vec<usize>,
     counts: [usize; 5],
+    /// Номер перерахунку: кеші груп і показаного порядку бачать, що рядки змінились.
+    gen: u64,
+}
+
+/// Групи однакових рядків файлу серед видимих: перший рядок групи (головний за порядком) і решта; перераховується разом із `Visible`.
+#[derive(Default)]
+struct GroupIdx {
+    gen: u64,
+    file: usize,
+    /// У порядку появи: (перший рядок, інші рядки з таким самим оригіналом).
+    list: Vec<(usize, Vec<usize>)>,
+    /// Рядок → (перший рядок групи, розмір групи) для рядків у групах із 2+ рядків.
+    info: std::collections::HashMap<usize, (usize, usize)>,
+}
+
+/// Порядок, у якому рядки показуються: групи згорнуті до першого рядка, розгорнуті — з рештою одразу під ним.
+#[derive(Default)]
+struct Disp {
+    key: (u64, usize, u64, Option<usize>),
+    rows: Vec<usize>,
+    /// Розгорнуті групи (перші рядки).
+    open: std::collections::HashSet<usize>,
+    sorted: bool,
+    pos: std::collections::HashMap<usize, usize>,
+}
+
+/// Що відомо про групу, до якої входить рядок.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SameGroup {
+    pub head: usize,
+    pub n: usize,
+    pub open: bool,
 }
 
 /// Кеш приміток QA файлу: (файл, rev) і примітки (рядок, текст, помилка?).
@@ -279,6 +311,12 @@ pub struct AppState {
     /// Збільшується при кожній правці: за ним скидаються кеші.
     pub rev: u64,
     vis: std::cell::RefCell<Visible>,
+    gidx: std::cell::RefCell<GroupIdx>,
+    disp: std::cell::RefCell<Disp>,
+    /// Групувати однакові рядки списку й таблиці (за замовчуванням так).
+    pub group_same: bool,
+    group_open: std::collections::HashSet<(usize, usize)>,
+    group_ver: u64,
     roots: Roots,
     picked: Picked,
     pub project: Option<SavedProject>,
@@ -297,7 +335,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -1159,7 +1197,8 @@ impl AppState {
             return;
         }
         let q = self.search.to_lowercase();
-        let mut v = Visible { key, ..Default::default() };
+        let gen = self.vis.borrow().gen + 1;
+        let mut v = Visible { key, gen, ..Default::default() };
         let in_group: Option<std::collections::HashSet<String>> = self.group_filter.as_ref().and_then(|id| {
             let p = self.project.as_ref()?;
             let data = transly_core::groups::GroupData::of(p);
@@ -1221,26 +1260,168 @@ impl AppState {
         *self.vis.borrow_mut() = v;
     }
 
+    /// Групи однакових рядків серед видимих рядків файлу (кеш за номером перерахунку).
+    fn refresh_groups(&self, f: usize) {
+        self.refresh_visible(f);
+        let gen = self.vis.borrow().gen;
+        {
+            let g = self.gidx.borrow();
+            if g.gen == gen && g.file == f && gen != 0 {
+                return;
+            }
+        }
+        let vis = self.vis.borrow();
+        let mut first: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        let mut list: Vec<(usize, Vec<usize>)> = Vec::new();
+        for &r in &vis.rows {
+            let src = self.unit(f, r).map(|u| u.source.as_str()).unwrap_or("");
+            if src.trim().is_empty() {
+                list.push((r, Vec::new()));
+                continue;
+            }
+            match first.get(src) {
+                Some(&i) => list[i].1.push(r),
+                None => {
+                    first.insert(src, list.len());
+                    list.push((r, Vec::new()));
+                }
+            }
+        }
+        let mut info = std::collections::HashMap::new();
+        for (head, kids) in &list {
+            if !kids.is_empty() {
+                let n = kids.len() + 1;
+                info.insert(*head, (*head, n));
+                for k in kids {
+                    info.insert(*k, (*head, n));
+                }
+            }
+        }
+        *self.gidx.borrow_mut() = GroupIdx { gen, file: f, list, info };
+    }
+
+    /// Порядок показу з урахуванням груп (лише коли групування ввімкнено).
+    fn refresh_disp(&self, f: usize) {
+        self.refresh_groups(f);
+        let gen = self.vis.borrow().gen;
+        let key = (gen, f, self.group_ver, self.row);
+        if self.disp.borrow().key == key && self.disp.borrow().rows.len() + self.disp.borrow().open.len() > 0 {
+            return;
+        }
+        let g = self.gidx.borrow();
+        let sel_head = self.row.and_then(|r| g.info.get(&r)).filter(|(h, _)| Some(*h) != self.row).map(|(h, _)| *h);
+        let mut d = Disp { key, ..Default::default() };
+        d.rows.reserve(self.vis.borrow().rows.len());
+        for (head, kids) in &g.list {
+            d.rows.push(*head);
+            if !kids.is_empty() && (self.group_open.contains(&(f, *head)) || sel_head == Some(*head)) {
+                d.open.insert(*head);
+                d.rows.extend(kids.iter().copied());
+            }
+        }
+        d.sorted = d.rows.windows(2).all(|w| w[0] < w[1]);
+        if !d.sorted {
+            d.pos = d.rows.iter().enumerate().map(|(i, r)| (*r, i)).collect();
+        }
+        *self.disp.borrow_mut() = d;
+    }
+
     pub fn visible_len(&self, f: usize) -> usize {
+        if self.group_same {
+            self.refresh_disp(f);
+            return self.disp.borrow().rows.len();
+        }
         self.refresh_visible(f);
         self.vis.borrow().rows.len()
     }
 
-    /// Де рядок `r` серед видимих рядків файлу (до чого прокручувати таблицю); `None`, коли його фільтр ховає.
+    /// Де рядок `r` серед показаних рядків файлу (до чого прокручувати таблицю); `None`, коли його фільтр ховає чи він у згорнутій групі.
     pub fn visible_pos(&self, f: usize, r: usize) -> Option<usize> {
+        if self.group_same {
+            self.refresh_disp(f);
+            let d = self.disp.borrow();
+            return if d.sorted { d.rows.binary_search(&r).ok() } else { d.pos.get(&r).copied() };
+        }
         self.refresh_visible(f);
         self.vis.borrow().rows.binary_search(&r).ok()
     }
 
-    /// Видимі рядки файлу одним зрізом (за зростанням номерів): для проходу по всіх, без звернення до кешу на кожен рядок.
+    /// Показані рядки файлу одним зрізом: для проходу по всіх, без звернення до кешу на кожен рядок.
     pub fn with_visible<R>(&self, f: usize, g: impl FnOnce(&[usize]) -> R) -> R {
+        if self.group_same {
+            self.refresh_disp(f);
+            return g(&self.disp.borrow().rows);
+        }
         self.refresh_visible(f);
         g(&self.vis.borrow().rows)
     }
 
     pub fn visible_at(&self, f: usize, i: usize) -> Option<usize> {
+        if self.group_same {
+            self.refresh_disp(f);
+            return self.disp.borrow().rows.get(i).copied();
+        }
         self.refresh_visible(f);
         self.vis.borrow().rows.get(i).copied()
+    }
+
+    /// Усі рядки файлу, що проходять фільтр і пошук (разом із прихованими у згорнутих групах): для «позначити все».
+    pub fn visible_all(&self, f: usize) -> Vec<usize> {
+        self.refresh_visible(f);
+        self.vis.borrow().rows.clone()
+    }
+
+    /// Скільки рядків файлу проходить фільтр і пошук (разом із прихованими в згорнутих групах).
+    pub fn visible_all_len(&self, f: usize) -> usize {
+        self.refresh_visible(f);
+        self.vis.borrow().rows.len()
+    }
+
+    /// До якої групи однакових рядків належить рядок (коли групування ввімкнено й групу видно).
+    pub fn group_info(&self, f: usize, r: usize) -> Option<SameGroup> {
+        if !self.group_same {
+            return None;
+        }
+        self.refresh_disp(f);
+        let (head, n) = *self.gidx.borrow().info.get(&r)?;
+        Some(SameGroup { head, n, open: self.disp.borrow().open.contains(&head) })
+    }
+
+    /// Розгортає чи згортає групу з першим рядком `head`. Згортаючи групу, у якій вибрано один із прихованих рядків, вибір переходить на перший.
+    pub fn toggle_group(&mut self, f: usize, head: usize) {
+        let key = (f, head);
+        let was_open = self.group_info(f, head).is_some_and(|g| g.open);
+        if was_open {
+            self.group_open.remove(&key);
+            if self.row.is_some_and(|r| r != head && self.gidx.borrow().info.get(&r).is_some_and(|(h, _)| *h == head)) {
+                self.row = Some(head);
+            }
+        } else {
+            self.group_open.insert(key);
+        }
+        self.group_ver += 1;
+    }
+
+    /// Розгортає чи згортає всі групи файлу.
+    pub fn set_all_groups(&mut self, f: usize, open: bool) {
+        self.refresh_groups(f);
+        let heads: Vec<usize> = self.gidx.borrow().list.iter().filter(|(_, k)| !k.is_empty()).map(|(h, _)| *h).collect();
+        for h in heads {
+            if open {
+                self.group_open.insert((f, h));
+            } else {
+                self.group_open.remove(&(f, h));
+            }
+        }
+        if !open {
+            if let Some(r) = self.row {
+                let head = self.gidx.borrow().info.get(&r).map(|(h, _)| *h);
+                if let Some(h) = head {
+                    self.row = Some(h);
+                }
+            }
+        }
+        self.group_ver += 1;
     }
 
     /// Скільки рядків файлу в кожному фільтрі (за порядком `Filter::ALL`; пошук враховується).

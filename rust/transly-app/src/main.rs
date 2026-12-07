@@ -1872,6 +1872,23 @@ impl App {
                 ui.close_menu();
             }
             menu_sep(ui);
+            if mi(ui, if self.st.group_same { "Не групувати однакові рядки" } else { "Групувати однакові рядки" }, self.st.is_open()).on_hover_text("Рядки з таким самим оригіналом складаються в групу «×N»: у списку й таблиці видно один, решту можна розгорнути").clicked() {
+                self.st.group_same = !self.st.group_same;
+                ui.close_menu();
+            }
+            if self.st.group_same {
+                if let Some(f) = self.st.file {
+                    if mi(ui, "Розгорнути всі групи", self.st.is_open()).clicked() {
+                        self.st.set_all_groups(f, true);
+                        ui.close_menu();
+                    }
+                    if mi(ui, "Згорнути всі групи", self.st.is_open()).clicked() {
+                        self.st.set_all_groups(f, false);
+                        ui.close_menu();
+                    }
+                }
+            }
+            menu_sep(ui);
             if mi(ui, if self.chrome_own { "Системний заголовок вікна" } else { "Власний заголовок вікна" }, true).on_hover_text("Смуга з кнопками «Згорнути», «Розгорнути» і «Закрити»: своя в застосунку чи системна від Windows").clicked() {
                 let ctx = ui.ctx().clone();
                 self.toggle_chrome(&ctx);
@@ -6779,6 +6796,77 @@ mod ui_tests {
         h.state_mut().rail = 2;
         h.state_mut().scene_mode = true;
         shot(&mut h, "ie2-scene");
+    }
+
+    /// Однакові рядки складаються в групу: у списку й таблиці видно один, групу можна розгорнути; вибраний прихований рядок розгортає групу.
+    #[test]
+    fn identical_rows_fold_into_a_group_that_opens_and_closes() {
+        let base = std::env::temp_dir().join(format!("transly-groups-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let items: Vec<String> = ["Potion", "Ether", "Potion", "Elixir", "Potion", "Ether"].iter().enumerate().map(|(i, n)| format!(r#"{{"id":{},"name":"{n}","description":"d{}","iconIndex":0,"note":""}}"#, i + 1, i + 1)).collect();
+        std::fs::write(root.join("data").join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let all = app.st.row_count(0);
+        assert_eq!(all, 12);
+        // 12 рядків: імена Potion×3, Ether×2, Elixir, а опис кожного різний
+        let potion = (0..all).filter(|r| app.st.source_of(0, *r) == "Potion").collect::<Vec<_>>();
+        assert_eq!(potion.len(), 3);
+        assert_eq!(app.st.visible_len(0), all - 2 - 1, "групи згорнуті до першого рядка: Potion −2, Ether −1");
+        let g = app.st.group_info(0, potion[0]).unwrap();
+        assert_eq!((g.head, g.n, g.open), (potion[0], 3, false));
+        assert!(app.st.visible_pos(0, potion[1]).is_none(), "копія у згорнутій групі не в списку");
+        app.st.toggle_group(0, potion[0]);
+        assert_eq!(app.st.visible_len(0), all - 1, "розгорнута група Potion повертає два рядки");
+        assert_eq!(app.st.visible_pos(0, potion[1]), Some(app.st.visible_pos(0, potion[0]).unwrap() + 1), "копії одразу під першим");
+        app.st.toggle_group(0, potion[0]);
+        assert_eq!(app.st.visible_len(0), all - 3);
+        // вибір прихованої копії розгортає групу, а згортання повертає вибір на перший рядок
+        app.st.row = Some(potion[2]);
+        assert!(app.st.group_info(0, potion[2]).unwrap().open && app.st.visible_pos(0, potion[2]).is_some());
+        app.st.toggle_group(0, potion[0]);
+        assert_eq!(app.st.row, Some(potion[0]), "група згорнулась, вибір на першому рядку");
+        // вимкнене групування повертає всі рядки
+        app.st.group_same = false;
+        assert_eq!(app.st.visible_len(0), all);
+        assert!(app.st.group_info(0, potion[0]).is_none());
+        assert_eq!(app.st.visible_all_len(0), all);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Знімки груп однакових рядків: `TRANSLY_SHOTS=<тека> cargo test -p transly-app groups_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn groups_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-groups-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let names = ["Potion", "Ether", "Potion", "Elixir", "Potion", "Ether", "Potion", "Antidote"];
+        let items: Vec<String> = names.iter().enumerate().map(|(i, n)| format!(r#"{{"id":{},"name":"{n}","description":"d{}","iconIndex":0,"note":""}}"#, i + 1, i + 1)).collect();
+        std::fs::write(root.join("data").join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let first = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Potion").unwrap();
+        let _ = app.st.submit(0, first, "Зілля");
+        app.st.row = Some(first);
+        app.focus = true;
+        app.rail = 1;
+        app.left_both = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("g1-collapsed.png")).unwrap();
+        h.state_mut().st.toggle_group(0, first);
+        h.state_mut().focus = false;
+        h.state_mut().rail = 0;
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("g2-table-open.png")).unwrap();
     }
 
     /// Знімок меню запуску (конфігурації й стан збірки): `TRANSLY_SHOTS=<тека> cargo test -p transly-app cfg_menu_shot -- --ignored`.

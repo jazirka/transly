@@ -1448,7 +1448,9 @@ impl App {
     fn welcome(&mut self, ui: &mut egui::Ui) {
         let area = ui.max_rect();
         let w = 460.0_f32.min(area.width() - 48.0);
-        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(area.center() - vec2(0.0, 20.0), vec2(w, 200.0))));
+        let n_recent = self.st.recent.len().min(5);
+        let h = 190.0 + if n_recent > 0 { 46.0 + 34.0 * n_recent as f32 } else { 0.0 };
+        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(area.center() - vec2(0.0, 20.0), vec2(w, h))));
         cui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
             ui.label(RichText::new("Відкрийте гру").size(crate::theme::snap(16.0)).strong().color(TEXT));
@@ -1468,7 +1470,31 @@ impl App {
                     }
                 }
             });
-            ui.label(RichText::new("Ctrl+K — пошук, F1–F3 — режими").size(crate::theme::snap(11.0)).color(DIM));
+            ui.label(RichText::new("Можна й перетягнути папку гри на це вікно. Ctrl+K — пошук, F1–F3 — режими").size(crate::theme::snap(11.0)).color(DIM));
+            let recent: Vec<std::path::PathBuf> = self.st.recent.iter().take(5).cloned().collect();
+            if !recent.is_empty() {
+                ui.add_space(14.0);
+                let (cap, _) = ui.allocate_exact_size(vec2(w, 14.0), Sense::hover());
+                ui.painter().text(pos2(cap.left() + 12.0, cap.center().y), Align2::LEFT_CENTER, "НЕДАВНІ ІГРИ", ip(11.0), MUTE);
+                let mut open: Option<std::path::PathBuf> = None;
+                for p in &recent {
+                    let (r, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Недавня гра: {}", crate::state::game_title(p))));
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r, CornerRadius::same(R2), over_color(BG, Color32::WHITE, 0.06));
+                    }
+                    ui.painter().text(pos2(r.left() + 12.0, r.top() + 11.0), Align2::LEFT_CENTER, crate::state::game_title(p), ip(13.0), TEXT);
+                    let g = ui.painter().layout_no_wrap(p.to_string_lossy().to_string(), ip(11.0), DIM);
+                    let clip = ui.painter().with_clip_rect(r.shrink2(vec2(12.0, 0.0)));
+                    clip.galley(pos2(r.left() + 12.0, r.bottom() - 9.0 - g.size().y / 2.0), g, DIM);
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        open = Some(p.clone());
+                    }
+                }
+                if let Some(p) = open {
+                    self.open_dir(&p);
+                }
+            }
         });
     }
 

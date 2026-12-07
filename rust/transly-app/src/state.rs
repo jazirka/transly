@@ -245,6 +245,8 @@ type BuildPrev = Option<(u64, [bool; 3], Result<(usize, usize, usize), String>)>
 pub type QaRuleRow = (String, String, String, String, usize, usize);
 
 pub struct AppState {
+    /// Недавні ігри (нові спереду, не більше `RECENT_MAX`): список у меню «Файл» і на порожньому екрані.
+    pub recent: Vec<PathBuf>,
     /// Чи має файл картинки гри (мініатюри в таблиці): рахується раз на файл.
     pics_files: std::cell::RefCell<std::collections::HashMap<usize, bool>>,
     build_prev: std::cell::RefCell<BuildPrev>,
@@ -335,7 +337,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -393,6 +395,46 @@ pub(crate) fn read_last_game(path: &Path) -> Option<PathBuf> {
 pub(crate) fn write_last_game(path: &Path, dir: &Path) {
     let _ = std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")));
     let _ = std::fs::write(path, dir.to_string_lossy().as_bytes());
+}
+
+/// Назва гри для списків: за текою («MyGame/data» → «MyGame»).
+pub(crate) fn game_title(dir: &Path) -> String {
+    let n = name_from_folder(&dir.to_string_lossy());
+    if n.is_empty() { dir.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default() } else { n }
+}
+
+/// Скільки недавніх ігор пам'ятаємо.
+pub(crate) const RECENT_MAX: usize = 8;
+
+/// Недавні ігри з файлу `path` (по теці в рядку): лише наявні теки, без повторів.
+pub(crate) fn read_recent(path: &Path) -> Vec<PathBuf> {
+    let t = std::fs::read_to_string(path).unwrap_or_default();
+    let mut out: Vec<PathBuf> = Vec::new();
+    for l in t.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let p = PathBuf::from(l);
+        if p.is_dir() && !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out.truncate(RECENT_MAX);
+    out
+}
+
+/// Ставить `dir` першою в списку недавніх (без повторів, не більше `RECENT_MAX`).
+pub(crate) fn bump_recent(list: &mut Vec<PathBuf>, dir: &Path) {
+    list.retain(|p| p != dir);
+    list.insert(0, dir.to_path_buf());
+    list.truncate(RECENT_MAX);
+}
+
+pub(crate) fn write_recent(path: &Path, list: &[PathBuf]) {
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")));
+    let _ = std::fs::write(path, list.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n"));
+}
+
+/// Недавні ігри з теки даних програми (у тестах їх немає).
+pub(crate) fn recent_games() -> Vec<PathBuf> {
+    local_file("recent-games.txt").map(|p| read_recent(&p)).unwrap_or_default()
 }
 
 /// Остання відкрита гра в теці даних програми (у тестах її немає).
@@ -943,6 +985,10 @@ impl AppState {
     }
 
     pub fn open_game(&mut self, dir: &Path) -> Result<usize, String> {
+        // правки, ще не записані автозбереженням, не губляться при переході до іншої гри; не вдалося зберегти — нічого не відкриваємо
+        if self.project.is_some() && self.dirty {
+            self.save_project().map_err(|e| format!("Поточний проєкт не вдалося зберегти ({e}); нову гру не відкрито, щоб не втратити правки"))?;
+        }
         let d = dir.to_string_lossy().to_string();
         let name = name_from_folder(&d);
         let name = if name.is_empty() { "Новий проєкт".to_string() } else { name };
@@ -1042,6 +1088,10 @@ impl AppState {
         self.dir = Some(dir.to_path_buf());
         if let Some(p) = local_file("last-game.txt") {
             write_last_game(&p, dir);
+        }
+        bump_recent(&mut self.recent, dir);
+        if let Some(p) = local_file("recent-games.txt") {
+            write_recent(&p, &self.recent);
         }
         self.file = if n > 0 { Some(0) } else { None };
         self.session_start = now_ms();
@@ -4321,6 +4371,46 @@ mod tests {
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Hero","nickname":"","profile":"Brave","note":""}]"#).unwrap();
         data
+    }
+
+    /// Недавні ігри: нова спереду, повторів нема, зниклі теки відпадають, не більше восьми.
+    #[test]
+    fn recent_games_keep_the_newest_first_without_repeats() {
+        let base = std::env::temp_dir().join(format!("transly-app-recent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dirs: Vec<PathBuf> = (0..10).map(|i| { let d = base.join(format!("g{i}")); std::fs::create_dir_all(&d).unwrap(); d }).collect();
+        let mut list = Vec::new();
+        for d in &dirs {
+            bump_recent(&mut list, d);
+        }
+        bump_recent(&mut list, &dirs[3]);
+        assert_eq!(list.len(), RECENT_MAX);
+        assert_eq!(list[0], dirs[3]);
+        assert_eq!(list.iter().filter(|p| **p == dirs[3]).count(), 1);
+        let file = base.join("recent.txt");
+        write_recent(&file, &list);
+        std::fs::remove_dir_all(&dirs[9]).unwrap();
+        let back = read_recent(&file);
+        assert!(!back.contains(&dirs[9]), "зниклу теку не показуємо");
+        assert_eq!(back[0], dirs[3]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Відкриття іншої гри не губить правки, зроблені менш ніж за 20 с до того (автозбереження ще не спрацювало).
+    #[test]
+    fn opening_another_game_saves_the_unsaved_edits_first() {
+        let base = std::env::temp_dir().join(format!("transly-app-switch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let a = game(&base.join("a"));
+        let b = game(&base.join("b"));
+        let mut s = AppState::default();
+        s.open_game(&a).unwrap();
+        s.edit(0, 0, "Герой");
+        assert!(s.dirty);
+        s.open_game(&b).unwrap();
+        s.open_game(&a).unwrap();
+        assert_eq!(s.entry(0, 0).unwrap().target, "Герой", "переклад пережив перемикання між іграми");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

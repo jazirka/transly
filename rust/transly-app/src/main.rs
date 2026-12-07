@@ -1339,12 +1339,57 @@ impl App {
             }
         }
         if !ctx.wants_keyboard_input() {
+            // Shift+↑/↓ тягне виділення від рядка, з якого почали (як у файлових менеджерах); Ctrl+A — усі видимі рядки; Esc знімає виділення
+            let shift_step = if ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::ArrowDown)) {
+                Some(1)
+            } else if ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::ArrowUp)) {
+                Some(-1)
+            } else {
+                None
+            };
+            if let (Some(d), Some(f)) = (shift_step, self.st.file) {
+                let pos_of = |st: &AppState, r: Option<usize>| r.and_then(|r| st.visible_pos(f, r));
+                let from = pos_of(&self.st, self.st.row);
+                let anchor = if self.checked.0 == f && !self.checked.1.is_empty() { self.sel_last.or(from) } else { from };
+                self.st.step_row(d);
+                if let (Some(a), Some(b)) = (anchor, pos_of(&self.st, self.st.row)) {
+                    let (lo, hi) = (a.min(b), a.max(b));
+                    self.checked = (f, (lo..=hi).filter_map(|p| self.st.visible_at(f, p)).collect());
+                    self.sel_last = Some(a);
+                }
+            }
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown)) {
                 self.st.step_row(1);
             }
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp)) {
                 self.st.step_row(-1);
             }
+            if let Some(f) = self.st.file.filter(|_| !self.any_dialog() && self.st.is_open()) {
+                if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::A))) {
+                    self.checked = (f, self.st.visible_all(f).into_iter().collect());
+                }
+                if !self.checked.1.is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                    self.checked.1.clear();
+                }
+            }
+        }
+        // папка гри (чи файл усередині неї), перетягнута на вікно, відкривається, як із «Відкрити гру…»
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        if let Some(p) = dropped.first() {
+            let dir = if p.is_dir() { Some(p.clone()) } else { p.parent().map(|d| d.to_path_buf()) };
+            if let Some(dir) = dir {
+                self.open_dir(&dir);
+            }
+        }
+        if ctx.input(|i| !i.raw.hovered_files.is_empty()) {
+            let r = ctx.screen_rect();
+            egui::Area::new(egui::Id::new("drop-hint")).order(egui::Order::Tooltip).fixed_pos(r.min).interactable(false).show(ctx, |ui| {
+                ui.painter().rect_filled(r, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(0x0b, 0x0c, 0x0e, 200));
+                let inner = r.shrink(24.0);
+                ui.painter().rect_stroke(inner, CornerRadius::same(R3), Stroke::new(2.0_f32, accent_ring()), StrokeKind::Inside);
+                ui.painter().text(r.center() - vec2(0.0, 10.0), Align2::CENTER_CENTER, "Відпустіть, щоб відкрити гру", ipw(18.0, 600), TEXT);
+                ui.painter().text(r.center() + vec2(0.0, 16.0), Align2::CENTER_CENTER, "Папка гри (для RPG Maker — «data»)", ip(13.0), MUTE);
+            });
         }
     }
 
@@ -1504,6 +1549,23 @@ impl App {
             if mi(ui, "Відкрити гру…", true).clicked() {
                 self.open_dialog();
                 ui.close_menu();
+            }
+            let recent: Vec<std::path::PathBuf> = self.st.recent.iter().filter(|p| self.st.dir.as_deref() != Some(p.as_path())).cloned().collect();
+            if !recent.is_empty() {
+                let mut open: Option<std::path::PathBuf> = None;
+                ui.menu_button("Недавні ігри", |ui| {
+                    menu_style(ui);
+                    for p in &recent {
+                        if mi(ui, state::game_title(p), true).on_hover_text(p.to_string_lossy()).clicked() {
+                            open = Some(p.clone());
+                            ui.close_menu();
+                        }
+                    }
+                });
+                if let Some(p) = open {
+                    self.open_dir(&p);
+                    ui.close_menu();
+                }
             }
             if mi(ui, "Зберегти проєкт", self.st.is_open()).clicked() {
                 self.message = self.st.save_project().map(|p| format!("Збережено: {p}")).unwrap_or_else(|e| e);
@@ -2235,13 +2297,19 @@ impl App {
 
     fn open_dialog(&mut self) {
         if let Some(dir) = rfd::FileDialog::new().set_title("Оберіть папку гри (data)").pick_folder() {
-            self.message = match self.st.open_game(&dir) {
-                Ok(n) => format!("Відкрито: {n} файлів із текстом{}", if self.st.last_note.is_empty() { String::new() } else { format!(". {}", self.st.last_note) }),
-                Err(e) => e,
-            };
-            self.draft_for = None;
+            self.open_dir(&dir);
         }
-    
+    }
+
+    /// Відкриває гру з теки (із діалогу, зі списку недавніх чи перетягнуту на вікно).
+    fn open_dir(&mut self, dir: &std::path::Path) {
+        self.message = match self.st.open_game(dir) {
+            Ok(n) => format!("Відкрито: {n} файлів із текстом{}", if self.st.last_note.is_empty() { String::new() } else { format!(". {}", self.st.last_note) }),
+            Err(e) => e,
+        };
+        self.draft_for = None;
+        self.checked = (usize::MAX, Default::default());
+        self.cell_edit = None;
     }
 
     fn statusbar(&mut self, ctx: &egui::Context) {
@@ -4018,7 +4086,7 @@ impl App {
         let mut open = true;
         dlg("Гарячі клавіші").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             egui::Grid::new("keys").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
-                for (k, what) in [("Ctrl+Enter", "надіслати рядок і перейти до наступного"), ("Ctrl+S", "зберегти проєкт"), ("F1 / F2 / F3", "режими «Таблиця» / «Редагування» / «Сцена»"), ("F4", "екран «Глосарій»"), ("↑ / ↓", "попередній / наступний рядок (поки не набираєте текст)"), ("Ctrl+F", "пошук у вікні, де ви працюєте"), ("/", "пошук і фільтри таблиці")] {
+                for (k, what) in [("Ctrl+Enter", "надіслати рядок і перейти до наступного"), ("Ctrl+S", "зберегти проєкт"), ("F1 / F2 / F3", "режими «Таблиця» / «Редагування» / «Сцена»"), ("F4", "екран «Глосарій»"), ("↑ / ↓", "попередній / наступний рядок (поки не набираєте текст)"), ("Shift+↑ / ↓", "виділити кілька рядків підряд"), ("Ctrl+A", "виділити всі видимі рядки таблиці"), ("Esc", "зняти виділення рядків"), ("Ctrl+F", "пошук у вікні, де ви працюєте"), ("/", "пошук і фільтри таблиці")] {
                     ui.label(RichText::new(k).monospace().color(TEXT));
                     ui.label(RichText::new(what).color(MUTE));
                     ui.end_row();
@@ -7287,6 +7355,72 @@ mod ui_tests {
         assert!(q.get("quotes").is_none(), "{q}");
     }
 
+    /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.
+    #[test]
+    fn rows_are_selected_with_the_keyboard() {
+        let data = game("kbselect");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let sh = egui::Modifiers::SHIFT;
+        press(&mut h, sh, egui::Key::ArrowDown);
+        h.run();
+        press(&mut h, sh, egui::Key::ArrowDown);
+        h.run();
+        let mut got: Vec<usize> = h.state().checked.1.iter().copied().collect();
+        got.sort();
+        assert_eq!(got, [0, 1, 2], "{:?}", h.state().checked);
+        press(&mut h, sh, egui::Key::ArrowUp);
+        h.run();
+        let mut got: Vec<usize> = h.state().checked.1.iter().copied().collect();
+        got.sort();
+        assert_eq!(got, [0, 1], "назад по тому ж якорі виділення стискається");
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+        h.run();
+        assert!(h.state().checked.1.is_empty(), "Esc знімає виділення");
+        press(&mut h, egui::Modifiers::COMMAND, egui::Key::A);
+        h.run();
+        assert_eq!(h.state().checked.1.len(), 4, "Ctrl+A — усі видимі рядки");
+        // у текстовому полі Ctrl+A лишається звичайним виділенням тексту
+        h.state_mut().checked.1.clear();
+    }
+
+    /// Папка гри, перетягнута на вікно, відкривається; недавні ігри стоять на порожньому екрані й у меню «Файл».
+    #[test]
+    fn a_dropped_folder_opens_and_recent_games_are_listed() {
+        let a = game("dropa");
+        let b = game("dropb");
+        let mut app = App::default();
+        app.st.open_game(&a).unwrap();
+        let mut h = harness(app);
+        h.run();
+        h.input_mut().dropped_files.push(egui::DroppedFile { path: Some(b.clone()), ..Default::default() });
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.dir.as_deref(), Some(b.as_path()), "перетягнута папка відкрилась");
+        assert_eq!(h.state().st.recent.first(), Some(&b));
+        assert_eq!(h.state().st.recent.get(1), Some(&a));
+        // файл усередині теки гри відкриває цю теку
+        h.input_mut().dropped_files.push(egui::DroppedFile { path: Some(a.join("Actors.json")), ..Default::default() });
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.dir.as_deref(), Some(a.as_path()));
+        // порожній екран пропонує недавні
+        let mut app2 = App::default();
+        app2.st.recent = vec![a.clone(), b.clone()];
+        let mut h2 = harness(app2);
+        h2.run();
+        h2.run();
+        // назви обох ігор збігаються («MyGame»): друга в списку — b
+        h2.get_all_by_label(&format!("Недавня гра: {}", crate::state::game_title(&b))).nth(1).unwrap().click();
+        h2.run();
+        h2.run();
+        assert_eq!(h2.state().st.dir.as_deref(), Some(b.as_path()));
+    }
+
     /// Відкриті меню стрічки (Файл, Перехід, Вигляд, Інструменти) і вікно фільтрів: `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_menus -- --ignored`.
     #[test]
     #[ignore]
@@ -7355,7 +7489,11 @@ mod ui_tests {
             let mut h = Harness::builder().with_size(egui::vec2(w, hh)).build_state(|ctx, app: &mut App| {
                 theme::apply(ctx);
                 app.frame(ctx);
-            }, App::default());
+            }, {
+                let mut app = App::default();
+                app.st.recent = vec![game("e1"), game("e2"), game("e3")];
+                app
+            });
             h.run();
             h.run();
             h.render().unwrap().save(out.join(format!("e-{}x{}.png", w as i32, hh as i32))).unwrap();

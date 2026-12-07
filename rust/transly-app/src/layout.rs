@@ -173,6 +173,25 @@ pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2,
     resp.on_hover_text(tip).clicked()
 }
 
+/// Ширина позначки групи «×N ▾» (та сама, що малює `group_chip`).
+pub(crate) fn group_chip_w(ui: &egui::Ui, g: &state::SameGroup) -> f32 {
+    ui.painter().layout_no_wrap(format!("×{}", g.n), mp(11.0), accent_text()).size().x + 8.0 + 14.0
+}
+
+/// З'єднувач групи однакових рядків: тонка лінія кольору теми під позначкою «×N» (на її боці) від неї вниз через рядки групи;
+/// в останнього рядка вона завертає до тексту. Раніше лінія стояла з протилежного боку, і зв'язок між позначкою й рядками не читався.
+/// `cx` — вісь позначки, `chip_bottom` — низ позначки в головному рядку (`None` для рядків-копій).
+pub(crate) fn group_link(ui: &egui::Ui, cx: f32, rect: Rect, chip_bottom: Option<f32>, last: bool) {
+    let st = Stroke::new(1.5_f32, accent_ring());
+    let top = chip_bottom.unwrap_or(rect.top());
+    if last && chip_bottom.is_none() {
+        ui.painter().line_segment([pos2(cx, top), pos2(cx, rect.center().y)], st);
+        ui.painter().line_segment([pos2(cx, rect.center().y), pos2(cx - 8.0, rect.center().y)], st);
+    } else {
+        ui.painter().line_segment([pos2(cx, top), pos2(cx, rect.bottom())], st);
+    }
+}
+
 /// Текст клітинки, обмежений `max_rows` рядками (`…` у кінці, коли не вміщається).
 pub(crate) fn clamp_lines(text: String, font: egui::FontId, color: Color32, width: f32, max_rows: usize, italics: bool) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::default();
@@ -2479,10 +2498,15 @@ impl App {
                     } else {
                         paint_state(ui, pos2(rect.left() + xs[1] + 11.0, rect.top() + 17.0), st, bad_rows.contains(&r));
                     }
-                    // однакові рядки: у першого «×N ▾» (клік розгортає), у решти — смужка кольору теми зліва
+                    // однакові рядки: у першого «×N ▾» (клік розгортає), а від позначки вниз через решту йде лінія кольору теми (на тому ж боці)
                     let gi = self.st.group_info(f, r);
-                    if gi.is_some_and(|g| g.head != r) {
-                        ui.painter().rect_filled(Rect::from_min_max(pos2(rect.left(), rect.top()), pos2(rect.left() + 3.0, rect.bottom() - 1.0)), CornerRadius::ZERO, accent_ring());
+                    if let Some(g) = gi.filter(|g| g.open && g.n > 1) {
+                        let cx = rect.left() + xs[4] + src_w - 6.0 - group_chip_w(ui, &g) / 2.0;
+                        if g.head != r {
+                            group_link(ui, cx, rect, None, self.group_last(f, r, &g));
+                        } else {
+                            group_link(ui, cx, rect, Some(rect.top() + 17.0 + 10.0), false);
+                        }
                     }
                     if key_w > 0.0 {
                         ui.painter().clip_in(col(2, key_w)).text(pos2(rect.left() + xs[2] + 8.0, rect.top() + 20.0), Align2::LEFT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
@@ -2713,8 +2737,13 @@ impl App {
         let sel = self.st.row == Some(r);
         let (src, tgt, st) = self.st.row_view(f, r);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, format!("{src} — {tgt}")));
-        if child {
-            ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.top() + 4.0), vec2(2.0, 70.0)), CornerRadius::same(1), LINE);
+        if let Some(g) = gi.filter(|g| g.open && g.n > 1) {
+            let cx = card.right() - 8.0 - group_chip_w(ui, &g) / 2.0;
+            if child {
+                group_link(ui, cx, rect, None, self.group_last(f, r, &g));
+            } else if g.head == r {
+                group_link(ui, cx, rect, Some(card.top() + 31.0 + 10.0), false);
+            }
         }
         if sel {
             let (fill, ring) = self.chosen(Pane::Rows);
@@ -2761,13 +2790,26 @@ impl App {
         }
     }
 
+    /// Чи рядок `r` — останній у розгорнутій групі (за місцем серед видимих).
+    fn group_last(&self, f: usize, r: usize, g: &state::SameGroup) -> bool {
+        match (self.st.visible_pos(f, r), self.st.visible_pos(f, g.head)) {
+            (Some(p), Some(h)) => p + 1 >= h + g.n,
+            _ => false,
+        }
+    }
+
     /// Щільний рядок списку (вибраний рисується повною карткою): крапка, два тексти й номер.
     #[allow(clippy::too_many_arguments)]
     fn paint_row_compact(&mut self, ui: &mut egui::Ui, f: usize, r: usize, rect: Rect, card: Rect, resp: &egui::Response, gi: Option<state::SameGroup>, child: bool, bad_rows: &std::collections::HashSet<usize>, group_toggle: &mut Option<usize>) {
         let (src, tgt, st) = self.st.row_view(f, r);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, false, format!("{src} — {tgt}")));
-        if child {
-            ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.top() + 3.0), vec2(2.0, 38.0)), CornerRadius::same(1), LINE);
+        if let Some(g) = gi.filter(|g| g.open && g.n > 1) {
+            let cx = card.right() - 8.0 - group_chip_w(ui, &g) / 2.0;
+            if child {
+                group_link(ui, cx, rect, None, self.group_last(f, r, &g));
+            } else if g.head == r {
+                group_link(ui, cx, rect, Some(card.top() + 31.0 + 10.0), false);
+            }
         }
         if resp.hovered() {
             ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
@@ -2844,7 +2886,7 @@ impl App {
                     let gi = self.st.group_info(f, r);
                     let child = gi.is_some_and(|g| g.head != r);
                     let indent = if child { 16.0 } else { 0.0 };
-                    let card = if is_sel { Rect::from_min_size(pos2(rect.left() + 6.0 + indent, rect.top() + 6.0), vec2(w - 12.0 - indent, 66.8)) } else { Rect::from_min_size(pos2(rect.left() + 6.0 + indent, rect.top() + 2.0), vec2(w - 12.0 - indent, 40.0)) };
+                    let card = if is_sel { Rect::from_min_size(pos2(rect.left() + 6.0 + indent, rect.top() + 2.0), vec2(w - 12.0 - indent, SEL_H - 4.0)) } else { Rect::from_min_size(pos2(rect.left() + 6.0 + indent, rect.top() + 2.0), vec2(w - 12.0 - indent, 40.0)) };
                     let resp = ui.interact(rect, ui.id().with(("rowcard", r)), sense_if_whole(ui, card));
                     if !whole_in(ui, card) {
                         continue;

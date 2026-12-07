@@ -254,6 +254,8 @@ pub fn apply_style(ctx: &egui::Context) {
     v.extreme_bg_color = BG;
     v.faint_bg_color = ZEBRA;
     v.override_text_color = Some(TEXT);
+    // вміст списку, що гортається, обрізається точно по краю списку (за замовчуванням egui лишає 3 px, і рядок виступає на рамку картки)
+    v.clip_rect_margin = 0.0;
     v.selection.bg_fill = sel_use();
     v.selection.stroke = Stroke::new(1.0_f32, accent());
     v.hyperlink_color = Color32::from_rgb(0x8f, 0xb2, 0xf7);

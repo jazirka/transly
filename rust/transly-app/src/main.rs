@@ -28,6 +28,26 @@ pub(crate) use dialog::{dlg, dlg_footer};
 /// Вікно «Оновити за глосарієм»: зміна терміна й рядки (пропозиція, вибрано, вибір форми на кожен проміжок).
 type TermSyncWin = (transly_core::termsync::TermChange, Vec<(transly_core::termsync::TermProposal, bool, Vec<i64>)>);
 
+/// В українській розкладці «ґ» стоїть на клавіші «\\» (Shift дає «Ґ»). Якщо система передала натискання цієї клавіші без тексту
+/// (на деяких комп'ютерах так і буває: літера не з латиниці, а вікно без системної рамки), вставляємо літеру самі. Коли текст прийшов,
+/// нічого не додаємо, щоб не вийшло «ґґ»; з Ctrl/Alt/Cmd (швидкі клавіші й AltGr) теж не чіпаємо.
+fn add_missing_ge(events: &mut Vec<egui::Event>) {
+    let has_text = events.iter().any(|e| matches!(e, egui::Event::Text(_)));
+    if has_text {
+        return;
+    }
+    let mut extra = Vec::new();
+    for e in events.iter() {
+        if let egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers } = e {
+            let backslash = *key == egui::Key::Backslash || *physical_key == Some(egui::Key::Backslash);
+            if backslash && !modifiers.ctrl && !modifiers.alt && !modifiers.command && !modifiers.mac_cmd {
+                extra.push(egui::Event::Text(if modifiers.shift { "Ґ" } else { "ґ" }.into()));
+            }
+        }
+    }
+    events.extend(extra);
+}
+
 /// Розмір вікна з минулого разу: «ширина висота розгорнуте». Менше за мінімальний чи безглуздо великий розмір відкидається.
 fn parse_window_geom(t: &str) -> Option<(f32, f32, bool)> {
     let mut it = t.split_whitespace();
@@ -1118,6 +1138,7 @@ impl App {
     /// Кадр із сторожем: повільні кадри (понад 250 мс) і автозбереження дописуються в `perf.log` поруч із налаштуваннями (`%LOCALAPPDATA%\\Transly`), щоб причину гальм можна було прочитати з файлу.
     fn frame(&mut self, ctx: &egui::Context) {
         let t = std::time::Instant::now();
+        ctx.input_mut(|i| add_missing_ge(&mut i.events));
         self.frame_inner(ctx);
         let ms = t.elapsed().as_millis();
         if ms >= 250 {
@@ -7496,6 +7517,46 @@ mod ui_tests {
         let s = ctx.style().spacing.scroll;
         assert!(s.floating && s.floating_allocated_width > 0.0 && s.dormant_handle_opacity > 0.0, "смуга видна й не накриває вміст");
         assert_eq!(ctx.options(|o| o.line_scroll_speed), theme::SCROLL_LINE_PX);
+    }
+
+    /// «ґ» не губиться, коли система передала клавішу «\\» без тексту; коли текст прийшов, дубля нема.
+    #[test]
+    fn the_ukrainian_ge_is_added_when_the_system_sends_the_key_without_text() {
+        let key = |modifiers| egui::Event::Key { key: egui::Key::Backslash, physical_key: Some(egui::Key::Backslash), pressed: true, repeat: false, modifiers };
+        let mut ev = vec![key(Default::default())];
+        add_missing_ge(&mut ev);
+        assert!(matches!(ev.last(), Some(egui::Event::Text(t)) if t == "ґ"));
+        let mut ev = vec![key(egui::Modifiers::SHIFT)];
+        add_missing_ge(&mut ev);
+        assert!(matches!(ev.last(), Some(egui::Event::Text(t)) if t == "Ґ"));
+        let mut ev = vec![key(Default::default()), egui::Event::Text("ґ".into())];
+        add_missing_ge(&mut ev);
+        assert_eq!(ev.len(), 2, "текст уже є: нічого не додаємо");
+        let mut ev = vec![key(egui::Modifiers::CTRL)];
+        add_missing_ge(&mut ev);
+        assert_eq!(ev.len(), 1, "швидка клавіша не вводить літер");
+    }
+
+    /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).
+    #[test]
+    fn ukrainian_only_letters_can_be_typed_and_have_glyphs() {
+        let data = game("ukletters");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.get_by_label("Переклад").click();
+        h.run();
+        h.get_by_label("Переклад").type_text("abc ");
+        h.run();
+        let ascii = h.get_by_label("Переклад").value().unwrap_or_default();
+        h.get_by_label("Переклад").type_text("ґанок Ґуґл єїі");
+        h.run();
+        h.run();
+        let got = h.get_by_label("Переклад").value().unwrap_or_default();
+        assert_eq!(got, format!("{ascii}ґанок Ґуґл єїі"), "текст із «ґ» потрапив у поле (звичайний: {ascii:?})");
     }
 
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.

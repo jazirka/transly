@@ -139,7 +139,7 @@ pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2,
     let resp = ui.interact(r, id, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Однакові рядки: {} — {}", g.n, if g.open { "згорнути" } else { "розгорнути" })));
     let fill = if resp.hovered() { theme::over(BG, accent(), 0.30) } else { theme::over(BG, accent(), 0.18) };
-    ui.painter().rect(r, CornerRadius::same(10), fill, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
+    ui.painter().rect(r, CornerRadius::same(crate::theme::R3), fill, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
     ui.painter().galley(pos2(r.left() + 7.0, r.center().y - tg.size().y / 2.0), tg, accent_text());
     icons::paint_rot(ui, Rect::from_center_size(pos2(r.right() - 9.0, r.center().y), vec2(8.0, 8.0)), "chev", accent_text(), if g.open { 0.0 } else { -std::f32::consts::FRAC_PI_2 });
     resp.on_hover_text(tip).clicked()
@@ -609,7 +609,7 @@ impl App {
         let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(area.shrink(14.0)));
         cui.spacing_mut().item_spacing.y = 8.0;
         cui.label(RichText::new(format!("{} · {}", transly_core::plural::plural(terms as i64, ["запис", "записи", "записів"]), transly_core::plural::plural(rules as i64, ["правило", "правила", "правил"]))).color(MUTE));
-        cui.label(RichText::new("Записи, правила, пропозиції, пам’ять перекладів, однакові рядки й розбіжності — на окремому екрані.").size(12.0).color(DIM));
+        cui.label(RichText::new("Записи, правила, пропозиції, пам’ять перекладів, однакові рядки й розбіжності — на окремому екрані.").size(crate::theme::snap(12.0)).color(DIM));
         if crate::glossary_panel::button28(&mut cui, "Відкрити глосарій  (F4)", true).clicked() {
             self.lex_open = true;
         }
@@ -1033,7 +1033,7 @@ impl App {
                             rx -= 24.0;
                             let br = ui.interact(b, ui.id().with(("hist-tool", i, n)), Sense::click());
                             if br.hovered() {
-                                ui.painter().rect_filled(b, CornerRadius::same(6), GHOST_HOVER);
+                                ui.painter().rect_filled(b, CornerRadius::same(crate::theme::R2), GHOST_HOVER);
                             }
                             icons::paint(ui, Rect::from_center_size(b.center(), vec2(14.0, 14.0)), n, if br.hovered() { TEXT } else { MUTE });
                             if br.on_hover_text(tip).clicked() {
@@ -1244,7 +1244,7 @@ impl App {
                         };
                         if t.resolved {
                             let by = t.by.as_ref().map(|b| b.who.clone()).unwrap_or_default();
-                            ui.label(RichText::new(format!("розв’язано · {by}")).size(12.0).color(OK));
+                            ui.label(RichText::new(format!("розв’язано · {by}")).size(crate::theme::snap(12.0)).color(OK));
                             if pill(ui, "Відкрити знову", MUTE).clicked() {
                                 *act = Some(Act::Resolve(t.id.clone(), false));
                             }
@@ -1266,7 +1266,7 @@ impl App {
                             if ui.button("Скасувати").clicked() {
                                 *act = Some(Act::Cancel);
                             }
-                            ui.label(RichText::new("Ctrl+Enter").size(12.0).color(MUTE));
+                            ui.label(RichText::new("Ctrl+Enter").size(crate::theme::snap(12.0)).color(MUTE));
                         });
                     }
                 });
@@ -1392,7 +1392,7 @@ impl App {
                         let t_w = gt.size().x;
                         ui.painter().galley(pos2(tx, t_top), gt, TEXT);
                         let pill = if inline { Rect::from_min_size(pos2(tx + t_w + 8.0, blk.top() + (text_h - line_h) / 2.0), vec2(pill_w, line_h)) } else { Rect::from_min_size(pos2(tx, blk.top() + text_h - line_h), vec2(pill_w, line_h)) };
-                        ui.painter().rect(pill, CornerRadius::same(5), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
+                        ui.painter().rect(pill, CornerRadius::same(crate::theme::R1), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
                         ui.painter().galley(pos2(pill.left() + 8.0, pill.center().y - gp.size().y / 2.0), gp, accent_text());
                         ui.painter().galley(pos2(tx, blk.top() + text_h + 2.0), gh, MUTE);
                         ui.painter().circle_filled(pos2(blk.left() + 4.5, blk.center().y), 4.5, Color32::from_rgb(0x7d, 0x82, 0x8b));
@@ -1442,8 +1442,8 @@ impl App {
                 } else {
                     "Головний рядок ще не обрано: за зразок береться той, що перекладено останнім".to_string()
                 };
-                egui::Frame::new().fill(fill_c).stroke(Stroke::new(1.0_f32, ring)).corner_radius(CornerRadius::same(5)).inner_margin(egui::Margin::symmetric(7, 1)).show(ui, |ui| {
-                    ui.label(RichText::new(text).size(11.0).strong().color(if on { accent_text() } else { MUTE }));
+                egui::Frame::new().fill(fill_c).stroke(Stroke::new(1.0_f32, ring)).corner_radius(CornerRadius::same(crate::theme::R1)).inner_margin(egui::Margin::symmetric(7, 1)).show(ui, |ui| {
+                    ui.label(RichText::new(text).size(crate::theme::snap(11.0)).strong().color(if on { accent_text() } else { MUTE }));
                 }).response.on_hover_text(hint);
                 let mut parts = Vec::new();
                 if info.fills > 0 {
@@ -1460,7 +1460,7 @@ impl App {
                     (Some(m), false) if !info.unlinked => format!("головний: {} · ", m.trim_end_matches(".json")),
                     _ => String::new(),
                 };
-                ui.label(RichText::new(format!("{head}{} · {state}", transly_core::plural::plural(info.others as i64, ["копія", "копії", "копій"]))).size(12.0).color(MUTE));
+                ui.label(RichText::new(format!("{head}{} · {state}", transly_core::plural::plural(info.others as i64, ["копія", "копії", "копій"]))).size(crate::theme::snap(12.0)).color(MUTE));
                 let todo = info.fills + info.updates;
                 if todo > 0 && plain_button(ui, &format!("Підставити в {todo}")).on_hover_text("Скопіювати переклад цього рядка в порожні й старіші копії (чернетки; можна скасувати)").clicked() {
                     fill = Some(false);
@@ -1688,7 +1688,7 @@ impl App {
     fn scene_card(&mut self, ui: &mut egui::Ui, f: usize, line: &state::SceneLine, many: bool) {
         // кільце показує, яка з кількох реплік поточна; єдина репліка не «світиться» без потреби
         let cur = line.current;
-        let frame = egui::Frame::new().fill(if cur { PANEL2 } else { BG }).stroke(Stroke::new(1.0_f32, if cur && many { accent_ring() } else { LINE })).corner_radius(CornerRadius::same(10)).inner_margin(egui::Margin::same(12));
+        let frame = egui::Frame::new().fill(if cur { PANEL2 } else { BG }).stroke(Stroke::new(1.0_f32, if cur && many { accent_ring() } else { LINE })).corner_radius(CornerRadius::same(crate::theme::R3)).inner_margin(egui::Margin::same(12));
         let out = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 8.0;
@@ -1819,7 +1819,7 @@ impl App {
         let presp = ui.interact(pill, ui.id().with("mode-pill"), Sense::click());
         presp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Режим перегляду"));
         if presp.hovered() {
-            pc.rect_filled(pill, CornerRadius::same(7), over_color(PANEL, Color32::WHITE, 0.10));
+            pc.rect_filled(pill, CornerRadius::same(crate::theme::R2), over_color(PANEL, Color32::WHITE, 0.10));
         }
         if pc.clip_rect().intersects(pill) {
             icons::paint(ui, Rect::from_center_size(pos2(pill.left() + 8.0 + 7.0, pill.center().y), vec2(14.0, 14.0)), mic, Color32::WHITE);
@@ -1936,7 +1936,7 @@ impl App {
             let vg = ui.painter().layout_no_wrap(shown, ip(12.0), TEXT);
             let w = 7.0 + kg.size().x + vg.size().x + 4.0 + 16.0 + 2.0;
             let r = Rect::from_min_size(pos2(cx, fin.center().y - 10.0), vec2(w, 20.0));
-            pt.rect(r, CornerRadius::same(6), theme::over(BG, *col, 0.16), Stroke::new(1.0_f32, theme::over(BG, *col, 0.45)), StrokeKind::Inside);
+            pt.rect(r, CornerRadius::same(crate::theme::R2), theme::over(BG, *col, 0.16), Stroke::new(1.0_f32, theme::over(BG, *col, 0.45)), StrokeKind::Inside);
             pt.galley(pos2(r.left() + 7.0, r.center().y - kg.size().y / 2.0), kg.clone(), *col);
             pt.galley(pos2(r.left() + 7.0 + kg.size().x, r.center().y - vg.size().y / 2.0), vg, TEXT);
             let xr = Rect::from_center_size(pos2(r.right() - 10.0, r.center().y), vec2(16.0, 16.0));
@@ -2010,14 +2010,14 @@ impl App {
         let any_filter = self.st.filter != Filter::All || self.st.speaker_filter.is_some() || self.st.len_filter != 0 || self.st.rows_filter.is_some() || self.st.group_filter.is_some();
         let mut reset_all = false;
         pop(ui, &add_resp, "tf-pop", |ui| {
-            ui.label(RichText::new("Статус").color(MUTE).size(11.0));
+            ui.label(RichText::new("Статус").color(MUTE).size(crate::theme::snap(11.0)));
             for (i, flt) in Filter::ALL.iter().enumerate() {
                 if ui.selectable_label(self.st.filter == *flt, format!("{}  {}", flt.label(), counts[i])).clicked() {
                     self.st.filter = *flt;
                 }
             }
             ui.separator();
-            ui.label(RichText::new("Мовець").color(MUTE).size(11.0));
+            ui.label(RichText::new("Мовець").color(MUTE).size(crate::theme::snap(11.0)));
             let speakers = self.st.file_speakers(f);
             if ui.selectable_label(self.st.speaker_filter.is_none(), "Усі мовці").clicked() {
                 self.st.speaker_filter = None;
@@ -2031,7 +2031,7 @@ impl App {
                 }
             }
             ui.separator();
-            ui.label(RichText::new("Довжина відносно оригіналу").color(MUTE).size(11.0));
+            ui.label(RichText::new("Довжина відносно оригіналу").color(MUTE).size(crate::theme::snap(11.0)));
             for (i, l) in ["Усі довжини", "Далеко від оригіналу", "Довші за оригінал", "Коротші за оригінал"].iter().enumerate() {
                 if ui.selectable_label(self.st.len_filter as usize == i, *l).clicked() {
                     self.st.len_filter = i as u8;
@@ -2060,7 +2060,7 @@ impl App {
             let who = self.st.file_has_speakers(f);
             // таблиця зсунута до лівого краю полотна; 12 px звільнених полів (було по 6 з боків) — в останню колонку «К-сть зн.»: ширини клітинок з інтерактивною частиною не змінились
             let pics_col = self.st.file_has_pics(f);
-            let (num_w, st_w, key_w, who_w, len_w) = (34.0_f32, 22.0_f32, 110.0_f32, if who { 120.0 } else { 0.0 }, 78.0_f32 + 12.0);
+            let (num_w, st_w, key_w, who_w, len_w) = (34.0_f32, 22.0_f32, 112.0_f32, if who { 100.0 } else { 0.0 }, 74.0_f32 + 12.0);
             let flex = w - num_w - st_w - key_w - who_w - len_w;
             let (src_w, tr_w) = (flex * 0.474, flex * 0.526);
             let xs = {
@@ -2399,7 +2399,7 @@ impl App {
                         let mb = ui.interact(br, ui.id().with(("lexmenu", r)), Sense::click());
                         mb.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Винятки складеного рядка {}", r + 1)));
                         if mb.hovered() {
-                            ui.painter().rect_filled(br, CornerRadius::same(6), GHOST_HOVER);
+                            ui.painter().rect_filled(br, CornerRadius::same(crate::theme::R2), GHOST_HOVER);
                         }
                         for dx in [-4.5_f32, 0.0, 4.5] {
                             ui.painter().circle_filled(c + vec2(dx, 0.0), 1.4, if mb.hovered() { TEXT } else { MUTE });
@@ -2791,7 +2791,7 @@ impl App {
                     let ink = if color == OK { OK } else { accent_text() };
                     let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), ink);
                     let pill = Rect::from_min_size(pos2(x, row.top() + 24.0 - 11.0), vec2(g.size().x + 16.0, 22.0));
-                    ui.painter().rect(pill, CornerRadius::same(5), crate::theme::TAG_FILL, Stroke::new(1.0_f32, if color == OK { over_color(BG, OK, 0.55) } else { accent_ring() }), egui::StrokeKind::Inside);
+                    ui.painter().rect(pill, CornerRadius::same(crate::theme::R1), crate::theme::TAG_FILL, Stroke::new(1.0_f32, if color == OK { over_color(BG, OK, 0.55) } else { accent_ring() }), egui::StrokeKind::Inside);
                     ui.painter().galley(pos2(pill.left() + 8.0, pill.center().y - g.size().y / 2.0), g, ink);
                 }
                 ui.painter().galley(pos2(row.left() + 46.0, row.top() + 40.0), tg, TEXT);
@@ -3004,7 +3004,7 @@ impl App {
                         ui.painter().rect_filled(br, CornerRadius::same(8), if bresp.hovered() { accent_hover() } else { accent_solid() });
                         ui.painter().galley(pos2(br.left() + 12.0, br.center().y - bt.size().y / 2.0), bt.clone(), Color32::WHITE);
                         let kr = Rect::from_min_size(pos2(br.left() + 12.0 + bt.size().x + 8.0, br.center().y - 9.0), vec2(kb.size().x + 12.0, 18.0));
-                        ui.painter().rect_filled(kr, CornerRadius::same(5), over_color(accent_solid(), Color32::BLACK, 0.35));
+                        ui.painter().rect_filled(kr, CornerRadius::same(crate::theme::R1), over_color(accent_solid(), Color32::BLACK, 0.35));
                         ui.painter().galley(pos2(kr.left() + 6.0, kr.center().y - kb.size().y / 2.0), kb, Color32::WHITE);
                         if bresp.on_hover_text("Вставити примару в поле (те саме робить Tab у полі)").clicked() {
                             take = true;
@@ -3061,7 +3061,7 @@ impl App {
                     // куточок на верхній рамці, праворуч: «★ ГОЛОВНИЙ · 5»
                     let g = ui.painter().layout_no_wrap(format!("★ ГОЛОВНИЙ · {}", c.others), ipw(10.5, 700), accent_text());
                     let tag = Rect::from_min_size(pos2(out.response.rect.right() - 14.0 - g.size().x - 14.0, out.response.rect.top() - 8.0), vec2(g.size().x + 14.0, 16.0));
-                    ui.painter().rect(tag, CornerRadius::same(5), theme::over(BG, accent(), 0.25), Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
+                    ui.painter().rect(tag, CornerRadius::same(crate::theme::R1), theme::over(BG, accent(), 0.25), Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
                     ui.painter().galley(pos2(tag.left() + 7.0, tag.center().y - g.size().y / 2.0), g, accent_text());
                 }
                 // вивчені пари (з автословника): тонка крапкова лінія під словом в оригіналі й під його відповідником у перекладі; наведення показує нитку між ними
@@ -3098,7 +3098,7 @@ impl App {
                         egui::Frame::new().fill(over_color(BG, WARN, 0.07)).stroke(Stroke::new(1.0_f32, WARN.gamma_multiply(0.5))).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(12, 9)).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             let msg = format!("У вас «{}» зазвичай «{}» ({} з {} рядків). У цьому перекладі такого слова немає.", l.en, l.uk, l.rows, l.of);
-                            let r1 = ui.label(RichText::new(&msg).size(12.5).color(TEXT));
+                            let r1 = ui.label(RichText::new(&msg).size(crate::theme::snap(12.5)).color(TEXT));
                             r1.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, msg.clone()));
                             ui.add_space(6.0);
                             ui.horizontal(|ui| {
@@ -3127,7 +3127,7 @@ impl App {
                     let job = game_job(&shown, 14.0, &who);
                     egui::Frame::new().fill(Color32::from_rgb(0x10, 0x10, 0x18)).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(RichText::new("ЯК У ГРІ").size(11.0).color(MUTE));
+                        ui.label(RichText::new("ЯК У ГРІ").size(crate::theme::snap(11.0)).color(MUTE));
                         ui.label(job);
                     });
                 }

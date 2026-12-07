@@ -12,12 +12,12 @@ pub const LINE_SOFT: Color32 = Color32::from_rgb(0x2a, 0x2c, 0x30);
 pub const TEXT: Color32 = Color32::from_rgb(0xdf, 0xe1, 0xe5);
 pub const SRC_TEXT: Color32 = Color32::from_rgb(0xc8, 0xcc, 0xd3);
 pub const MUTE: Color32 = Color32::from_rgb(0xa9, 0xae, 0xb6);
-pub const DIM: Color32 = Color32::from_rgb(0x8f, 0x95, 0x9d);
+pub const DIM: Color32 = Color32::from_rgb(0x9a, 0xa1, 0xaa);
 pub const OK: Color32 = Color32::from_rgb(0x5f, 0xb8, 0x65);
 pub const WARN: Color32 = Color32::from_rgb(0xe5, 0xa0, 0x4b);
-pub const BAD: Color32 = Color32::from_rgb(0xf7, 0x54, 0x64);
+pub const BAD: Color32 = Color32::from_rgb(0xff, 0x71, 0x86);
 pub const INFO: Color32 = Color32::from_rgb(0x56, 0xa8, 0xf5);
-pub const VIOLET: Color32 = Color32::from_rgb(0xb5, 0x89, 0xd6);
+pub const VIOLET: Color32 = Color32::from_rgb(0xbc, 0x8e, 0xdf);
 /// Рамка вікон і випадних меню (`#4a4d54` у вебі).
 pub const EDGE: Color32 = Color32::from_rgb(0x4a, 0x4d, 0x54);
 /// Заливка нейтральних позначок («таблеток») і міток.
@@ -173,6 +173,19 @@ pub fn over_ground_at(p: egui::Pos2, a: f32) -> Color32 {
 
 /// Тло оболонки між картками: трохи світліше за картки.
 pub const GROUND: Color32 = Color32::from_rgb(0x25, 0x27, 0x2a);
+
+/// Шкала розмірів тексту: 11 підпис · 12 службовий · 13 основний · 14 поле · 16 заголовок/редактор. Усі розміри інтерфейсу
+/// проходять через неї (`ip`, `ipw`, `mp`, `.size(..)`), тож змінити шкалу можна в одному місці. Більше 17 px (великі заголовки) не чіпається.
+pub fn snap(size: f32) -> f32 {
+    match size {
+        s if s < 11.5 => 11.0,
+        s if s < 12.25 => 12.0,
+        s if s < 13.25 => 13.0,
+        s if s < 14.5 => 14.0,
+        s if s < 17.0 => 16.0,
+        s => s,
+    }
+}
 
 pub const R1: u8 = 4;
 pub const R2: u8 = 8;

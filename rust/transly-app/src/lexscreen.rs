@@ -70,9 +70,9 @@ impl App {
             let resp = ui.interact(r, ui.id().with(("lex-tab", i)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, self.lex_tab == i, format!("Вкладка глосарія: {label}")));
             if self.lex_tab == i {
-                ui.painter().rect_filled(r, CornerRadius::same(7), over_color(BG, Color32::WHITE, 0.08));
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::R2), over_color(BG, Color32::WHITE, 0.08));
             } else if resp.hovered() {
-                ui.painter().rect_filled(r, CornerRadius::same(7), GHOST_HOVER);
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::R2), GHOST_HOVER);
             }
             ui.painter().galley(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g, if self.lex_tab == i { TEXT } else { MUTE });
             if resp.clicked() {
@@ -123,9 +123,9 @@ impl App {
                 let sel = self.lex_sel.as_deref() == Some(t.en.to_lowercase().as_str());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, format!("Запис: {} → {}", t.en, t.uk)));
                 if sel {
-                    ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), CornerRadius::same(7), self.chosen(Pane::Rows).0);
+                    ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), CornerRadius::same(crate::theme::R2), self.chosen(Pane::Rows).0);
                 } else if resp.hovered() {
-                    ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), CornerRadius::same(7), ROW_HOVER);
+                    ui.painter().rect_filled(r.shrink2(vec2(6.0, 1.0)), CornerRadius::same(crate::theme::R2), ROW_HOVER);
                 }
                 let en = fit_font(ui, &t.en, r.width() * 0.42, ip(12.5));
                 let eg = ui.painter().layout_no_wrap(en, ip(12.5), TEXT);
@@ -149,7 +149,7 @@ impl App {
             let r = Rect::from_min_max(pos2(ui.max_rect().left(), ui.max_rect().bottom() - edit_h), ui.max_rect().max);
             ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0_f32, LINE));
             let mut nui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(12.0, 8.0))));
-            nui.label(RichText::new("Новий запис").size(11.5).color(MUTE));
+            nui.label(RichText::new("Новий запис").size(crate::theme::snap(11.5)).color(MUTE));
             let mut add = false;
             // дві поля одне під одним: у вузькій колонці поряд вони обрізали підказки («Оригіна», «Перекл»)
             let w = nui.available_width();
@@ -176,16 +176,16 @@ impl App {
             let mut new_one = false;
             let mut full = false;
             eui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Переклад запису «{sel}»")).size(11.5).color(MUTE));
+                ui.label(RichText::new(format!("Переклад запису «{sel}»")).size(crate::theme::snap(11.5)).color(MUTE));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let confirm = self.lex_del;
-                    if ui.add(egui::Label::new(RichText::new(if confirm { "Справді видалити?" } else { "Видалити" }).size(11.5).color(if confirm { BAD } else { MUTE })).sense(Sense::click())).clicked() {
+                    if ui.add(egui::Label::new(RichText::new(if confirm { "Справді видалити?" } else { "Видалити" }).size(crate::theme::snap(11.5)).color(if confirm { BAD } else { MUTE })).sense(Sense::click())).clicked() {
                         del = true;
                     }
-                    if ui.add(egui::Label::new(RichText::new("+ Новий").size(11.5).color(accent_text())).sense(Sense::click())).clicked() {
+                    if ui.add(egui::Label::new(RichText::new("+ Новий").size(crate::theme::snap(11.5)).color(accent_text())).sense(Sense::click())).clicked() {
                         new_one = true;
                     }
-                    if ui.add(egui::Label::new(RichText::new("Усі поля…").size(11.5).color(accent_text())).sense(Sense::click())).on_hover_text("Альтернативи, категорія, примітка, QA").clicked() {
+                    if ui.add(egui::Label::new(RichText::new("Усі поля…").size(crate::theme::snap(11.5)).color(accent_text())).sense(Sense::click())).on_hover_text("Альтернативи, категорія, примітка, QA").clicked() {
                         full = true;
                     }
                 });
@@ -254,9 +254,9 @@ impl App {
                         transly_core::lex::Slot::Num => "{число}".into(),
                         transly_core::lex::Slot::Free => "{…}".into(),
                     }).collect();
-                    ui.label(RichText::new(name).monospace().size(12.0).color(if r.off { DIM } else { TEXT }));
+                    ui.label(RichText::new(name).monospace().size(crate::theme::snap(12.0)).color(if r.off { DIM } else { TEXT }));
                     let n = counts.get(&r.id).copied().unwrap_or(0);
-                    ui.label(RichText::new(format!("{} · {}{}", transly_core::plural::plural(n as i64, ["рядок", "рядки", "рядків"]), if r.scope.files.is_empty() { "усі файли".to_string() } else { r.scope.files.join(", ") }, if r.off { " · вимкнено" } else { "" })).size(11.5).color(MUTE));
+                    ui.label(RichText::new(format!("{} · {}{}", transly_core::plural::plural(n as i64, ["рядок", "рядки", "рядків"]), if r.scope.files.is_empty() { "усі файли".to_string() } else { r.scope.files.join(", ") }, if r.off { " · вимкнено" } else { "" })).size(crate::theme::snap(11.5)).color(MUTE));
                     ui.horizontal_wrapped(|ui| {
                         if ui.add(egui::Button::new(if r.off { "Увімкнути" } else { "Вимкнути" })).clicked() {
                             toggle = Some((r.id.clone(), !r.off));
@@ -291,16 +291,16 @@ impl App {
         egui::ScrollArea::vertical().id_salt("lex-side").auto_shrink([false; 2]).show(ui, |ui| {
             if props.is_empty() {
                 ui.add_space(8.0);
-                ui.label(RichText::new("Нових закономірностей не знайдено: вони шукаються серед надісланих і вичитаних рядків (від трьох подібних).").size(11.5).color(MUTE));
+                ui.label(RichText::new("Нових закономірностей не знайдено: вони шукаються серед надісланих і вичитаних рядків (від трьох подібних).").size(crate::theme::snap(11.5)).color(MUTE));
             }
             for (i, p) in props.iter().enumerate() {
                 egui::Frame::new().fill(PANEL2).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(12, 8)).outer_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 0 }).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new(&p.name).monospace().size(12.0).color(TEXT));
-                    ui.label(RichText::new(format!("{} · нових записів: {} · збіг {}%", transly_core::plural::plural(p.support as i64, ["рядок", "рядки", "рядків"]), p.new_terms.len(), (p.confidence * 100.0).round() as i64)).size(11.5).color(MUTE));
+                    ui.label(RichText::new(&p.name).monospace().size(crate::theme::snap(12.0)).color(TEXT));
+                    ui.label(RichText::new(format!("{} · нових записів: {} · збіг {}%", transly_core::plural::plural(p.support as i64, ["рядок", "рядки", "рядків"]), p.new_terms.len(), (p.confidence * 100.0).round() as i64)).size(crate::theme::snap(11.5)).color(MUTE));
                     if !p.new_terms.is_empty() {
                         let preview: Vec<String> = p.new_terms.iter().take(4).map(|t| format!("{} → {}", t.en, t.uk)).collect();
-                        ui.label(RichText::new(preview.join(" · ")).size(11.5).color(DIM));
+                        ui.label(RichText::new(preview.join(" · ")).size(crate::theme::snap(11.5)).color(DIM));
                     }
                     ui.horizontal_wrapped(|ui| {
                         if primary_button(ui, "Прийняти").on_hover_text("Прив’язує рядки до правила; текст перекладу не змінюється").clicked() {
@@ -319,7 +319,7 @@ impl App {
                 ui.add_space(8.0);
                 col_head(ui, "Складені переклади", Some(gen.len()));
                 for g in gen.iter().take(6) {
-                    ui.label(RichText::new(format!("{} → {}", g.key, g.text)).size(11.5).color(MUTE));
+                    ui.label(RichText::new(format!("{} → {}", g.key, g.text)).size(crate::theme::snap(11.5)).color(MUTE));
                 }
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -338,8 +338,8 @@ impl App {
                     let p = &dict.pairs[i];
                     ui.horizontal(|ui| {
                         ui.add_space(10.0);
-                        ui.label(RichText::new(format!("{} → {}", p.en, p.uk)).size(12.0).color(TEXT));
-                        ui.label(RichText::new(format!("{}", p.rows)).size(11.0).color(DIM));
+                        ui.label(RichText::new(format!("{} → {}", p.en, p.uk)).size(crate::theme::snap(12.0)).color(TEXT));
+                        ui.label(RichText::new(format!("{}", p.rows)).size(crate::theme::snap(11.0)).color(DIM));
                         if ui.add(egui::Button::new("Додати")).clicked() {
                             add_auto = Some((p.en.clone(), p.uk.clone(), p.alts.iter().map(|a| a.0.clone()).collect()));
                         }
@@ -355,7 +355,7 @@ impl App {
                 for x in cons {
                     ui.horizontal(|ui| {
                         ui.add_space(10.0);
-                        ui.label(RichText::new(format!("{} → {}", x.en, x.uk)).size(12.0).color(TEXT));
+                        ui.label(RichText::new(format!("{} → {}", x.en, x.uk)).size(crate::theme::snap(12.0)).color(TEXT));
                         if ui.add(egui::Button::new("Додати")).clicked() {
                             add_cons = Some((x.en.clone(), x.uk.clone()));
                         }
@@ -368,13 +368,13 @@ impl App {
                 ui.add_space(10.0);
                 col_head(ui, &format!("Де використовується: {sel}"), Some(d.rows.len()));
                 if d.rows.is_empty() {
-                    ui.label(RichText::new("Складених рядків із цим записом ще нема.").size(11.5).color(MUTE));
+                    ui.label(RichText::new("Складених рядків із цим записом ще нема.").size(crate::theme::snap(11.5)).color(MUTE));
                 }
                 for r in d.rows.iter().take(40) {
                     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Перейти до рядка {} {}", r.file, r.key)));
                     if resp.hovered() {
-                        ui.painter().rect_filled(rect.shrink2(vec2(6.0, 0.0)), CornerRadius::same(6), ROW_HOVER);
+                        ui.painter().rect_filled(rect.shrink2(vec2(6.0, 0.0)), CornerRadius::same(crate::theme::R2), ROW_HOVER);
                     }
                     let state = match r.state {
                         transly_core::lex::LinkState::Linked => "прив’язаний",
@@ -426,7 +426,7 @@ impl App {
             ui.add_space(6.0);
             egui::ScrollArea::vertical().auto_shrink([false; 2]).max_height(300.0).show(ui, |ui| {
                 for (file, key, before, after) in pv.plan.preview.iter().take(200) {
-                    ui.label(RichText::new(format!("{file} · {key}")).size(11.0).color(DIM));
+                    ui.label(RichText::new(format!("{file} · {key}")).size(crate::theme::snap(11.0)).color(DIM));
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(before).color(MUTE));
                         ui.label(RichText::new("→").color(DIM));
@@ -436,9 +436,9 @@ impl App {
                 }
                 if pv.plan.skipped.iter().any(|s| s.why != transly_core::lexsync::Why::Proofread || !pv.include_proofread) {
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Не оновлюється").size(11.5).color(MUTE));
+                    ui.label(RichText::new("Не оновлюється").size(crate::theme::snap(11.5)).color(MUTE));
                     for s in pv.plan.skipped.iter().take(100) {
-                        ui.label(RichText::new(format!("{} · {} — {}{}", s.file, s.key, why_text(s.why), if s.would_be.is_empty() { String::new() } else { format!(" (було б: {})", s.would_be) })).size(11.5).color(DIM));
+                        ui.label(RichText::new(format!("{} · {} — {}{}", s.file, s.key, why_text(s.why), if s.would_be.is_empty() { String::new() } else { format!(" (було б: {})", s.would_be) })).size(crate::theme::snap(11.5)).color(DIM));
                     }
                 }
             });
@@ -514,7 +514,7 @@ impl App {
         }
         for (s, t) in info.parts.iter().zip(&info.texts) {
             menu_sep(ui);
-            ui.label(RichText::new(format!("СКЛАДОВА «{t}»")).size(11.0).color(MUTE));
+            ui.label(RichText::new(format!("СКЛАДОВА «{t}»")).size(crate::theme::snap(11.0)).color(MUTE));
             if mi(ui, "Перевизначити…", true).clicked() {
                 over = Some((s.src, t.clone()));
             }
@@ -553,7 +553,7 @@ impl App {
         let mut open = true;
         let (mut ok, mut cancel) = (false, false);
         dlg("Перевизначити складову").open(&mut open).collapsible(false).default_width(420.0).show(ctx, |ui| {
-            ui.label(RichText::new("Свій текст замість того, що дає запис глосарія. Решта рядка й далі оновлюється за глосарієм.").size(12.0).color(MUTE));
+            ui.label(RichText::new("Свій текст замість того, що дає запис глосарія. Решта рядка й далі оновлюється за глосарієм.").size(crate::theme::snap(12.0)).color(MUTE));
             ui.add_space(8.0);
             let te = ui.add(egui::TextEdit::singleline(&mut text).desired_width(f32::INFINITY).font(ip(14.0)));
             te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Текст складової"));

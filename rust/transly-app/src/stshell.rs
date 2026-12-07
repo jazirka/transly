@@ -84,7 +84,7 @@ fn nav_item(ui: &mut egui::Ui, text: &str, icon: &str, selected: bool, use_nav: 
             let pre = ui.painter().layout_no_wrap(pre.to_string(), ip(12.5), col).size().x;
             let hit = ui.painter().layout_no_wrap(hit.to_string(), ip(12.5), col).size().x;
             let m = Rect::from_min_size(pos2(at.x + pre, at.y), vec2(hit, g.size().y));
-            ui.painter().rect_filled(m, CornerRadius::same(2), theme::over(BG, WARN, 0.35));
+            ui.painter().rect_filled(m, CornerRadius::same(crate::theme::R1), theme::over(BG, WARN, 0.35));
         }
     }
     ui.painter().galley(at, g, col);
@@ -255,7 +255,7 @@ impl StShell<'_> {
 
 /// Підсказка під полем (`.hint`: 12, приглушена).
 pub(crate) fn hint(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(12.0).color(MUTE));
+    ui.label(RichText::new(text).size(crate::theme::snap(12.0)).color(MUTE));
 }
 
 /// Підрозділ сторінки (`.st-sub`): заголовок 13/600, проміжок 8, знизу лінія й відступ 12 (крім останнього).
@@ -282,7 +282,7 @@ pub(crate) fn grid_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egu
         ui.allocate_ui_with_layout(vec2(c1, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_width(c1);
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-            ui.label(RichText::new(label).size(12.5).color(TEXT));
+            ui.label(RichText::new(label).size(crate::theme::snap(12.5)).color(TEXT));
         });
         ui.allocate_ui_with_layout(vec2(c2, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.set_width(c2);
@@ -495,6 +495,6 @@ pub(crate) fn number(ui: &mut egui::Ui, dv: egui::DragValue<'_>, width: f32) -> 
 pub(crate) fn sum_box(ui: &mut egui::Ui, text: &str) {
     egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(R2)).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.label(RichText::new(text).size(12.5).color(SRC_TEXT));
+        ui.label(RichText::new(text).size(crate::theme::snap(12.5)).color(SRC_TEXT));
     });
 }

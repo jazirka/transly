@@ -105,7 +105,7 @@ fn simple_card(ui: &mut egui::Ui, id: (&str, usize), head: &str, note: Option<&s
     y += 4.0;
     let g = ui.painter().layout_no_wrap(tag.to_string(), ip(12.0), accent_text());
     let pill = Rect::from_min_size(pos2(x, y), vec2(g.size().x + 18.0, 22.0));
-    ui.painter().rect(pill, CornerRadius::same(5), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
+    ui.painter().rect(pill, CornerRadius::same(crate::theme::R1), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
     ui.painter().galley(pos2(pill.left() + 9.0, pill.center().y - g.size().y / 2.0), g, accent_text());
     ui.painter().text(pos2(pill.right() + 8.0, y + 11.0), Align2::LEFT_CENTER, hint, ip(12.0), MUTE);
     let mut clicked = None;
@@ -294,7 +294,7 @@ impl App {
                         }
                     }
                     if groups_total > SHOWN {
-                        ui.label(RichText::new(format!("Показано {SHOWN} із {groups_total}. Уточніть пошук.")).size(12.0).color(MUTE));
+                        ui.label(RichText::new(format!("Показано {SHOWN} із {groups_total}. Уточніть пошук.")).size(crate::theme::snap(12.0)).color(MUTE));
                     }
                 });
             });
@@ -396,7 +396,7 @@ impl App {
                     };
                     let g = ui.painter().layout_no_wrap(kind.to_string(), ip(12.0), accent_text());
                     let pill = Rect::from_min_size(pos2(x, my), vec2(g.size().x + 18.0, 22.0));
-                    ui.painter().rect(pill, CornerRadius::same(5), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
+                    ui.painter().rect(pill, CornerRadius::same(crate::theme::R1), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
                     ui.painter().galley(pos2(pill.left() + 9.0, pill.center().y - g.size().y / 2.0), g, accent_text());
                     let mut mx = pill.right() + 8.0;
                     if shown_n < 30 {
@@ -413,7 +413,7 @@ impl App {
                     if let Some(k) = t.kind.as_deref().filter(|k| !k.is_empty()) {
                         let g = ui.painter().layout_no_wrap(k.to_string(), ip(12.0), MUTE);
                         let kr = Rect::from_min_size(pos2(mx, my + 2.5), vec2(g.size().x + 16.0, 17.0));
-                        ui.painter().rect(kr, CornerRadius::same(9), Color32::from_rgb(0x2a, 0x2c, 0x31), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+                        ui.painter().rect(kr, CornerRadius::same(crate::theme::R2), Color32::from_rgb(0x2a, 0x2c, 0x31), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
                         ui.painter().galley(pos2(kr.left() + 8.0, kr.center().y - g.size().y / 2.0), g, MUTE);
                         mx += kr.width() + 8.0;
                     }
@@ -423,7 +423,7 @@ impl App {
                         mx += g.size().x + 8.0;
                     } else {
                         let qa = Rect::from_min_size(pos2(mx, my + 3.5), vec2(21.4, 15.0));
-                        ui.painter().rect_stroke(qa, CornerRadius::same(3), Stroke::new(1.0_f32, Color32::from_rgb(0x2f, 0x4a, 0x3a)), StrokeKind::Inside);
+                        ui.painter().rect_stroke(qa, CornerRadius::same(crate::theme::R1), Stroke::new(1.0_f32, Color32::from_rgb(0x2f, 0x4a, 0x3a)), StrokeKind::Inside);
                         ui.painter().text(qa.center(), Align2::CENTER_CENTER, "QA", mp(9.5), OK);
                         mx += 21.4 + 8.0;
                     }
@@ -459,7 +459,7 @@ impl App {
                     }
                 }
                 if found.len() > SHOWN {
-                    ui.label(RichText::new(format!("Показано {SHOWN} із {}. Уточніть пошук.", found.len())).size(12.0).color(MUTE));
+                    ui.label(RichText::new(format!("Показано {SHOWN} із {}. Уточніть пошук.", found.len())).size(crate::theme::snap(12.0)).color(MUTE));
                 }
             });
         });
@@ -522,7 +522,7 @@ impl App {
                 ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
                 if !self.auto_added.is_empty() {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Додано записів у глосарій: {}", self.auto_added.len())).size(12.0).color(MUTE));
+                        ui.label(RichText::new(format!("Додано записів у глосарій: {}", self.auto_added.len())).size(crate::theme::snap(12.0)).color(MUTE));
                         if button28(ui, "Скасувати", false).clicked() {
                             act = Some(Act::Undo);
                         }
@@ -559,7 +559,7 @@ impl App {
                     }
                 }
                 if idx.len() > SHOWN {
-                    ui.label(RichText::new(format!("Показано {SHOWN} із {}.", idx.len())).size(12.0).color(MUTE));
+                    ui.label(RichText::new(format!("Показано {SHOWN} із {}.", idx.len())).size(crate::theme::snap(12.0)).color(MUTE));
                 }
             });
         });

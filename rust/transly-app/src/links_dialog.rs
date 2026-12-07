@@ -76,7 +76,7 @@ impl App {
                         let cb = stshell::check(ui, &mut on, "");
                         cb.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, format!("Оновити {}", file_title(&it.file))));
                         ui.vertical(|ui| {
-                            ui.label(RichText::new(format!("{} · {}{}", file_title(&it.file), it.state, if it.approved { " · вичитано (стане чернеткою)" } else { "" })).size(12.0).color(MUTE));
+                            ui.label(RichText::new(format!("{} · {}{}", file_title(&it.file), it.state, if it.approved { " · вичитано (стане чернеткою)" } else { "" })).size(crate::theme::snap(12.0)).color(MUTE));
                             let mut cmp = egui::text::LayoutJob::default();
                             cmp.wrap.max_width = ui.available_width();
                             let segs = transly_core::textdiff::diff_words(&it.target, &w.sync.reference);

@@ -48,7 +48,7 @@ fn pic_title(p: &Pic) -> String {
 
 /// Шахівниця під прозорістю: клітинки 10, світліші на `TEX_BG2`.
 pub(crate) fn paint_checker(painter: &egui::Painter, rect: Rect, cell: f32) {
-    painter.rect_filled(rect, CornerRadius::same(6), TEX_BG);
+    painter.rect_filled(rect, CornerRadius::same(crate::theme::R2), TEX_BG);
     let p = painter.with_clip_rect(rect);
     let (nx, ny) = ((rect.width() / cell).ceil() as i32, (rect.height() / cell).ceil() as i32);
     for y in 0..ny {
@@ -76,7 +76,7 @@ fn paint_tex(painter: &egui::Painter, rect: Rect, t: &egui::TextureHandle) {
 
 /// Мініатюра в таблиці (вона ж прапорець вибору рядка): темна квадратна плитка з єдиною рамкою кольору типу.
 pub(crate) fn paint_table_thumb(ui: &egui::Ui, rect: Rect, t: &egui::TextureHandle, color: Color32) {
-    ui.painter().rect(rect, CornerRadius::same(5), Color32::from_rgb(0x17, 0x18, 0x1a), Stroke::new(1.5_f32, color), StrokeKind::Inside);
+    ui.painter().rect(rect, CornerRadius::same(crate::theme::R1), Color32::from_rgb(0x17, 0x18, 0x1a), Stroke::new(1.5_f32, color), StrokeKind::Inside);
     paint_tex(&ui.painter().with_clip_rect(rect.shrink(2.0)), rect.shrink(3.0), t);
 }
 
@@ -85,7 +85,7 @@ pub(crate) fn paint_row_number(ui: &egui::Ui, thumb: Rect, n: usize) {
     let g = ui.painter().layout_no_wrap(n.to_string(), mp(9.0), TEXT);
     let size = g.size() + vec2(5.0, 1.0);
     let pill = Rect::from_min_size(pos2(thumb.right() - size.x - 1.0, thumb.bottom() - size.y - 1.0), size);
-    ui.painter().rect_filled(pill, CornerRadius::same(3), Color32::from_rgba_unmultiplied(15, 16, 18, 215));
+    ui.painter().rect_filled(pill, CornerRadius::same(crate::theme::R1), Color32::from_rgba_unmultiplied(15, 16, 18, 215));
     ui.painter().galley(pill.min + vec2(2.5, 0.5), g, TEXT);
 }
 
@@ -244,7 +244,7 @@ impl App {
                 let r = ui.interact(br, ui.id().with(("edit-pic-step", dir)), Sense::click());
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, if dir < 0 { "Попередня картинка рядка" } else { "Наступна картинка рядка" }));
                 if r.hovered() {
-                    ui.painter().rect_filled(br, CornerRadius::same(6), GHOST_HOVER);
+                    ui.painter().rect_filled(br, CornerRadius::same(crate::theme::R2), GHOST_HOVER);
                 }
                 icons::paint(ui, Rect::from_center_size(br.center(), vec2(12.0, 12.0)), ic, if r.hovered() { TEXT } else { MUTE });
                 if r.clicked() {
@@ -269,8 +269,8 @@ impl App {
                     let resp = ui.interact(r, ui.id().with("edit-pic-more"), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Ще картинок: {}", n - (cols - 1))));
                     let resp = resp.on_hover_text("Усі картинки рядка на весь екран").on_hover_cursor(egui::CursorIcon::PointingHand);
-                    ui.painter().rect_filled(r, CornerRadius::same(6), if resp.hovered() { over_color(BG, Color32::WHITE, 0.07) } else { BG });
-                    ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0_f32, if resp.hovered() { MUTE } else { LINE }), StrokeKind::Inside);
+                    ui.painter().rect_filled(r, CornerRadius::same(crate::theme::R2), if resp.hovered() { over_color(BG, Color32::WHITE, 0.07) } else { BG });
+                    ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::R2), Stroke::new(1.0_f32, if resp.hovered() { MUTE } else { LINE }), StrokeKind::Inside);
                     ui.painter().text(r.center(), Align2::CENTER_CENTER, format!("+{}", n - (cols - 1)), ipw(13.0, 600), TEXT);
                     open_more |= resp.clicked();
                     continue;
@@ -278,10 +278,10 @@ impl App {
                 let resp = ui.interact(r, ui.id().with(("edit-pic-thumb", slot)), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Показати: {}", pic_title(pi))));
                 let resp = resp.on_hover_text(pic_title(pi));
-                ui.painter().rect_filled(r, CornerRadius::same(6), BG);
+                ui.painter().rect_filled(r, CornerRadius::same(crate::theme::R2), BG);
                 paint_tex(&ui.painter().with_clip_rect(r), r.shrink(4.0), ti);
                 let ring = if slot == sel { accent() } else if resp.hovered() { kind_color(pi) } else { LINE };
-                ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(if slot == sel { 1.5 } else { 1.0_f32 }, ring), StrokeKind::Inside);
+                ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::R2), Stroke::new(if slot == sel { 1.5 } else { 1.0_f32 }, ring), StrokeKind::Inside);
                 ui.painter().circle_filled(r.left_top() + vec2(6.0, 6.0), 2.5, kind_color(pi));
                 if resp.clicked() {
                     pick = Some(slot);
@@ -401,7 +401,7 @@ impl App {
                     let r = Rect::from_min_size(pos2(lx, stage.center().y - 28.0), vec2(40.0, 56.0));
                     let resp = ui.interact(r, ui.id().with(("pva", dir)), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, lab));
-                    ui.painter().rect(r, CornerRadius::same(10), if resp.hovered() { Color32::from_rgba_unmultiplied(40, 42, 46, 235) } else { Color32::from_rgba_unmultiplied(20, 21, 23, 215) }, Stroke::new(1.0_f32, crate::theme::EDGE), StrokeKind::Inside);
+                    ui.painter().rect(r, CornerRadius::same(crate::theme::R3), if resp.hovered() { Color32::from_rgba_unmultiplied(40, 42, 46, 235) } else { Color32::from_rgba_unmultiplied(20, 21, 23, 215) }, Stroke::new(1.0_f32, crate::theme::EDGE), StrokeKind::Inside);
                     icons::paint(ui, Rect::from_center_size(r.center(), vec2(18.0, 18.0)), if dir < 0 { "left" } else { "right" }, TEXT);
                     if resp.clicked() {
                         step = dir;

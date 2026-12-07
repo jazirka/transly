@@ -6971,6 +6971,61 @@ mod ui_tests {
         }
     }
 
+    fn dialogue_game(tag: &str) -> std::path::PathBuf {
+        let base = std::env::temp_dir().join(format!("transly-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let lines = [("Elder", "The hall is silent."), ("Marina", "Hello? Is someone there?"), ("Elder", "Come closer, child."), ("Marina", "I was told to find you here."), ("Elder", "Then you were told right.")];
+        let list: Vec<String> = lines.iter().flat_map(|(who, t)| vec![format!(r#"{{"code":101,"indent":0,"parameters":["",0,0,2,"{who}"]}}"#), format!(r#"{{"code":401,"indent":0,"parameters":["{t}"]}}"#)]).chain(std::iter::once(r#"{"code":0,"indent":0,"parameters":[]}"#.to_string())).collect();
+        std::fs::write(root.join("data").join("Map001.json"), format!(r#"{{"displayName":"Hall","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{}]}}]}}]}}"#, list.join(","))).unwrap();
+        root
+    }
+
+    /// «Редагування» діалогу показує два попередні й два наступні рядки з мовцем; клік переходить до рядка.
+    #[test]
+    fn the_editor_shows_neighbouring_lines_as_context_and_jumps_to_them() {
+        let root = dialogue_game("context");
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let src_of = |app: &App, r: usize| app.st.source_of(0, r);
+        let mid = (0..app.st.row_count(0)).find(|r| src_of(&app, *r) == "Come closer, child.").unwrap();
+        app.st.row = Some(mid);
+        app.focus = true;
+        app.rail = 1;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        assert!(h.query_all_by_label_contains("Перейти до рядка").count() >= 2, "є сусідні рядки як контекст");
+        let prev = h.query_all_by_label_contains("Hello? Is someone there?").count();
+        assert!(prev >= 1, "попередній рядок видно");
+        h.get_by_label("Перейти до рядка 5: I was told to find you here.").click();
+        h.run();
+        h.run();
+        let now = h.state().st.row.unwrap();
+        assert_eq!(h.state().st.source_of(0, now), "I was told to find you here.", "клік перейшов до наступного рядка");
+    }
+
+    /// Знімок контексту в «Редагуванні»: `TRANSLY_SHOTS=<тека> cargo test -p transly-app context_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn context_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let root = dialogue_game("contextshot");
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let mid = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Come closer, child.").unwrap();
+        let _ = app.st.submit(0, mid, "Підійди ближче, дитино.");
+        app.st.row = Some(mid);
+        app.focus = true;
+        app.rail = 1;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("ctx1-edit.png")).unwrap();
+    }
+
     /// Знімок меню запуску (конфігурації й стан збірки): `TRANSLY_SHOTS=<тека> cargo test -p transly-app cfg_menu_shot -- --ignored`.
     #[test]
     #[ignore]

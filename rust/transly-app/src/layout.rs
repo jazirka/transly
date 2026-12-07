@@ -1444,6 +1444,55 @@ impl App {
         scroll_fade(&fade_out, ui, BG);
     }
 
+    /// Контекст рядка в «Редагуванні»: два попередніх (`next == false`) чи два наступних рядки файлу з мовцем і текстом, по одному
+    /// рядку кожен; клік переходить до рядка. Лише для файлів із діалогами (є мовці): у базі даних сусіди контексту не дають.
+    pub(crate) fn context_lines(&mut self, ui: &mut egui::Ui, f: usize, r: usize, next: bool) {
+        if !self.st.file_has_speakers(f) {
+            return;
+        }
+        let total = self.st.row_count(f);
+        let rows: Vec<usize> = if next { (r + 1..(r + 3).min(total)).collect() } else { (r.saturating_sub(2)..r).collect() };
+        if rows.is_empty() {
+            return;
+        }
+        ui.add_space(if next { 12.0 } else { 0.0 });
+        let title = if next { "НАСТУПНІ РЯДКИ" } else { "ПОПЕРЕДНІ РЯДКИ" };
+        ui.label(RichText::new(title).size(11.0).color(MUTE));
+        ui.add_space(4.0);
+        let mut go: Option<usize> = None;
+        for rr in rows {
+            let who = self.st.speaker_of_row(f, rr);
+            let src = self.st.source_of(f, rr).replace('\n', " ");
+            let w = ui.available_width();
+            let (rect, resp) = ui.allocate_exact_size(vec2(w, 22.0), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Перейти до рядка {}: {src}", rr + 1)));
+            if resp.hovered() {
+                ui.painter().rect_filled(rect, CornerRadius::same(crate::theme::R2), GHOST_HOVER);
+            }
+            ui.painter().rect_filled(Rect::from_min_size(rect.left_top() + vec2(0.0, 3.0), vec2(2.0, 16.0)), CornerRadius::same(1), LINE);
+            let mut x = rect.left() + 10.0;
+            if !who.is_empty() {
+                let g = ui.painter().layout_no_wrap(who, ipw(12.0, 500), VIOLET);
+                let gw = g.size().x;
+                ui.painter().galley(pos2(x, rect.center().y - g.size().y / 2.0), g, VIOLET);
+                x += gw + 8.0;
+            }
+            let text = fit_font(ui, &src, (rect.right() - x - 8.0).max(40.0), ip(12.0));
+            ui.painter().text(pos2(x, rect.center().y), Align2::LEFT_CENTER, text, ip(12.0), MUTE);
+            if resp.clicked() {
+                go = Some(rr);
+            }
+        }
+        if next {
+            ui.add_space(4.0);
+        } else {
+            ui.add_space(10.0);
+        }
+        if let Some(rr) = go {
+            self.st.row = Some(rr);
+        }
+    }
+
     /// Рядок «Копії»: рядки з таким самим оригіналом. Мітка «★ ГОЛОВНИЙ» (або «ОКРЕМИЙ» / «КОПІЯ»), скільки копій і що з ними,
     /// «Підставити в N», «Показати ще N →» (таблиця з оригіналом у пошуку) і меню «⋯» з рідкісними діями.
     pub(crate) fn copies_card(&mut self, ui: &mut egui::Ui, f: usize, r: usize, lead: f32) {
@@ -2940,6 +2989,8 @@ impl App {
                 let mut inner = outer.new_child(egui::UiBuilder::new().max_rect(narrow).layout(*outer.layout()));
                 let ui = &mut inner;
                 ui.spacing_mut().item_spacing.y = 0.0;
+                // контекст: два попередні рядки (для діалогів) над оригіналом
+                self.context_lines(ui, f, r, false);
                 // оригінал
                 let learned = self.st.learned_threads(f, r, &self.draft);
                 let mut src_at: Option<(egui::Pos2, std::sync::Arc<egui::Galley>)> = None;
@@ -3176,6 +3227,7 @@ impl App {
                         ui.label(job);
                     });
                 }
+                self.context_lines(ui, f, r, true);
                 self.copies_card(ui, f, r, 16.0);
                 self.contributions_ui(ui, f, r);
                 let iss = self.st.issues(f, r, &self.draft);

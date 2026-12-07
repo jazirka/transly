@@ -49,7 +49,7 @@ fn pic_title(p: &Pic) -> String {
 /// Шахівниця під прозорістю: клітинки 10, світліші на `TEX_BG2`.
 pub(crate) fn paint_checker(painter: &egui::Painter, rect: Rect, cell: f32) {
     painter.rect_filled(rect, CornerRadius::same(crate::theme::R2), TEX_BG);
-    let p = painter.with_clip_rect(rect);
+    let p = painter.clip_in(rect);
     let (nx, ny) = ((rect.width() / cell).ceil() as i32, (rect.height() / cell).ceil() as i32);
     for y in 0..ny {
         for x in 0..nx {
@@ -77,7 +77,7 @@ fn paint_tex(painter: &egui::Painter, rect: Rect, t: &egui::TextureHandle) {
 /// Мініатюра в таблиці (вона ж прапорець вибору рядка): темна квадратна плитка з єдиною рамкою кольору типу.
 pub(crate) fn paint_table_thumb(ui: &egui::Ui, rect: Rect, t: &egui::TextureHandle, color: Color32) {
     ui.painter().rect(rect, CornerRadius::same(crate::theme::R1), Color32::from_rgb(0x17, 0x18, 0x1a), Stroke::new(1.5_f32, color), StrokeKind::Inside);
-    paint_tex(&ui.painter().with_clip_rect(rect.shrink(2.0)), rect.shrink(3.0), t);
+    paint_tex(&ui.painter().clip_in(rect.shrink(2.0)), rect.shrink(3.0), t);
 }
 
 /// Номер рядка в куті мініатюри (клітинка з картинкою не має місця під окремий номер): дрібні цифри на темній підкладці внизу праворуч.
@@ -225,7 +225,7 @@ impl App {
         let sz = t.size_vec2();
         let img = Rect::from_center_size(inner.center(), sz * fit_scale(sz, inner.size()));
         paint_checker(ui.painter(), img, 6.0);
-        paint_tex(&ui.painter().with_clip_rect(main), img, t);
+        paint_tex(&ui.painter().clip_in(main), img, t);
         let bg = ui.painter().layout_no_wrap(kind_name(p).to_uppercase(), ipw(9.0, 700), Color32::from_rgb(0x12, 0x13, 0x0f));
         let bb = Rect::from_min_size(main.min + vec2(1.0, 1.0), bg.size() + vec2(10.0, 4.0));
         ui.painter().rect_filled(bb, CornerRadius { nw: 7, ne: 0, sw: 0, se: 6 }, kind_color(p));
@@ -279,7 +279,7 @@ impl App {
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Показати: {}", pic_title(pi))));
                 let resp = resp.on_hover_text(pic_title(pi));
                 ui.painter().rect_filled(r, CornerRadius::same(crate::theme::R2), BG);
-                paint_tex(&ui.painter().with_clip_rect(r), r.shrink(4.0), ti);
+                paint_tex(&ui.painter().clip_in(r), r.shrink(4.0), ti);
                 let ring = if slot == sel { accent() } else if resp.hovered() { kind_color(pi) } else { LINE };
                 ui.painter().rect_stroke(r, CornerRadius::same(crate::theme::R2), Stroke::new(if slot == sel { 1.5 } else { 1.0_f32 }, ring), StrokeKind::Inside);
                 ui.painter().circle_filled(r.left_top() + vec2(6.0, 6.0), 2.5, kind_color(pi));
@@ -307,7 +307,7 @@ impl App {
                 let k = (260.0 / sz.x).min(200.0 / sz.y).min(if matches!(p, Pic::Icon { .. }) { 6.0 } else { 1.5 });
                 let (r, _) = ui.allocate_exact_size(sz * k, Sense::hover());
                 paint_checker(ui.painter(), r, 6.0);
-                paint_tex(&ui.painter().with_clip_rect(r), r, t);
+                paint_tex(&ui.painter().clip_in(r), r, t);
                 ui.painter().rect_stroke(r, CornerRadius::same(4), Stroke::new(1.0_f32, kind_color(p)), StrokeKind::Inside);
             }
         });

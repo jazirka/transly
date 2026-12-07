@@ -93,7 +93,7 @@ fn simple_card(ui: &mut egui::Ui, id: (&str, usize), head: &str, note: Option<&s
     ui.painter().rect(card, CornerRadius::same(8), over_color(BG, Color32::WHITE, 0.02), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
     let x = card.left() + 11.0;
     let mut y = card.top() + 8.0;
-    let clip = ui.painter().with_clip_rect(Rect::from_min_max(pos2(x, card.top()), pos2(card.right() - 11.0, card.bottom())));
+    let clip = ui.painter().clip_in(Rect::from_min_max(pos2(x, card.top()), pos2(card.right() - 11.0, card.bottom())));
     clip.text(pos2(x, y), Align2::LEFT_TOP, head, ip(12.5), if note.is_some() { MUTE } else { TEXT });
     y += 17.5;
     if let Some(g) = note_g {
@@ -381,7 +381,7 @@ impl App {
                     // en → uk (12,5; en — вага 500 кольору `#d9c3ee`, стрілка DIM, проміжки 8)
                     let en_g = ui.painter().layout_no_wrap(t.en.clone(), ipw(12.5, 500), Color32::from_rgb(0xd9, 0xc3, 0xee));
                     let arr_g = ui.painter().layout_no_wrap("→".to_string(), ip(12.5), DIM);
-                    let clip = ui.painter().with_clip_rect(Rect::from_min_max(pos2(x, card.top()), pos2(card.right() - 11.0, card.bottom())));
+                    let clip = ui.painter().clip_in(Rect::from_min_max(pos2(x, card.top()), pos2(card.right() - 11.0, card.bottom())));
                     let ew = en_g.size().x;
                     clip.galley(pos2(x, y), en_g.clone(), Color32::from_rgb(0xd9, 0xc3, 0xee));
                     let aw = arr_g.size().x;

@@ -22,6 +22,7 @@ mod winchrome;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect, RichText, Sense, Stroke, StrokeKind};
 use state::{AppState, Filter, RowStatus};
 use theme::*;
+use layout::PainterExt;
 pub(crate) use dialog::{dlg, dlg_footer};
 
 /// Вікно «Оновити за глосарієм»: зміна терміна й рядки (пропозиція, вибрано, вибір форми на кожен проміжок).
@@ -1728,7 +1729,7 @@ impl App {
                     x += 18.0;
                 }
                 let clip = Rect::from_min_max(pos2(x, rect.top()), pos2(rect.right() - 8.0, rect.bottom()));
-                let p = ui.painter().with_clip_rect(clip);
+                let p = ui.painter().clip_in(clip);
                 p.text(pos2(x, rect.top() + 14.0), Align2::LEFT_CENTER, title.replace('\n', " "), ip(13.0), TEXT);
                 if !sub.is_empty() {
                     p.text(pos2(x, rect.top() + 30.0), Align2::LEFT_CENTER, sub.replace('\n', " "), ip(12.0), MUTE);
@@ -2655,7 +2656,7 @@ impl App {
                     let tx = av.right() + 12.0;
                     let th = tg.size().y + sg.size().y;
                     let ty = card.center().y - th / 2.0;
-                    ui.painter().with_clip_rect(Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 14.0, card.bottom()))).galley(pos2(tx, ty), tg.clone(), TEXT);
+                    ui.painter().clip_in(Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 14.0, card.bottom()))).galley(pos2(tx, ty), tg.clone(), TEXT);
                     ui.painter().galley(pos2(tx, ty + tg.size().y), sg, MUTE);
                     ui.add_space(10.0);
                     stshell::sub(ui, "Назва проєкту", false, |ui| {
@@ -2776,7 +2777,7 @@ impl App {
                         let w = ui.available_width() - 8.0 - 90.0;
                         let (r, _) = ui.allocate_exact_size(vec2(w.max(120.0), 30.0), Sense::hover());
                         ui.painter().rect(r, CornerRadius::same(R2), theme::over(BG, Color32::WHITE, 0.03), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-                        ui.painter().with_clip_rect(r.shrink2(vec2(10.0, 0.0))).text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, &folder, ip(12.5), TEXT);
+                        ui.painter().clip_in(r.shrink2(vec2(10.0, 0.0))).text(pos2(r.left() + 10.0, r.center().y), Align2::LEFT_CENTER, &folder, ip(12.5), TEXT);
                         if plain_button(ui, "Змінити…").clicked() {
                             go = Some("folder");
                         }
@@ -7289,6 +7290,42 @@ mod ui_tests {
         h.run();
         h.run();
         h.render().unwrap().save(out.join("d2-zebra.png")).unwrap();
+    }
+
+    /// Рядки, що заходять за краї списку на півдорозі гортання (знімки): `TRANSLY_SHOTS=<тека> cargo test -p transly-app scroll_edge_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn scroll_edge_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-edge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let items: Vec<String> = (1..=80).map(|i| format!(r#"{{"id":{i},"name":"Item number {i}","description":"A fairly long description that goes on and on for item {i}, so the row is wide.","iconIndex":0,"note":""}}"#)).collect();
+        std::fs::write(root.join("data").join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        app.st.row = Some(0);
+        let mut h = Harness::builder().with_size(egui::vec2(1000.0, 600.0)).build_state(|ctx, app: &mut App| {
+            theme::apply(ctx);
+            app.frame(ctx);
+        }, app);
+        h.run();
+        h.run();
+        let wheel = |h: &mut Harness<'static, App>, at: egui::Pos2, dy: f32| {
+            h.input_mut().events.push(egui::Event::PointerMoved(at));
+            h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, dy), modifiers: Default::default() });
+            h.run_steps(14);
+        };
+        wheel(&mut h, pos2(600.0, 300.0), -333.0);
+        h.render().unwrap().save(out.join("edge-table.png")).unwrap();
+        h.state_mut().focus = true;
+        h.state_mut().rail = 1;
+        h.run();
+        h.run();
+        wheel(&mut h, pos2(250.0, 300.0), -333.0);
+        h.render().unwrap().save(out.join("edge-rows.png")).unwrap();
     }
 
     /// Другий прохід пошуку конфліктів: сцена зі справжніми діалогами, розгорнуті групи, випадні списки: `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_states -- --ignored`.

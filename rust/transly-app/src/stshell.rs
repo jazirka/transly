@@ -306,7 +306,7 @@ pub(crate) fn banner_box(ui: &mut egui::Ui, tint: Color32, w: f32, h: f32) -> Re
     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     let rad = R3;
     ui.painter().rect_filled(r, CornerRadius::same(rad), ring);
-    ui.painter().with_clip_rect(Rect::from_min_max(r.min, pos2(r.left() + rad as f32 + 2.0, r.bottom()))).rect_filled(r, CornerRadius::same(rad), tint);
+    ui.painter().clip_in(Rect::from_min_max(r.min, pos2(r.left() + rad as f32 + 2.0, r.bottom()))).rect_filled(r, CornerRadius::same(rad), tint);
     let inner = Rect::from_min_max(pos2(r.left() + 3.0, r.top() + 1.0), pos2(r.right() - 1.0, r.bottom() - 1.0));
     ui.painter().rect_filled(inner, CornerRadius { nw: rad.saturating_sub(3).max(2), sw: rad.saturating_sub(3).max(2), ne: rad - 1, se: rad - 1 }, bg);
     r

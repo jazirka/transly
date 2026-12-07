@@ -126,8 +126,7 @@ fn mini_icon(ui: &mut egui::Ui, center: egui::Pos2, name: &str, id: &str) -> egu
 
 /// М'який край прокручуваного списку: коли вміст зрізано зверху чи знизу, край гасне в колір тла (замість різкого обрізання рядка).
 pub(crate) fn scroll_fade<R>(_out: &egui::scroll_area::ScrollAreaOutput<R>, _ui: &egui::Ui, _bg: Color32) {
-    // «димку» на краях списків прибрано (вона робила напівзрізані рядки схожими на помилку): список обрізається чисто, а рядки,
-    // що не вміщаються цілком, не малюються (див. `whole_in`)
+    // «димку» на краях списків прибрано: рядок, що виходить за край, просто заходить за нього (обрізається по вікну списку, див. `PainterExt::clip_in`)
 }
 
 /// Позначка групи однакових рядків: «×6 ▾» (розгорнуто) чи «×6 ▸»; клік розгортає чи згортає. Повертає, чи клікнули.
@@ -155,15 +154,27 @@ pub(crate) fn clamp_lines(text: String, font: egui::FontId, color: Color32, widt
     job
 }
 
-/// Те, що чіпляє клавіатурний фокус і клік, лише коли рядок видно цілком (невидимий рядок не буде безіменною зупинкою Tab).
+/// Те, що чіпляє клавіатурний фокус і клік, лише коли рядок хоч частково видно (зовсім невидимий рядок не буде безіменною зупинкою Tab).
+/// Клік працює лише по видимій частині: егуі обрізає область відгуку по вікну списку.
 pub(crate) fn sense_if_whole(ui: &egui::Ui, r: Rect) -> Sense {
     if whole_in(ui, r) { Sense::click() } else { Sense::hover() }
 }
 
-/// Чи рядок цілком у видимій частині списку (інакше його не малюємо: без напівзрізаних літер, значків і підсвічувань).
+/// Чи рядок хоч частково у видимій частині списку. Частково видимий рядок малюється й обрізається краєм списку (заходить за нього, а не зникає раніше).
 pub(crate) fn whole_in(ui: &egui::Ui, r: Rect) -> bool {
     let vis = ui.clip_rect();
-    r.top() >= vis.top() - 0.5 && r.bottom() <= vis.bottom() + 0.5
+    r.bottom() > vis.top() + 0.5 && r.top() < vis.bottom() - 0.5
+}
+
+/// `Painter::with_clip_rect` ЗАМІНЮЄ область обрізання, і текст у клітинці, що виступає за край списку, малювався б поверх шапки й перемикача сторінок.
+/// `clip_in` бере перетин із поточною областю, тож усе, що малюється всередині списку, обрізається його краєм.
+pub(crate) trait PainterExt {
+    fn clip_in(&self, r: Rect) -> egui::Painter;
+}
+impl PainterExt for egui::Painter {
+    fn clip_in(&self, r: Rect) -> egui::Painter {
+        self.with_clip_rect(r.intersect(self.clip_rect()))
+    }
 }
 
 /// «Таблетка» нитки: крапка кольору терміна, слово → переклад (або «ще не перекладено» курсивом).
@@ -738,7 +749,7 @@ impl App {
             if let Some(s) = sub {
                 let clip = Rect::from_min_max(pos2(h.left() + 10.0 + tw + 7.3, h.top()), pos2(left_edge, h.bottom()));
                 let fitted = fit_font(ui, s, clip.width(), ipw(12.0, 500));
-                ui.painter().with_clip_rect(clip).text(pos2(clip.left(), h.center().y), Align2::LEFT_CENTER, fitted, ipw(12.0, 500), TEXT);
+                ui.painter().clip_in(clip).text(pos2(clip.left(), h.center().y), Align2::LEFT_CENTER, fitted, ipw(12.0, 500), TEXT);
             }
         }
         if hide_clicked {
@@ -856,7 +867,7 @@ impl App {
                         rect.right() - 8.0
                     };
                     let clip = Rect::from_min_max(pos2(badge.right() + 6.0, rect.top()), pos2(name_right, rect.bottom()));
-                    let painter = ui.painter().with_clip_rect(clip);
+                    let painter = ui.painter().clip_in(clip);
                     match self.st.map_title(i) {
                         Some(t) => {
                             let tw = ui.painter().layout_no_wrap(t.clone(), ip(12.5), TEXT).size().x;
@@ -1516,7 +1527,7 @@ impl App {
                     }
                     ui.painter().text(pos2(r.left() + 12.0, r.top() + 11.0), Align2::LEFT_CENTER, crate::state::game_title(p), ip(13.0), TEXT);
                     let g = ui.painter().layout_no_wrap(p.to_string_lossy().to_string(), ip(11.0), DIM);
-                    let clip = ui.painter().with_clip_rect(r.shrink2(vec2(12.0, 0.0)));
+                    let clip = ui.painter().clip_in(r.shrink2(vec2(12.0, 0.0)));
                     clip.galley(pos2(r.left() + 12.0, r.bottom() - 9.0 - g.size().y / 2.0), g, DIM);
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         open = Some(p.clone());
@@ -1915,7 +1926,7 @@ impl App {
         }
         // шлях «файл › режим ▾ › рядок» замість назви секції (ідея 15 власника): режим — випадний список із F1–F3, третя частина залежить від режиму
         let clip = Rect::from_min_max(hd.min, pos2(title_limit.max(hd.left() + 40.0), hd.bottom()));
-        let pc = ui.painter().with_clip_rect(clip);
+        let pc = ui.painter().clip_in(clip);
         let chip = Rect::from_min_size(pos2(hd.left() + 10.0, hd.center().y - 8.0), vec2(if map.is_some() { 28.0 } else { 20.0 }, 16.0));
         let (badge, bg, fg, bf) = if map.is_some() { ("MAP", Color32::from_rgb(0x23, 0x3a, 0x2e), Color32::from_rgb(0x7f, 0xd0, 0x8a), 9.0) } else { ("{}", Color32::from_rgb(0x3a, 0x33, 0x23), Color32::from_rgb(0xe5, 0xa0, 0x4b), 11.0) };
         pc.rect_filled(chip, CornerRadius::same(R1), bg);
@@ -2044,7 +2055,7 @@ impl App {
         let add_resp = add_resp.on_hover_text("Фільтр за статусом, мовцем чи довжиною");
         let mut clear: Option<u8> = None;
         let clip = Rect::from_min_max(fin.min, pos2(add_r.left() - 4.0, fin.max.y));
-        let pt = ui.painter().with_clip_rect(clip);
+        let pt = ui.painter().clip_in(clip);
         let mut cx = fin.left() + 27.0;
         for (i, (key, val, col, which)) in tks.iter().enumerate() {
             let shown: String = if val.chars().count() > 22 { format!("{}…", val.chars().take(21).collect::<String>()) } else { val.clone() };
@@ -2231,7 +2242,7 @@ impl App {
                 // як `.bulk-in`: накладка на шапку праворуч від номерів (місце таблиці не змінюється, тож протягування по номерах не «пливе»), висота 26,
                 // м'який акцент, лінія знизу, текст кольору акценту; кнопки 24, проміжок 8, «✕» праворуч
                 let bar = Rect::from_min_max(pos2(hdr.left() + num_w, hdr.top()), hdr.right_bottom());
-                let bar_ui = ui.painter().with_clip_rect(bar);
+                let bar_ui = ui.painter().clip_in(bar);
                 bar_ui.rect_filled(bar, CornerRadius::ZERO, over_color(PANEL, accent(), 0.16));
                 bar_ui.hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, accent_ring()));
                 let shown = self.checked.1.len();
@@ -2458,7 +2469,7 @@ impl App {
                         ui.painter().rect_filled(Rect::from_min_max(pos2(rect.left(), rect.top()), pos2(rect.left() + 3.0, rect.bottom() - 1.0)), CornerRadius::ZERO, accent_ring());
                     }
                     if key_w > 0.0 {
-                        ui.painter().with_clip_rect(col(2, key_w)).text(pos2(rect.left() + xs[2] + 8.0, rect.top() + 20.0), Align2::LEFT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
+                        ui.painter().clip_in(col(2, key_w)).text(pos2(rect.left() + xs[2] + 8.0, rect.top() + 20.0), Align2::LEFT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
                     }
                     if let Some(g) = gi.filter(|g| g.head == r) {
                         if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(rect.left() + xs[4] + src_w - 6.0, rect.top() + 17.0), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
@@ -2467,10 +2478,10 @@ impl App {
                     }
                     if who {
                         let name = self.st.speaker_of_row(f, r);
-                        ui.painter().with_clip_rect(col(3, who_w)).text(pos2(rect.left() + xs[3] + 8.0, mid), Align2::LEFT_CENTER, name, ip(12.5), VIOLET);
+                        ui.painter().clip_in(col(3, who_w)).text(pos2(rect.left() + xs[3] + 8.0, mid), Align2::LEFT_CENTER, name, ip(12.5), VIOLET);
                     }
                     {
-                        let sp = ui.painter().with_clip_rect(col(4, src_w));
+                        let sp = ui.painter().clip_in(col(4, src_w));
                         let at = pos2(rect.left() + xs[4] + 8.0, text_top);
                         sp.galley(at, gsrc.clone(), SRC_TEXT);
                         crate::pictures::paint_icon_slots(&sp, &gsrc, at, &src_icons);
@@ -2499,7 +2510,7 @@ impl App {
                             // складові, взяті з глосарія, підкреслені (стан зв'язку; не плутається зі станом перекладу — круглою крапкою)
                             let lex = if tgt.is_empty() { None } else { self.st.lex_segments(f, r) };
                             let origin = pos2(tcell.left() + 8.0, text_top);
-                            let clipped = ui.painter().with_clip_rect(tcell);
+                            let clipped = ui.painter().clip_in(tcell);
                             if let Some((segs, state)) = &lex {
                                 crate::lexscreen::paint_lex_underlines(&clipped, &gg, origin, segs, *state);
                             }
@@ -2674,7 +2685,7 @@ impl App {
                     let count_right = bar.left() - 6.0 - 32.0 - 12.0;
                     ui.painter().text(pos2(count_right, rect.center().y), Align2::RIGHT_CENTER, n.to_string(), mp(12.0), MUTE);
                     let clip = Rect::from_min_max(pos2(rect.left() + 36.0, rect.top()), pos2(count_right - 14.0, rect.bottom()));
-                    ui.painter().with_clip_rect(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, &title, ip(12.5), TEXT);
+                    ui.painter().clip_in(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, &title, ip(12.5), TEXT);
                 }
                 if resp.clicked() {
                     self.st.row = Some(first);
@@ -2717,7 +2728,7 @@ impl App {
             ui.painter().text(pos2(card.right() - 8.0, top), Align2::RIGHT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
         }
         let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 8.0, card.bottom()));
-        let p = ui.painter().with_clip_rect(clip);
+        let p = ui.painter().clip_in(clip);
         // довгий текст закінчується «…», а не обривається посеред слова
         let chip_w = if gi.is_some_and(|g| g.head == r) { 56.0 } else { 0.0 };
         let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
@@ -2754,7 +2765,7 @@ impl App {
         let ng = ui.painter().layout_no_wrap(format!("{}", r + 1), ip(11.0), MUTE);
         ui.painter().galley(pos2(card.right() - 8.0 - ng.size().x, card.top() + 13.0 - ng.size().y / 2.0), ng, MUTE);
         let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 34.0, card.bottom()));
-        let p = ui.painter().with_clip_rect(clip);
+        let p = ui.painter().clip_in(clip);
         let chip_w = if gi.is_some_and(|g| g.head == r) { 56.0 } else { 0.0 };
         let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
         p.text(pos2(tx, card.top() + 14.0), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);

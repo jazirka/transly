@@ -27,8 +27,21 @@ pub(crate) use dialog::{dlg, dlg_footer};
 /// Вікно «Оновити за глосарієм»: зміна терміна й рядки (пропозиція, вибрано, вибір форми на кожен проміжок).
 type TermSyncWin = (transly_core::termsync::TermChange, Vec<(transly_core::termsync::TermProposal, bool, Vec<i64>)>);
 
+/// Розмір вікна з минулого разу: «ширина висота розгорнуте». Менше за мінімальний чи безглуздо великий розмір відкидається.
+fn parse_window_geom(t: &str) -> Option<(f32, f32, bool)> {
+    let mut it = t.split_whitespace();
+    let (w, h): (f32, f32) = (it.next()?.parse().ok()?, it.next()?.parse().ok()?);
+    let max = it.next() == Some("1");
+    ((1000.0..=10000.0).contains(&w) && (600.0..=10000.0).contains(&h)).then_some((w, h, max))
+}
+
+fn window_geom_file() -> Option<std::path::PathBuf> {
+    state::local_file("window.txt")
+}
+
 fn main() -> eframe::Result {
-    let opts = eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([1360.0, 800.0]).with_min_inner_size([1000.0, 600.0]).with_title("Transly").with_decorations(!winchrome::own_chrome_chosen()), ..Default::default() };
+    let (w, h, max) = window_geom_file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| parse_window_geom(&t)).unwrap_or((1360.0, 800.0, false));
+    let opts = eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([w, h]).with_maximized(max).with_min_inner_size([1000.0, 600.0]).with_title("Transly").with_decorations(!winchrome::own_chrome_chosen()), ..Default::default() };
     eframe::run_native("Transly", opts, Box::new(|cc| {
         theme::apply(&cc.egui_ctx);
         let mut app = App::default();
@@ -158,6 +171,8 @@ struct App {
     scene_mode: bool,
     keep_edit: Option<(String, String)>,
     typo_edit: Option<transly_core::qarules::Typo>,
+    /// Розмір вікна (поза розгорнутим станом) і чи воно розгорнуте: запам'ятовується на виході.
+    win_geom: (Option<(f32, f32)>, bool),
     activity_win: bool,
     tsync_win: Option<TermSyncWin>,
     wrap_win: Option<(transly_core::wrapconfig::WrapSettings, String, bool)>,
@@ -420,7 +435,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1012,9 +1027,19 @@ impl eframe::App for App {
             let _ = self.st.save_project();
         }
         perf_log(&format!("вихід: збереження {} мс", t.elapsed().as_millis()));
+        if let (Some((w, h)), Some(p)) = (self.win_geom.0, window_geom_file()) {
+            let _ = std::fs::create_dir_all(p.parent().unwrap_or(std::path::Path::new(".")));
+            let _ = std::fs::write(p, format!("{} {} {}", w.round(), h.round(), u8::from(self.win_geom.1)));
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // розмір вікна запам'ятовується лише поза розгорнутим станом, щоб після «відновити» вікно мало звичайний розмір
+        let (rect, max) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().maximized.unwrap_or(false)));
+        if let Some(r) = rect.filter(|_| !max) {
+            self.win_geom.0 = Some((r.width(), r.height()));
+        }
+        self.win_geom.1 = max;
         self.frame(ctx);
     }
 }
@@ -7353,6 +7378,16 @@ mod ui_tests {
         h.run();
         let q = h.state().st.project.as_ref().unwrap().settings.get("qa").cloned().unwrap();
         assert!(q.get("quotes").is_none(), "{q}");
+    }
+
+    #[test]
+    fn the_window_size_from_last_time_is_read_safely() {
+        assert_eq!(parse_window_geom("1500 900 1"), Some((1500.0, 900.0, true)));
+        assert_eq!(parse_window_geom("1500 900 0"), Some((1500.0, 900.0, false)));
+        assert_eq!(parse_window_geom("1500 900"), Some((1500.0, 900.0, false)));
+        assert_eq!(parse_window_geom("300 200 0"), None, "менше за мінімальний розмір відкидається");
+        assert_eq!(parse_window_geom("99999 900 0"), None);
+        assert_eq!(parse_window_geom("абв"), None);
     }
 
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.

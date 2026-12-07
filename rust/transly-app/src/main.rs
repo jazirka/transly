@@ -2107,14 +2107,6 @@ impl App {
                 self.st.group_same = !self.st.group_same;
                 ui.close_menu();
             }
-            if mi(ui, if self.compact_rows { "Список рядків: картки" } else { "Список рядків: щільно" }, self.st.is_open()).on_hover_text("Щільно: вибраний рядок — повна картка, решта по два тексти (більше рядків на екрані)").clicked() {
-                self.compact_rows = !self.compact_rows;
-                ui.close_menu();
-            }
-            if mi(ui, if self.rows_zebra { "Список рядків: без зебри" } else { "Список рядків: зебра" }, self.st.is_open()).clicked() {
-                self.rows_zebra = !self.rows_zebra;
-                ui.close_menu();
-            }
             menu_sep(ui);
             if mi(ui, if self.show_keys { "Не показувати ключі в таблиці" } else { "Показувати ключі в таблиці" }, self.st.is_open()).clicked() {
                 self.show_keys = !self.show_keys;

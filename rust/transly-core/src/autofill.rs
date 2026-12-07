@@ -320,3 +320,69 @@ pub fn almost(views: &[FileView], saved: &SavedProject, learned: Option<&Learned
     }
     out
 }
+
+/// Ремонт підказки з пам'яті за словами (лише Rust-версія): новий оригінал відрізняється від збереженого одним-двома словами, а переклад цих слів відомий
+/// (глосарій, вивчені слова) і стоїть у збереженому перекладі, тож слово там міняється: «Heartless one [torso]» → «Безсерда [тулуб]» для
+/// «Heartless one [head]» дає «Безсерда [голова]». Форма слів у перекладі має збігатися зі словником (відмінки не вгадуються): інакше `None`.
+/// `lookup` — переклад слова оригіналу (малі літери) або `None`.
+pub fn repair_by_words(new_source: &str, old_source: &str, old_target: &str, lookup: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let (a, b) = (tokenize(new_source), tokenize(old_source));
+    if a.len() != b.len() {
+        return None;
+    }
+    let mut swaps: Vec<(String, String)> = Vec::new();
+    for (x, y) in a.iter().zip(&b) {
+        if x.word != y.word {
+            return None;
+        }
+        if !x.word {
+            if x.text != y.text {
+                return None;
+            }
+            continue;
+        }
+        if lower(&x.text) != lower(&y.text) {
+            swaps.push((lower(&y.text), lower(&x.text)));
+        }
+    }
+    if swaps.is_empty() || swaps.len() > 2 {
+        return None;
+    }
+    let mut out: Vec<char> = old_target.chars().collect();
+    for (old, new) in swaps {
+        let (uo, un) = (lookup(&old)?, lookup(&new)?);
+        if uo.is_empty() || un.is_empty() {
+            return None;
+        }
+        out = replace_word_in(&out, &uo, &un)?;
+    }
+    Some(out.into_iter().collect())
+}
+
+/// Міняє перше входження слова `from` (без огляду на регістр, як ціле слово) на `to`; велика перша літера зберігається.
+fn replace_word_in(text: &[char], from: &str, to: &str) -> Option<Vec<char>> {
+    let needle: Vec<char> = from.chars().flat_map(|c| c.to_lowercase()).collect();
+    let low = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let n = needle.len();
+    if n == 0 || text.len() < n {
+        return None;
+    }
+    for i in 0..=text.len() - n {
+        let hit = (0..n).all(|k| low(text[i + k]) == needle[k]);
+        let before_ok = i == 0 || !text[i - 1].is_alphabetic();
+        let after_ok = i + n == text.len() || !text[i + n].is_alphabetic();
+        if hit && before_ok && after_ok {
+            let mut rep: Vec<char> = to.chars().collect();
+            if text[i].is_uppercase() {
+                if let Some(c) = rep.first_mut() {
+                    *c = c.to_uppercase().next().unwrap_or(*c);
+                }
+            }
+            let mut out = text[..i].to_vec();
+            out.extend(rep);
+            out.extend_from_slice(&text[i + n..]);
+            return Some(out);
+        }
+    }
+    None
+}

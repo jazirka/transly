@@ -18,3 +18,29 @@ fn the_weakest_word_sets_the_trust() {
 fn an_unknown_source_gets_the_floor() {
     assert_eq!(words_trust("???", &learned(&[])), 60);
 }
+
+fn lookup_of(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+    move |w| pairs.iter().find(|(k, _)| *k == w).map(|(_, v)| v.to_string())
+}
+
+#[test]
+fn a_known_word_replaces_the_one_that_differs_in_a_memory_match() {
+    use transly_core::autofill::repair_by_words;
+    let l = lookup_of(&[("torso", "тулуб"), ("head", "голова"), ("leg", "нога")]);
+    assert_eq!(repair_by_words("Heartless one [head]", "Heartless one [torso]", "Безсерда [тулуб]", &l).as_deref(), Some("Безсерда [голова]"));
+    // велика літера слова зберігається
+    assert_eq!(repair_by_words("Head", "Torso", "Тулуб", &l).as_deref(), Some("Голова"));
+}
+
+#[test]
+fn a_repair_needs_every_word_to_be_known_and_found_in_the_translation() {
+    use transly_core::autofill::repair_by_words;
+    let l = lookup_of(&[("torso", "тулуб"), ("head", "голова")]);
+    assert_eq!(repair_by_words("Heartless one [arm]", "Heartless one [torso]", "Безсерда [тулуб]", &l), None, "слова arm словник не знає");
+    assert_eq!(repair_by_words("Heartless one [head]", "Heartless one [torso]", "Безсерда [тулуба]", &l), None, "інша форма слова: не вгадуємо");
+    assert_eq!(repair_by_words("Heartless one [head]", "Heartless one [torso]", "Безсерда", &l), None, "слова нема в перекладі");
+    assert_eq!(repair_by_words("One head", "Heartless one [torso]", "x", &l), None, "різна будова рядка");
+    assert_eq!(repair_by_words("Heartless one [torso]", "Heartless one [torso]", "x", &l), None, "оригінали однакові: ремонтувати нічого");
+    let l2 = lookup_of(&[("a", "а"), ("b", "б"), ("c", "в"), ("x", "ікс"), ("y", "ігрек"), ("z", "зет")]);
+    assert_eq!(repair_by_words("x y z", "a b c", "а б в", &l2), None, "три різні слова: це вже інший рядок");
+}

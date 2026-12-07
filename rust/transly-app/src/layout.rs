@@ -766,6 +766,16 @@ impl App {
                 if mi(ui, "Скинути пошук", has_q || self.win_search[win]).clicked() {
                     act = 2;
                 }
+                // налаштування вигляду списку «Рядки» тут, де меню вікна («⋮»), а не в окремих налаштуваннях
+                if win == 1 {
+                    menu_sep(ui);
+                    if mi(ui, format!("Зебра  ({})", if self.rows_zebra { "увімкнена" } else { "вимкнена" }), true).on_hover_text("Кожен другий рядок списку трохи темніший").clicked() {
+                        act = 4;
+                    }
+                    if mi(ui, format!("Щільний список  ({})", if self.compact_rows { "увімкнено" } else { "вимкнено" }), true).on_hover_text("Щільно: вибраний рядок — повна картка, решта по два тексти (більше рядків на екрані)").clicked() {
+                        act = 5;
+                    }
+                }
                 menu_sep(ui);
                 if mi(ui, "Сховати колонку", true).clicked() {
                     act = 3;
@@ -777,6 +787,8 @@ impl App {
                     self.win_focus = Some(win);
                 }
                 2 => self.clear_win_search(win),
+                4 => self.rows_zebra = !self.rows_zebra,
+                5 => self.compact_rows = !self.compact_rows,
                 3 => {
                     self.left_open = false;
                     self.pane = Pane::Centre;
@@ -2862,8 +2874,9 @@ impl App {
         let cur_pos = self.st.row.and_then(|r| (0..total).find(|i| self.st.visible_at(f, *i) == Some(r)));
         // перемикач сторінок не накриває список: під ним окрема смужка
         let pages = total.div_ceil(50).max(1);
+        // перемикач сторінок плаває над списком: рядки йдуть під нього й м'яко згасають у колір картки (градієнт), а не обрізаються смужкою
         let pager_h = if pages > 1 { 40.0 } else { 0.0 };
-        let list_rect = Rect::from_min_max(area.min, pos2(area.right(), area.bottom() - pager_h));
+        let list_rect = area;
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]).drag_to_scroll(false);
         if let (Some(p), Some(want)) = (cur_pos, self.rows_scroll_to.take()) {
@@ -2887,7 +2900,7 @@ impl App {
                 let origin = ui.cursor().min;
                 let w = ui.available_width();
                 self.page_rows = ((vp.height() / C_H) as usize).max(3);
-                ui.set_min_height(total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 });
+                ui.set_min_height(total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 } + pager_h + 6.0);
                 let mut first = (vp.min.y / SEL_H) as usize;
                 while first < total && y_of(first) + if Some(first) == cur_pos { SEL_H } else { C_H } < vp.min.y {
                     first += 1;
@@ -2922,7 +2935,8 @@ impl App {
                 }
             })
         } else {
-        scroll.show_rows(&mut lui, row_h, total, |ui, range| {
+        // зайвий порожній «рядок» унизу, щоб останні рядки можна було прогорнути вище за перемикач сторінок
+        scroll.show_rows(&mut lui, row_h, total + usize::from(pager_h > 0.0), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(0.0);
             for i in range {
@@ -2957,6 +2971,25 @@ impl App {
             return; // як у старому: одну сторінку без перемикача
         }
         let page = cur_pos.map_or(0, |p| p / 50) + 1;
+        // градієнт під перемикачем: від прозорого до кольору картки
+        let fade_h = 64.0;
+        let (y0, y1) = (area.bottom() - fade_h - 1.0, area.bottom() - 1.0);
+        let mut mesh = egui::Mesh::default();
+        let steps = 8;
+        for k in 0..=steps {
+            let t = k as f32 / steps as f32;
+            let a = (t * 1.2).min(1.0);
+            let col = Color32::from_rgba_unmultiplied(BG.r(), BG.g(), BG.b(), (a * 255.0) as u8);
+            let y = y0 + (y1 - y0) * t;
+            mesh.colored_vertex(pos2(area.left() + 4.0, y), col);
+            mesh.colored_vertex(pos2(area.right() - 4.0, y), col);
+        }
+        for k in 0..steps as u32 {
+            let i = k * 2;
+            mesh.add_triangle(i, i + 1, i + 2);
+            mesh.add_triangle(i + 1, i + 3, i + 2);
+        }
+        ui.painter().add(egui::Shape::mesh(mesh));
         let pill_r = Rect::from_center_size(pos2(area.center().x, area.bottom() - pager_h / 2.0), vec2(122.0, 31.0));
         ui.painter().rect_filled(pill_r, CornerRadius::same(16), BG);
         ui.painter().rect_stroke(pill_r, CornerRadius::same(16), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);

@@ -636,8 +636,10 @@ struct WordsCache {
     rev_seen: u64,
     started: Option<std::time::Instant>,
     map: std::sync::Arc<WordHints>,
+    /// Вивчені слова «оригінал → переклад» (малі літери): ними ремонтуються підказки з пам'яті.
+    dict: std::sync::Arc<transly_core::autofill::WordDict>,
     have: bool,
-    pending: Option<std::sync::mpsc::Receiver<WordHints>>,
+    pending: Option<std::sync::mpsc::Receiver<(WordHints, transly_core::autofill::WordDict)>>,
 }
 
 /// Знімок сканування підказок файлу: які рядки вже переглянуто й що для них знайшлося.
@@ -790,6 +792,8 @@ pub enum GhostFrom {
     Twin { file: String, key: String, row: usize },
     /// Найближчий збіг пам'яті перекладів, у відсотках.
     Memory(i64),
+    /// Підказка з пам'яті, у якій слово, що відрізняється від збереженого оригіналу, замінено за словником (глосарій, вивчені слова); число — довіра, відсотки.
+    MemoryWords(i64),
     /// Переклад, складений зі слів, яких перекладач уже навчив застосунок; число — довіра, відсотки (див. `transly_core::autofill::words_trust`).
     Words(i64),
 }
@@ -807,6 +811,7 @@ impl Ghost {
         match &self.from {
             GhostFrom::Twin { .. } => 100,
             GhostFrom::Memory(score) => (*score).clamp(0, 100),
+            GhostFrom::MemoryWords(t) => (*t).clamp(0, 100),
             GhostFrom::Words(t) => (*t).clamp(0, 100),
         }
     }
@@ -817,6 +822,7 @@ impl Ghost {
             GhostFrom::Twin { file, row, .. } if file == here => format!("повтор рядка {row}"),
             GhostFrom::Twin { file, row, .. } => format!("повтор {} · рядок {row}", file.trim_end_matches(".json")),
             GhostFrom::Memory(_) => "пам’ять".to_string(),
+            GhostFrom::MemoryWords(_) => "пам’ять + слова".to_string(),
             GhostFrom::Words(_) => "зі слів".to_string(),
         }
     }
@@ -827,6 +833,7 @@ impl Ghost {
             GhostFrom::Twin { file, row, .. } if file == here => format!("як рядок {row}"),
             GhostFrom::Twin { file, row, .. } => format!("як {} · рядок {row}", file.trim_end_matches(".json")),
             GhostFrom::Memory(score) => format!("пам’ять {score} %"),
+            GhostFrom::MemoryWords(t) => format!("пам’ять + слова {t} %"),
             GhostFrom::Words(t) => format!("зі слів {t} %"),
         }
     }
@@ -2977,7 +2984,14 @@ impl AppState {
         self.ensure_tm();
         let source = self.source_of(f, r);
         let found = self.tm_cache.borrow().as_ref().and_then(|(_, idx)| idx.find(&source, &FindOpts { min: Some(HINT_MEMORY_MIN), limit: Some(1), exclude: None }).into_iter().next());
-        let ghost = found.map(|m| Ghost { text: m.t, from: GhostFrom::Memory(m.score) });
+        let ghost = found.map(|m| {
+            // збіг відрізняється від рядка відомими словами («[torso]» → «[head]»): міняємо їх у перекладі за словником
+            if let Some(fixed) = self.repair_match(&source, &m.s, &m.t) {
+                let trust = (m.score + (100 - m.score) / 2).min(95);
+                return Ghost { text: fixed, from: GhostFrom::MemoryWords(trust) };
+            }
+            Ghost { text: m.t, from: GhostFrom::Memory(m.score) }
+        });
         let mut c = self.frame_caches.borrow_mut();
         if c.mem_ghosts.as_ref().is_none_or(|(rev, _)| *rev != self.rev) {
             c.mem_ghosts = Some((self.rev, Default::default()));
@@ -2991,6 +3005,23 @@ impl AppState {
     /// Чи ще рахуються підказки зі слів (інтерфейс тоді перемальовується трохи згодом, щоб підхопити результат).
     pub fn words_pending(&self) -> bool {
         self.words_cache.borrow().pending.is_some()
+    }
+
+    /// Ремонт збігу з пам'яті за словами: слова з глосарія й вивчені. `None` — ремонтувати нічого чи не вдалося.
+    fn repair_match(&self, new_source: &str, old_source: &str, old_target: &str) -> Option<String> {
+        if new_source.trim() == old_source.trim() {
+            return None;
+        }
+        let mut words: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        for t in self.terms() {
+            let toks = transly_core::autofill::tokenize(&t.en);
+            if toks.len() == 1 && toks[0].word && !t.uk.trim().is_empty() {
+                words.insert(t.en.trim().to_lowercase(), t.uk.trim().to_lowercase());
+            }
+        }
+        let learned = self.words_cache.borrow().dict.clone();
+        let lookup = |w: &str| words.get(w).cloned().or_else(|| learned.get(w).cloned());
+        transly_core::autofill::repair_by_words(new_source, old_source, old_target, &lookup)
     }
 
     /// Підказка зі слів для порожнього рядка: з фонового розрахунку (`words_hints`).
@@ -3008,8 +3039,9 @@ impl AppState {
         let mut c = self.words_cache.borrow_mut();
         if let Some(rx) = c.pending.as_ref() {
             match rx.try_recv() {
-                Ok(m) => {
+                Ok((m, d)) => {
                     c.map = std::sync::Arc::new(m);
+                    c.dict = std::sync::Arc::new(d);
                     c.have = true;
                     c.pending = None;
                 }
@@ -3042,7 +3074,7 @@ impl AppState {
                     };
                     out.insert((p.file, p.key), (p.target, trust));
                 }
-                let _ = tx.send(out);
+                let _ = tx.send((out, learned.dict));
             });
             c.stamp = stamp;
             c.rev_seen = self.rev;
@@ -3168,7 +3200,7 @@ impl AppState {
         let next = edit(self.entry(f, r), &u, &g.text, Stage::Translate, now);
         let change = transly_core::journal::RowChange { file: name, key: u.key.clone(), text: g.text.clone(), next, what: Some(format!("прийнято примару ({})", g.label(&self.views[f].name))) };
         let mut rand = Self::seeded_rand();
-        let kind = match g.from { GhostFrom::Memory(_) => "memory", GhostFrom::Words(_) => "words", GhostFrom::Twin { .. } => "twin" };
+        let kind = match g.from { GhostFrom::Memory(_) | GhostFrom::MemoryWords(_) => "memory", GhostFrom::Words(_) => "words", GhostFrom::Twin { .. } => "twin" };
         let Some(p) = self.project.as_mut() else { return false };
         let id = commit_rows(&mut p.files, &[change], kind, &who, now, None, &mut rand);
         self.note_undo(&id);
@@ -4976,6 +5008,30 @@ menu.quit=Quit game
         assert!(!s.target_of(0, rb).is_empty());
         assert!(s.undo_last().starts_with("Скасовано"));
         assert!(s.target_of(0, rb).is_empty());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Збіг з пам'яті, що відрізняється відомим словом, ремонтується: «[torso]» → «[head]» дає «[голова]» замість старого «[тулуб]» (сам збіг був би хибним).
+    #[test]
+    fn a_memory_match_is_repaired_with_the_known_word() {
+        let base = std::env::temp_dir().join(format!("transly-app-repair-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
+        std::fs::write(data.join("Actors.json"), format!("[null,{},{}]", row(1, "Heartless one [torso]"), row(2, "Heartless one [head]"))).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        s.add_term("torso", "тулуб");
+        s.add_term("head", "голова");
+        s.import_memory("Heartless one [torso]\tБезсерда [тулуб]");
+        let head = (0..s.row_count(0)).find(|r| s.source_of(0, *r) == "Heartless one [head]").unwrap();
+        s.begin_frame();
+        let g = s.ghost_of(0, head).expect("підказка з пам'яті");
+        assert_eq!(g.text, "Безсерда [голова]", "{g:?}");
+        assert!(matches!(g.from, GhostFrom::MemoryWords(_)), "{g:?}");
+        assert!(g.trust() > 74, "після ремонту довіра вища за сирий збіг: {}", g.trust());
+        assert_eq!(g.source_label("Actors.json"), "пам’ять + слова");
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -1796,6 +1796,12 @@ impl App {
             return;
         };
         let Some(v) = self.st.scene_view(f, r) else {
+            // у файлі є сцени, а вибраний рядок поза ними (назва мапи тощо): переходимо до першої сцени, а не лишаємо порожній екран
+            if let Some((_, first, _)) = self.st.scenes_list(f).first().cloned() {
+                self.st.row = Some(first);
+                ui.ctx().request_repaint();
+                return;
+            }
             ui.centered_and_justified(|ui| ui.label(RichText::new("Цей рядок не належить сцені (база даних чи текстовий формат)").color(MUTE)));
             return;
         };

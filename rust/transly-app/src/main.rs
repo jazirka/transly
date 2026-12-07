@@ -7668,6 +7668,32 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Режим «Сцена» з вибраним рядком поза сценами (назва мапи): застосунок переходить до першої сцени, а не показує порожній екран.
+    #[test]
+    fn the_scene_mode_jumps_to_the_first_scene_when_the_row_is_outside_scenes() {
+        let base = std::env::temp_dir().join(format!("transly-ui-scenejump-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let page = format!(r#"{{"conditions":{{}},"list":[{},{},{}],"trigger":0}}"#, cmd(101, r#""",0,0,2"#), cmd(401, r#""Hello there, my friend""#), cmd(0, ""));
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Village","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{page}]}}]}}"#)).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        app.st.file = Some(f);
+        let outside = (0..app.st.row_count(f)).find(|r| app.st.scene_view(f, *r).is_none()).expect("рядок поза сценами (назва мапи)");
+        app.st.row = Some(outside);
+        app.scene_mode = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let r = h.state().st.row.unwrap();
+        assert!(h.state().st.scene_view(f, r).is_some(), "перейшли до сцени");
+        assert!(h.query_by_label_contains("Цей рядок не належить сцені").is_none());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.
     #[test]
     fn rows_are_selected_with_the_keyboard() {

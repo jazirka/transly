@@ -112,9 +112,12 @@ impl App {
         let shown: Vec<&transly_core::glossary::GlossaryTerm> = terms.iter().filter(|t| q.is_empty() || t.en.to_lowercase().contains(&q) || t.uk.to_lowercase().contains(&q)).collect();
         col_head(ui, "Записи", Some(terms.len()));
         let mut pick: Option<String> = None;
-        let edit_h = 96.0;
+        let edit_h = 108.0;
         let list = Rect::from_min_max(ui.cursor().min, pos2(ui.max_rect().right(), ui.max_rect().bottom() - edit_h));
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list));
+        if terms.is_empty() {
+            crate::layout::empty_note(&mut lui, "Записів ще нема.\nДодайте перший унизу.");
+        }
         let fade = egui::ScrollArea::vertical().id_salt("lex-terms").auto_shrink([false; 2]).show_rows(&mut lui, 30.0, shown.len(), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for i in range {
@@ -153,12 +156,13 @@ impl App {
             let mut add = false;
             // дві поля одне під одним: у вузькій колонці поряд вони обрізали підказки («Оригіна», «Перекл»)
             let w = nui.available_width();
-            let a = nui.add(egui::TextEdit::singleline(&mut self.lex_new.0).hint_text(crate::theme::hint("Оригінал")).desired_width(w).font(ip(13.0)));
+            let a = stshell::input(&mut nui, &mut self.lex_new.0, "Оригінал", w);
             a.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: оригінал"));
             // кнопка праворуч береться першою, поле «Переклад» займає решту: так нічого не виступає за колонку
             nui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let btn = ui.add(egui::Button::new("Додати").min_size(vec2(84.0, 26.0)));
-                let b = ui.add(egui::TextEdit::singleline(&mut self.lex_new.1).hint_text(crate::theme::hint("Переклад")).desired_width(ui.available_width()).font(ip(13.0)));
+                let bw = ui.available_width();
+                let b = stshell::input(ui, &mut self.lex_new.1, "Переклад", bw);
                 b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: переклад"));
                 if btn.clicked() || (b.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                     add = true;
@@ -292,8 +296,7 @@ impl App {
         let mut add_cons: Option<(String, String)> = None;
         egui::ScrollArea::vertical().id_salt("lex-side").auto_shrink([false; 2]).show(ui, |ui| {
             if props.is_empty() {
-                ui.add_space(8.0);
-                ui.label(RichText::new("Нових закономірностей не знайдено: вони шукаються серед надісланих і вичитаних рядків (від трьох подібних).").size(crate::theme::snap(11.5)).color(MUTE));
+                crate::layout::empty_note(ui, "Нових закономірностей не знайдено.\nВони шукаються серед надісланих і вичитаних рядків (від трьох подібних).");
             }
             for (i, p) in props.iter().enumerate() {
                 egui::Frame::new().fill(PANEL2).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(12, 8)).outer_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 0 }).show(ui, |ui| {

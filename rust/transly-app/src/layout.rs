@@ -656,24 +656,24 @@ impl App {
         let hide_r = Rect::from_center_size(pos2(h.right() - 20.0, h.center().y), vec2(24.0, 24.0));
         let hide = ui.interact(hide_r, ui.id().with(format!("lh-hide{win}")), Sense::click()).on_hover_text("Сховати колонку");
         hide.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Сховати колонку"));
-        if show {
-            if hide.hovered() {
-                ui.painter().rect_filled(hide_r, CornerRadius::same(8), GHOST_HOVER);
-            }
-            icons::paint(ui, Rect::from_center_size(hide_r.center(), vec2(14.0, 14.0)), "minus", if hide.hovered() { TEXT } else { MUTE });
+        // значки «⋮» і «—» завжди на місці (дія, якої не видно, не існує для того, хто не навів), але тихіші, поки вказівник не над карткою
+        let quiet = MUTE.gamma_multiply(0.5);
+        if hide.hovered() {
+            ui.painter().rect_filled(hide_r, CornerRadius::same(8), GHOST_HOVER);
         }
+        icons::paint(ui, Rect::from_center_size(hide_r.center(), vec2(14.0, 14.0)), "minus", if hide.hovered() { TEXT } else if show { MUTE } else { quiet });
         let hide_clicked = hide.clicked();
         let mut left_edge = h.right() - 32.0;
         if searchable {
             let c = pos2(h.right() - 20.0 - 26.0, h.center().y);
             let r = Rect::from_center_size(c, vec2(24.0, 24.0));
             let resp = ui.interact(r, ui.id().with(("lh-menu", win)), Sense::click());
-            if show {
+            {
                 if resp.hovered() {
                     ui.painter().rect_filled(r, CornerRadius::same(8), GHOST_HOVER);
                 }
                 // «⋮» і «—» малюються одним способом (значки зі штрихів) і тим самим кольором, тож виглядають однаково
-                icons::paint(ui, Rect::from_center_size(c, vec2(14.0, 14.0)), "dots", if resp.hovered() { TEXT } else { MUTE });
+                icons::paint(ui, Rect::from_center_size(c, vec2(14.0, 14.0)), "dots", if resp.hovered() { TEXT } else if show { MUTE } else { quiet });
                 if !q_empty {
                     ui.painter().circle_filled(pos2(r.right() - 3.0, r.top() + 5.0), 3.0, accent());
                 }
@@ -1505,7 +1505,7 @@ impl App {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                let (text, on) = if info.is_main { ("★ ГОЛОВНИЙ", true) } else if info.unlinked { ("ОКРЕМИЙ", false) } else { ("КОПІЯ", false) };
+                let (text, on) = if info.is_main { ("★ ГОЛОВНИЙ", true) } else if info.unlinked { ("ОКРЕМИЙ", false) } else { ("ПОВТОР", false) };
                 let fill_c = if on { theme::over(BG, accent(), 0.25) } else { over_color(BG, Color32::WHITE, 0.07) };
                 let ring = if on { accent_ring() } else { LINE };
                 let hint = if info.is_main {
@@ -1535,9 +1535,9 @@ impl App {
                     (Some(m), false) if !info.unlinked => format!("головний: {} · ", m.trim_end_matches(".json")),
                     _ => String::new(),
                 };
-                ui.label(RichText::new(format!("{head}{} · {state}", transly_core::plural::plural(info.others as i64, ["копія", "копії", "копій"]))).size(crate::theme::snap(12.0)).color(MUTE));
+                ui.label(RichText::new(format!("{head}{} · {state}", transly_core::plural::plural(info.others as i64, ["повтор", "повтори", "повторів"]))).size(crate::theme::snap(12.0)).color(MUTE));
                 let todo = info.fills + info.updates;
-                if todo > 0 && plain_button(ui, &format!("Підставити в {todo}")).on_hover_text("Скопіювати переклад цього рядка в порожні й старіші копії (чернетки; можна скасувати)").clicked() {
+                if todo > 0 && plain_button(ui, &format!("Поширити на {todo}")).on_hover_text("Поширити переклад цього рядка на порожні й старіші повтори (чернетки; можна скасувати)").clicked() {
                     fill = Some(false);
                 }
                 let more = ui.add(egui::Button::new(RichText::new(format!("Показати ще {} →", info.others)).color(accent_text())).frame(false).min_size(vec2(0.0, 28.0))).on_hover_text("Відкрити таблицю з оригіналом цього рядка в пошуку");
@@ -2835,6 +2835,22 @@ impl App {
             return;
         }
         ui.add_space(16.0);
+        // коли всі внески мої, голосування й затвердження поки зайві: рядок «Внески N» згорнуто (клік розгортає)
+        let me = self.st.who();
+        let solo = list.iter().all(|(v, _)| v.who == me || v.who.is_empty());
+        let open_id = ui.id().with(("contrib-open", r));
+        let open = ui.ctx().memory(|m| m.data.get_temp::<bool>(open_id)).unwrap_or(false);
+        if solo && !open {
+            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Внески {}: розгорнути", list.len())));
+            ui.painter().rect(rect, CornerRadius::same(CARD_R), if resp.hovered() { GHOST_HOVER } else { BG }, Stroke::new(1.0_f32, CARD_LINE), StrokeKind::Inside);
+            icons::paint_rot(ui, Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(8.0, 8.0)), "chev", MUTE, -std::f32::consts::FRAC_PI_2);
+            ui.painter().text(pos2(rect.left() + 32.0, rect.center().y), Align2::LEFT_CENTER, format!("Внески · {}", list.len()), ip(12.0), MUTE);
+            if resp.clicked() {
+                ui.ctx().memory_mut(|m| m.data.insert_temp(open_id, true));
+            }
+            return;
+        }
         let mut act: Option<(u8, String)> = None;
         // картка, як у старому: заголовок «ВНЕСКИ N» і рядки з аватаром, іменем, датою, позначкою й кнопками
         egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(CARD_R)).show(ui, |ui| {
@@ -3227,14 +3243,15 @@ impl App {
                         ui.label(job);
                     });
                 }
+                // примітки QA одразу під полем (помилку виправляють у полі, тож вона має бути поруч), далі контекст, повтори й внески
+                let iss = self.st.issues(f, r, &self.draft);
+                if !iss.is_empty() {
+                    ui.add_space(12.0);
+                    qa_banners(ui, &iss);
+                }
                 self.context_lines(ui, f, r, true);
                 self.copies_card(ui, f, r, 16.0);
                 self.contributions_ui(ui, f, r);
-                let iss = self.st.issues(f, r, &self.draft);
-                if !iss.is_empty() {
-                    ui.add_space(16.0);
-                    qa_banners(ui, &iss);
-                }
                 // область займає поля разом із стовпчиком картинок (він може бути довшим)
                 let used = ui.min_rect().union(pic_rect);
                 outer.allocate_rect(used, Sense::hover());

@@ -1606,7 +1606,7 @@ impl App {
                 ui.label(RichText::new(title.to_uppercase()).size(crate::theme::snap(11.0)).color(MUTE));
             };
             let item = |ui: &mut egui::Ui, idx: usize, dot: Option<RowStatus>, title: &str, sub: &str, place: &str| -> bool {
-                let h = if sub.is_empty() && place.is_empty() { 26.0 } else { 48.0 };
+                let h = if sub.is_empty() { 28.0 } else { 48.0 };
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{title} {sub}")));
                 if idx == sel {
@@ -7127,6 +7127,87 @@ mod ui_tests {
         h.run();
         h.run();
         h.render().unwrap().save(out.join("d2-zebra.png")).unwrap();
+    }
+
+    /// Другий прохід пошуку конфліктів: сцена зі справжніми діалогами, розгорнуті групи, випадні списки: `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_states -- --ignored`.
+    #[test]
+    #[ignore]
+    fn visual_states() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-states-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let names = ["Potion", "Ether", "Potion", "Elixir", "Potion", "Ether"];
+        let items: Vec<String> = names.iter().enumerate().map(|(i, n)| format!(r#"{{"id":{},"name":"{n}","description":"Restores some health to one ally, number {i}.","iconIndex":0,"note":""}}"#, i + 1)).collect();
+        std::fs::write(data.join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let lines = [("Elder", "The hall is silent."), ("Marina", "Hello? Is someone there?"), ("Elder", "Come closer, child, and tell me why you came all this way through the cold."), ("Marina", "I was told to find you here."), ("Elder", "Then you were told right.")];
+        let list: Vec<String> = lines.iter().flat_map(|(who, t)| vec![format!(r#"{{"code":101,"indent":0,"parameters":["",0,0,2,"{who}"]}}"#), format!(r#"{{"code":401,"indent":0,"parameters":["{t}"]}}"#)]).chain(std::iter::once(r#"{"code":0,"indent":0,"parameters":[]}"#.to_string())).collect();
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Hall","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{}]}}]}}]}}"#, list.join(","))).unwrap();
+        for (w, hh) in [(1280.0_f32, 720.0_f32), (1000.0, 600.0)] {
+            let mut app = App::default();
+            app.st.open_game(&root).unwrap();
+            let tag = format!("{}x{}", w as i32, hh as i32);
+            let mut h = Harness::builder().with_size(egui::vec2(w, hh)).build_state(|ctx, app: &mut App| {
+                theme::apply(ctx);
+                app.frame(ctx);
+            }, app);
+            let shot = |h: &mut Harness<'static, App>, n: &str| {
+                h.run();
+                h.run();
+                h.render().unwrap().save(out.join(format!("{tag}-{n}.png"))).unwrap();
+            };
+            let items_f = h.state().st.file_names().iter().position(|n| n == "Items.json").unwrap();
+            let map_f = h.state().st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+            // сцена
+            h.state_mut().st.switch_file(map_f);
+            let line = (0..h.state().st.row_count(map_f)).find(|r| h.state().st.source_of(map_f, *r).starts_with("Come closer")).unwrap();
+            h.state_mut().st.row = Some(line);
+            let _ = h.state_mut().st.submit(map_f, line, "Підійди ближче, дитино, і розкажи, чому ти прийшла аж сюди крізь холод.");
+            h.state_mut().scene_mode = true;
+            h.state_mut().left_both = true;
+            h.state_mut().rail = 2;
+            shot(&mut h, "s1-scene");
+            h.state_mut().scene_mode = false;
+            // таблиця, групи розгорнуто
+            h.state_mut().st.switch_file(items_f);
+            let first = (0..h.state().st.row_count(items_f)).find(|r| h.state().st.source_of(items_f, *r) == "Potion").unwrap();
+            h.state_mut().st.row = Some(first);
+            h.state_mut().st.toggle_group(items_f, first);
+            h.state_mut().left_both = false;
+            h.state_mut().rail = 0;
+            shot(&mut h, "s2-table-group-open");
+            // редагування з розгорнутою групою в щільному списку
+            h.state_mut().focus = true;
+            h.state_mut().rail = 1;
+            shot(&mut h, "s3-edit-group-open");
+            // випадні: фільтри, сповіщення
+            h.state_mut().focus = false;
+            h.state_mut().rail = 0;
+            if let Some(b) = h.query_by_label("Додати фільтр") {
+                b.click();
+                shot(&mut h, "s4-filter-popup");
+            }
+            h.state_mut().search_win = Some((String::new(), 0));
+            shot(&mut h, "s5-palette");
+            h.state_mut().search_win = Some((">режим".into(), 0));
+            shot(&mut h, "s6-palette-commands");
+            h.state_mut().search_win = None;
+            h.run();
+            if let Some(b) = h.query_by_label("Пошук і фільтри") {
+                b.click();
+                shot(&mut h, "s7-search-field");
+            }
+            h.state_mut().win_search[1] = false;
+            h.state_mut().st.search.clear();
+            h.run();
+            if let Some(b) = h.query_by_label("Сповіщення: що потребує уваги й що змінили інші") {
+                b.click();
+                shot(&mut h, "s8-bell");
+            }
+        }
     }
 
     /// Знімок меню запуску (конфігурації й стан збірки): `TRANSLY_SHOTS=<тека> cargo test -p transly-app cfg_menu_shot -- --ignored`.

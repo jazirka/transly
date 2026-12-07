@@ -4086,7 +4086,8 @@ mod ui_tests {
     fn an_empty_window_asks_to_open_a_game() {
         let mut h = harness(App::default());
         h.run();
-        h.get_by_label_contains("Відкрийте папку гри");
+        h.get_by_label("Відкрити гру…");
+        h.get_by_label("Відкрити проєкт із файлу…");
         h.get_by_label("Гру не відкрито");
     }
 
@@ -7255,6 +7256,23 @@ mod ui_tests {
             h.run();
             h.run();
             h.render().unwrap().save(out.join("m5-filter.png")).unwrap();
+        }
+    }
+
+    /// Порожній стан (гру не відкрито) у двох розмірах: `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_empty -- --ignored`.
+    #[test]
+    #[ignore]
+    fn visual_empty() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        for (w, hh) in [(1280.0_f32, 720.0_f32), (1000.0, 600.0)] {
+            let mut h = Harness::builder().with_size(egui::vec2(w, hh)).build_state(|ctx, app: &mut App| {
+                theme::apply(ctx);
+                app.frame(ctx);
+            }, App::default());
+            h.run();
+            h.run();
+            h.render().unwrap().save(out.join(format!("e-{}x{}.png", w as i32, hh as i32))).unwrap();
         }
     }
 

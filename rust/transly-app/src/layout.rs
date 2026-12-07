@@ -1444,6 +1444,34 @@ impl App {
         scroll_fade(&fade_out, ui, BG);
     }
 
+    /// Порожній стан: гру ще не відкрито. Замість тексту про кнопку, якої на екрані нема, — справжні кнопки.
+    fn welcome(&mut self, ui: &mut egui::Ui) {
+        let area = ui.max_rect();
+        let w = 460.0_f32.min(area.width() - 48.0);
+        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(area.center() - vec2(0.0, 20.0), vec2(w, 200.0))));
+        cui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            ui.label(RichText::new("Відкрийте гру").size(crate::theme::snap(16.0)).strong().color(TEXT));
+            ui.label(RichText::new("Оберіть папку гри (для RPG Maker — папка «data»). Файли гри не змінюються безповоротно: копії оригіналів лежать поруч, їх можна повернути.").size(crate::theme::snap(13.0)).color(MUTE));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let total = 190.0 + 8.0 + 200.0;
+                ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
+                if crate::glossary_panel::button28(ui, "Відкрити гру…", true).clicked() {
+                    self.open_dialog();
+                }
+                ui.add_space(8.0);
+                if crate::glossary_panel::button28(ui, "Відкрити проєкт із файлу…", false).clicked() {
+                    if let Some(p) = rfd::FileDialog::new().add_filter("Проєкт Transly", &["json"]).pick_file() {
+                        self.message = self.st.open_project_file(&p).unwrap_or_else(|e| e);
+                        self.draft_for = None;
+                    }
+                }
+            });
+            ui.label(RichText::new("Ctrl+K — пошук, F1–F3 — режими").size(crate::theme::snap(11.0)).color(DIM));
+        });
+    }
+
     /// Рядок «Копії»: рядки з таким самим оригіналом. Мітка «★ ГОЛОВНИЙ» (або «ОКРЕМИЙ» / «КОПІЯ»), скільки копій і що з ними,
     /// «Підставити в N», «Показати ще N →» (таблиця з оригіналом у пошуку) і меню «⋯» з рідкісними діями.
     pub(crate) fn copies_card(&mut self, ui: &mut egui::Ui, f: usize, r: usize, lead: f32) {
@@ -1608,7 +1636,11 @@ impl App {
                 return;
             }
             let Some(f) = self.st.file else {
-                ui.centered_and_justified(|ui| ui.label(RichText::new(if self.st.is_open() { "Виберіть файл зі списку ліворуч" } else { "Відкрийте папку гри: кнопка «Відкрити гру…»" }).color(MUTE)));
+                if self.st.is_open() {
+                    ui.centered_and_justified(|ui| ui.label(RichText::new("Виберіть файл зі списку ліворуч").color(MUTE)));
+                } else {
+                    self.welcome(ui);
+                }
                 return;
             };
             self.file_header(ui, f);

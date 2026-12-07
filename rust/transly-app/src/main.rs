@@ -262,6 +262,10 @@ struct App {
     squeeze_right: bool,
     /// Показувати в таблиці колонку ключів («[1].name»).
     show_keys: bool,
+    /// Список «Рядки»: щільно (вибраний — повна картка) чи картками.
+    compact_rows: bool,
+    /// Зебра в списку «Рядки».
+    rows_zebra: bool,
     /// Показувати в таблиці колонку кількості знаків («104/6»).
     show_counts: bool,
     /// Ліва колонка згорнута через брак місця: праву відкрито силою, а таблиці однаково лишалось би замало.
@@ -415,7 +419,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1958,6 +1962,14 @@ impl App {
             menu_sep(ui);
             if mi(ui, if self.st.group_same { "Не групувати однакові рядки" } else { "Групувати однакові рядки" }, self.st.is_open()).on_hover_text("Рядки з таким самим оригіналом складаються в групу «×N»: у списку й таблиці видно один, решту можна розгорнути").clicked() {
                 self.st.group_same = !self.st.group_same;
+                ui.close_menu();
+            }
+            if mi(ui, if self.compact_rows { "Список рядків: картки" } else { "Список рядків: щільно" }, self.st.is_open()).on_hover_text("Щільно: вибраний рядок — повна картка, решта по два тексти (більше рядків на екрані)").clicked() {
+                self.compact_rows = !self.compact_rows;
+                ui.close_menu();
+            }
+            if mi(ui, if self.rows_zebra { "Список рядків: без зебри" } else { "Список рядків: зебра" }, self.st.is_open()).clicked() {
+                self.rows_zebra = !self.rows_zebra;
                 ui.close_menu();
             }
             if mi(ui, if self.show_keys { "Не показувати ключі в таблиці" } else { "Показувати ключі в таблиці" }, self.st.is_open()).clicked() {
@@ -7085,6 +7097,36 @@ mod ui_tests {
         h.run();
         h.run();
         assert!(h.query_by_label_contains("Режим: Редагування").is_some());
+    }
+
+    /// Знімки щільного списку «Рядки» (з зеброю й без): `TRANSLY_SHOTS=<тека> cargo test -p transly-app rows_density_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn rows_density_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-density-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let names = ["Potion", "Ether", "Elixir", "Antidote", "Hi-Potion", "Phoenix Down", "Tent", "Cottage"];
+        let items: Vec<String> = names.iter().enumerate().map(|(i, n)| format!(r#"{{"id":{},"name":"{n}","description":"Restores some health to one ally, number {i}.","iconIndex":0,"note":""}}"#, i + 1)).collect();
+        std::fs::write(root.join("data").join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let _ = app.st.submit(0, 0, "Зілля");
+        let _ = app.st.submit(0, 2, "Ефір");
+        app.st.row = Some(2);
+        app.focus = true;
+        app.rail = 1;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("d1-compact.png")).unwrap();
+        h.state_mut().rows_zebra = true;
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("d2-zebra.png")).unwrap();
     }
 
     /// Знімок меню запуску (конфігурації й стан збірки): `TRANSLY_SHOTS=<тека> cargo test -p transly-app cfg_menu_shot -- --ignored`.

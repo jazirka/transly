@@ -2594,6 +2594,92 @@ impl App {
         scroll_fade(&fade_out, ui, BG);
     }
 
+    /// Повна картка рядка «Рядки»: крапка стану, номер, вид, ключ, оригінал, переклад, позначка групи.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_row_card(&mut self, ui: &mut egui::Ui, f: usize, r: usize, rect: Rect, card: Rect, resp: &egui::Response, gi: Option<state::SameGroup>, child: bool, bad_rows: &std::collections::HashSet<usize>, group_toggle: &mut Option<usize>) {
+        let sel = self.st.row == Some(r);
+        let (src, tgt, st) = self.st.row_view(f, r);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, format!("{src} — {tgt}")));
+        if child {
+            ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.top() + 4.0), vec2(2.0, 70.0)), CornerRadius::same(1), LINE);
+        }
+        if sel {
+            let (fill, ring) = self.chosen(Pane::Rows);
+            ui.painter().rect_filled(card, CornerRadius::same(8), fill);
+            ui.painter().rect_stroke(card, CornerRadius::same(8), Stroke::new(1.0_f32, ring), StrokeKind::Inside);
+        } else if resp.hovered() {
+            ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
+        }
+        let seen = |_y: f32| true;
+        let tx = card.left() + 30.0;
+        let top = card.top() + 7.0 + 8.4;
+        // крапка стану: верхній лівий кут (8; 11) від картки, розмір 10, а «вичитано» — 12
+        let dot_c = if st == RowStatus::Approved && !bad_rows.contains(&r) { pos2(card.left() + 14.0, card.top() + 17.0) } else { pos2(card.left() + 13.0, card.top() + 16.0) };
+        if seen(dot_c.y) {
+            paint_state(ui, dot_c, st, bad_rows.contains(&r));
+        }
+        let num = format!("{}", r + 1);
+        let ng = ui.painter().layout_no_wrap(num, ip(12.0), MUTE);
+        let nw = ng.size().x;
+        if seen(top) {
+            ui.painter().galley(pos2(tx, top - ng.size().y / 2.0), ng, MUTE);
+            ui.painter().text(pos2(tx + nw + 8.0, top), Align2::LEFT_CENTER, self.st.kind_label(f, r), ipw(12.0, 500), accent_text());
+            ui.painter().text(pos2(card.right() - 8.0, top), Align2::RIGHT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
+        }
+        let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 8.0, card.bottom()));
+        let p = ui.painter().with_clip_rect(clip);
+        // довгий текст закінчується «…», а не обривається посеред слова
+        let chip_w = if gi.is_some_and(|g| g.head == r) { 56.0 } else { 0.0 };
+        let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
+        if seen(top + 18.15) {
+            p.text(pos2(tx, top + 18.15), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
+        }
+        let (t, c) = if tgt.is_empty() { ("—".to_string(), MUTE) } else { (fit_font(ui, &tgt.replace('\n', " / "), clip.width() - chip_w, ip(12.5)), MUTE) };
+        if seen(top + 35.65) {
+            p.text(pos2(tx, top + 35.65), Align2::LEFT_CENTER, t, ip(12.5), c);
+        }
+        if let Some(g) = gi.filter(|g| g.head == r) {
+            if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(card.right() - 8.0, top + 35.65), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
+                *group_toggle = Some(r);
+            }
+        }
+        if resp.clicked() {
+            self.st.row = Some(r);
+        }
+    }
+
+    /// Щільний рядок списку (вибраний рисується повною карткою): крапка, два тексти й номер.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_row_compact(&mut self, ui: &mut egui::Ui, f: usize, r: usize, rect: Rect, card: Rect, resp: &egui::Response, gi: Option<state::SameGroup>, child: bool, bad_rows: &std::collections::HashSet<usize>, group_toggle: &mut Option<usize>) {
+        let (src, tgt, st) = self.st.row_view(f, r);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, false, format!("{src} — {tgt}")));
+        if child {
+            ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.top() + 3.0), vec2(2.0, 38.0)), CornerRadius::same(1), LINE);
+        }
+        if resp.hovered() {
+            ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
+        }
+        paint_state(ui, pos2(card.left() + 14.0, card.center().y), st, bad_rows.contains(&r));
+        let tx = card.left() + 30.0;
+        let ng = ui.painter().layout_no_wrap(format!("{}", r + 1), ip(11.0), MUTE);
+        ui.painter().galley(pos2(card.right() - 8.0 - ng.size().x, card.top() + 13.0 - ng.size().y / 2.0), ng, MUTE);
+        let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 34.0, card.bottom()));
+        let p = ui.painter().with_clip_rect(clip);
+        let chip_w = if gi.is_some_and(|g| g.head == r) { 56.0 } else { 0.0 };
+        let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
+        p.text(pos2(tx, card.top() + 14.0), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
+        let (t, c) = if tgt.is_empty() { ("—".to_string(), DIM) } else { (fit_font(ui, &tgt.replace('\n', " / "), clip.width() - chip_w, ip(12.5)), MUTE) };
+        p.text(pos2(tx, card.top() + 31.0), Align2::LEFT_CENTER, t, ip(12.5), c);
+        if let Some(g) = gi.filter(|g| g.head == r) {
+            if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(card.right() - 8.0, card.top() + 31.0), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
+                *group_toggle = Some(r);
+            }
+        }
+        if resp.clicked() {
+            self.st.row = Some(r);
+        }
+    }
+
     /// Рядки-картки: висота 66,8 + проміжок 2; крапка стану, номер, вид (жирно, колір теми), ключ праворуч, оригінал, переклад.
     pub(crate) fn rows_cards(&mut self, ui: &mut egui::Ui, f: usize) {
         let total = self.st.visible_len(f);
@@ -2613,7 +2699,56 @@ impl App {
             }
         }
         let mut group_toggle: Option<usize> = None;
-        let fade_out = scroll.show_rows(&mut lui, row_h, total, |ui, range| {
+        let compact = self.compact_rows;
+        const C_H: f32 = 44.0;
+        const SEL_H: f32 = 68.8;
+        let extra = SEL_H - C_H;
+        // щільний список: вибраний рядок — повна картка (68,8), решта — по 44 (два тексти, крапка, номер)
+        let y_of = |i: usize| i as f32 * C_H + if cur_pos.is_some_and(|c| i > c) { extra } else { 0.0 };
+        let fade_out = if compact {
+            let scroll = match (cur_pos, self.rows_scroll_to.take()) {
+                (Some(p), Some(true)) => scroll.vertical_scroll_offset((y_of(p) - 3.0 * C_H).max(0.0)),
+                _ => scroll,
+            };
+            scroll.show_viewport(&mut lui, |ui, vp| {
+                let origin = ui.cursor().min;
+                let w = ui.available_width();
+                ui.set_min_height(total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 });
+                let mut first = (vp.min.y / SEL_H) as usize;
+                while first < total && y_of(first) + if Some(first) == cur_pos { SEL_H } else { C_H } < vp.min.y {
+                    first += 1;
+                }
+                for i in first..total {
+                    let y = y_of(i);
+                    if y >= vp.max.y {
+                        break;
+                    }
+                    let Some(r) = self.st.visible_at(f, i) else { continue };
+                    let is_sel = Some(i) == cur_pos;
+                    let h = if is_sel { SEL_H } else { C_H };
+                    let rect = Rect::from_min_size(pos2(origin.x, origin.y + y), vec2(w, h));
+                    let gi = self.st.group_info(f, r);
+                    let child = gi.is_some_and(|g| g.head != r);
+                    let indent = if child { 16.0 } else { 0.0 };
+                    let card = if is_sel { Rect::from_min_size(pos2(rect.left() + 6.0 + indent, rect.top() + 6.0), vec2(w - 12.0 - indent, 66.8)) } else { Rect::from_min_size(pos2(rect.left() + 6.0 + indent, rect.top() + 2.0), vec2(w - 12.0 - indent, 40.0)) };
+                    let resp = ui.interact(rect, ui.id().with(("rowcard", r)), sense_if_whole(ui, card));
+                    if !whole_in(ui, card) {
+                        continue;
+                    }
+                    if self.rows_zebra && !is_sel && i % 2 == 1 {
+                        ui.painter().rect_filled(card, CornerRadius::same(8), ZEBRA);
+                    }
+                    if is_sel {
+                        let (src, tgt, _) = self.st.row_view(f, r);
+                        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, true, format!("{src} — {tgt}")));
+                        self.paint_row_card(ui, f, r, rect, card, &resp, gi, child, &bad_rows, &mut group_toggle);
+                    } else {
+                        self.paint_row_compact(ui, f, r, rect, card, &resp, gi, child, &bad_rows, &mut group_toggle);
+                    }
+                }
+            })
+        } else {
+        scroll.show_rows(&mut lui, row_h, total, |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(0.0);
             for i in range {
@@ -2629,57 +2764,15 @@ impl App {
                 if !whole_in(ui, card) {
                     continue;
                 }
-                let sel = self.st.row == Some(r);
-                let (src, tgt, st) = self.st.row_view(f, r);
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, format!("{src} — {tgt}")));
-                if child {
-                    ui.painter().rect_filled(Rect::from_min_size(pos2(rect.left() + 12.0, rect.top() + 4.0), vec2(2.0, 70.0)), CornerRadius::same(1), LINE);
+                if self.rows_zebra && i % 2 == 1 && self.st.row != Some(r) {
+                    ui.painter().rect_filled(card, CornerRadius::same(8), ZEBRA);
                 }
-                if sel {
-                    let (fill, ring) = self.chosen(Pane::Rows);
-                    ui.painter().rect_filled(card, CornerRadius::same(8), fill);
-                    ui.painter().rect_stroke(card, CornerRadius::same(8), Stroke::new(1.0_f32, ring), StrokeKind::Inside);
-                } else if resp.hovered() {
-                    ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
-                }
-                let seen = |_y: f32| true;
-                let tx = card.left() + 30.0;
-                let top = card.top() + 7.0 + 8.4;
-                // крапка стану: верхній лівий кут (8; 11) від картки, розмір 10, а «вичитано» — 12
-                let dot_c = if st == RowStatus::Approved && !bad_rows.contains(&r) { pos2(card.left() + 14.0, card.top() + 17.0) } else { pos2(card.left() + 13.0, card.top() + 16.0) };
-                if seen(dot_c.y) {
-                    paint_state(ui, dot_c, st, bad_rows.contains(&r));
-                }
-                let num = format!("{}", r + 1);
-                let ng = ui.painter().layout_no_wrap(num, ip(12.0), MUTE);
-                let nw = ng.size().x;
-                if seen(top) {
-                    ui.painter().galley(pos2(tx, top - ng.size().y / 2.0), ng, MUTE);
-                    ui.painter().text(pos2(tx + nw + 8.0, top), Align2::LEFT_CENTER, self.st.kind_label(f, r), ipw(12.0, 500), accent_text());
-                    ui.painter().text(pos2(card.right() - 8.0, top), Align2::RIGHT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
-                }
-                let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 8.0, card.bottom()));
-                let p = ui.painter().with_clip_rect(clip);
-                // довгий текст закінчується «…», а не обривається посеред слова
-                let chip_w = if gi.is_some_and(|g| g.head == r) { 56.0 } else { 0.0 };
-                let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
-                if seen(top + 18.15) {
-                    p.text(pos2(tx, top + 18.15), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
-                }
-                let (t, c) = if tgt.is_empty() { ("—".to_string(), MUTE) } else { (fit_font(ui, &tgt.replace('\n', " / "), clip.width() - chip_w, ip(12.5)), MUTE) };
-                if seen(top + 35.65) {
-                    p.text(pos2(tx, top + 35.65), Align2::LEFT_CENTER, t, ip(12.5), c);
-                }
-                if let Some(g) = gi.filter(|g| g.head == r) {
-                    if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(card.right() - 8.0, top + 35.65), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
-                        group_toggle = Some(r);
-                    }
-                }
-                if resp.clicked() {
-                    self.st.row = Some(r);
-                }
+                let (src, tgt, _) = self.st.row_view(f, r);
+                let _ = (&src, &tgt);
+                self.paint_row_card(ui, f, r, rect, card, &resp, gi, child, &bad_rows, &mut group_toggle);
             }
-        });
+        })
+        };
         scroll_fade(&fade_out, &lui, BG);
         ui.allocate_rect(area, Sense::hover());
         if let Some(h) = group_toggle {

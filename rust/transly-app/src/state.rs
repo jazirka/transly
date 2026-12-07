@@ -627,8 +627,19 @@ const MINE_ROWS: usize = 20000;
 type NamesInRow = Vec<(transly_core::gamenames::GameName, String)>;
 type SpeakerCounts = Vec<(String, usize)>;
 
+/// Що зробив ремонт збігу з пам'яті.
+enum MatchRepair {
+    Fixed(String),
+    /// Збіг відрізняється частиною, якої не вдалося перекласти: підказки нема.
+    Drop,
+    Keep,
+}
+
 /// Підказки зі слів: переклад рядків, складений зі слів, яких навчились (фонова задача, як автословник): (файл, ключ рядка) → (переклад, довіра).
 type WordHints = std::collections::HashMap<(String, String), (String, i64)>;
+
+/// Результат фонового розрахунку: підказки зі слів, вивчені слова й переклади частин у дужках.
+type WordsOut = (WordHints, transly_core::autofill::WordDict, indexmap::IndexMap<String, String>);
 
 #[derive(Default)]
 struct WordsCache {
@@ -638,8 +649,10 @@ struct WordsCache {
     map: std::sync::Arc<WordHints>,
     /// Вивчені слова «оригінал → переклад» (малі літери): ними ремонтуються підказки з пам'яті.
     dict: std::sync::Arc<transly_core::autofill::WordDict>,
+    /// Вивчені переклади частин у дужках («left arm» → «ліва рука»).
+    brackets: std::sync::Arc<indexmap::IndexMap<String, String>>,
     have: bool,
-    pending: Option<std::sync::mpsc::Receiver<(WordHints, transly_core::autofill::WordDict)>>,
+    pending: Option<std::sync::mpsc::Receiver<WordsOut>>,
 }
 
 /// Знімок сканування підказок файлу: які рядки вже переглянуто й що для них знайшлося.
@@ -2956,8 +2969,9 @@ impl AppState {
         if let Some(g) = self.twin_ghosts(f).get(&r) {
             return Some(g.clone());
         }
-        let memory = self.memory_ghost(f, r);
+        // спершу слова: коли фонові результати щойно прийшли, вони скидають кеш збігів, і пам'ять рахується вже з ними
         let words = self.words_ghost(f, r);
+        let memory = self.memory_ghost(f, r);
         // підказка з вищою довірою виграє: близька пам'ять добра, переклад зі слів — запасний
         match (memory, words) {
             (Some(m), Some(w)) => Some(if w.trust() > m.trust() { w } else { m }),
@@ -2984,13 +2998,13 @@ impl AppState {
         self.ensure_tm();
         let source = self.source_of(f, r);
         let found = self.tm_cache.borrow().as_ref().and_then(|(_, idx)| idx.find(&source, &FindOpts { min: Some(HINT_MEMORY_MIN), limit: Some(1), exclude: None }).into_iter().next());
-        let ghost = found.map(|m| {
-            // збіг відрізняється від рядка відомими словами («[torso]» → «[head]»): міняємо їх у перекладі за словником
-            if let Some(fixed) = self.repair_match(&source, &m.s, &m.t) {
-                let trust = (m.score + (100 - m.score) / 2).min(95);
-                return Ghost { text: fixed, from: GhostFrom::MemoryWords(trust) };
+        let ghost = found.and_then(|m| {
+            // збіг відрізняється від рядка відомими частинами чи словами («[torso]» → «[head]»): міняємо їх у перекладі за словником
+            match self.repair_match(&source, &m.s, &m.t) {
+                MatchRepair::Fixed(fixed) => Some(Ghost { text: fixed, from: GhostFrom::MemoryWords((m.score + (100 - m.score) / 2).min(95)) }),
+                MatchRepair::Drop => None,
+                MatchRepair::Keep => Some(Ghost { text: m.t, from: GhostFrom::Memory(m.score) }),
             }
-            Ghost { text: m.t, from: GhostFrom::Memory(m.score) }
         });
         let mut c = self.frame_caches.borrow_mut();
         if c.mem_ghosts.as_ref().is_none_or(|(rev, _)| *rev != self.rev) {
@@ -3007,10 +3021,10 @@ impl AppState {
         self.words_cache.borrow().pending.is_some()
     }
 
-    /// Ремонт збігу з пам'яті за словами: слова з глосарія й вивчені. `None` — ремонтувати нічого чи не вдалося.
-    fn repair_match(&self, new_source: &str, old_source: &str, old_target: &str) -> Option<String> {
+    /// Ремонт збігу з пам'яті: спершу за частинами в дужках («[head]» → «[left arm]»), далі за окремими словами (глосарій, вивчені слова).
+    fn repair_match(&self, new_source: &str, old_source: &str, old_target: &str) -> MatchRepair {
         if new_source.trim() == old_source.trim() {
-            return None;
+            return MatchRepair::Keep;
         }
         let mut words: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         for t in self.terms() {
@@ -3019,9 +3033,22 @@ impl AppState {
                 words.insert(t.en.trim().to_lowercase(), t.uk.trim().to_lowercase());
             }
         }
-        let learned = self.words_cache.borrow().dict.clone();
+        let (learned, brackets) = {
+            let c = self.words_cache.borrow();
+            (c.dict.clone(), c.brackets.clone())
+        };
+        let by_bracket = |w: &str| brackets.get(w).cloned().or_else(|| words.get(w).cloned());
+        match transly_core::autofill::repair_brackets(new_source, old_source, old_target, &by_bracket) {
+            transly_core::autofill::BracketRepair::Fixed(t) => return MatchRepair::Fixed(t),
+            // рядки відрізняються лише частиною в дужках, якої не вдалося перекласти: збіг дав би хибний кінець
+            transly_core::autofill::BracketRepair::Unfixable => return MatchRepair::Drop,
+            transly_core::autofill::BracketRepair::NotApplicable => {}
+        }
         let lookup = |w: &str| words.get(w).cloned().or_else(|| learned.get(w).cloned());
-        transly_core::autofill::repair_by_words(new_source, old_source, old_target, &lookup)
+        match transly_core::autofill::repair_by_words(new_source, old_source, old_target, &lookup) {
+            Some(t) => MatchRepair::Fixed(t),
+            None => MatchRepair::Keep,
+        }
     }
 
     /// Підказка зі слів для порожнього рядка: з фонового розрахунку (`words_hints`).
@@ -3039,9 +3066,12 @@ impl AppState {
         let mut c = self.words_cache.borrow_mut();
         if let Some(rx) = c.pending.as_ref() {
             match rx.try_recv() {
-                Ok((m, d)) => {
+                Ok((m, d, b)) => {
                     c.map = std::sync::Arc::new(m);
                     c.dict = std::sync::Arc::new(d);
+                    c.brackets = std::sync::Arc::new(b);
+                    // збіги з пам'яті, пораховані до появи цих слів, ремонтувались без них: рахуємо наново
+                    self.frame_caches.borrow_mut().mem_ghosts = None;
                     c.have = true;
                     c.pending = None;
                 }
@@ -3074,7 +3104,8 @@ impl AppState {
                     };
                     out.insert((p.file, p.key), (p.target, trust));
                 }
-                let _ = tx.send((out, learned.dict));
+                let brackets = transly_core::autofill::learn_brackets(&views, &saved, opts);
+                let _ = tx.send((out, learned.dict, brackets));
             });
             c.stamp = stamp;
             c.rev_seen = self.rev;
@@ -5032,6 +5063,41 @@ menu.quit=Quit game
         assert!(matches!(g.from, GhostFrom::MemoryWords(_)), "{g:?}");
         assert!(g.trust() > 74, "після ремонту довіра вища за сирий збіг: {}", g.trust());
         assert_eq!(g.source_label("Actors.json"), "пам’ять + слова");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// «Sylvian trooper [left arm]»: збіг з пам'яті «Sylvian trooper [head] → Чотарка Сильвіян [голова]» ремонтується за частиною в дужках, вивченою з інших рядків
+    /// («[left arm]» → «[ліва рука]»); хибний кінець «[голова]» не лишається.
+    #[test]
+    fn a_memory_match_is_repaired_with_a_bracket_part_learned_from_other_rows() {
+        let base = std::env::temp_dir().join(format!("transly-app-bracket-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
+        let names = ["Sylvian trooper [head]", "Guard [left arm]", "Woodsman [left arm]", "Guard [head]", "Woodsman [head]", "Sylvian trooper [left arm]"];
+        let rows: Vec<String> = names.iter().enumerate().map(|(i, n)| row(i + 1, n)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", rows.join(","))).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let at = |s: &AppState, n: &str| (0..s.row_count(0)).find(|r| s.source_of(0, *r) == n).unwrap();
+        for (n, t) in [("Sylvian trooper [head]", "Чотарка Сильвіян [голова]"), ("Guard [left arm]", "Вартовий [ліва рука]"), ("Woodsman [left arm]", "Лісник [ліва рука]"), ("Guard [head]", "Вартовий [голова]"), ("Woodsman [head]", "Лісник [голова]")] {
+            let r = at(&s, n);
+            s.edit(0, r, t);
+        }
+        let target = at(&s, "Sylvian trooper [left arm]");
+        let mut got = None;
+        for _ in 0..500 {
+            s.begin_frame();
+            got = s.ghost_of(0, target);
+            if matches!(&got, Some(g) if g.text == "Чотарка Сильвіян [ліва рука]") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let g = got.expect("підказка");
+        assert_eq!(g.text, "Чотарка Сильвіян [ліва рука]", "{g:?}");
+        assert!(matches!(g.from, GhostFrom::MemoryWords(_)), "{g:?}");
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -386,3 +386,127 @@ fn replace_word_in(text: &[char], from: &str, to: &str) -> Option<Vec<char>> {
     }
     None
 }
+
+/// Частина рядка в квадратних дужках («[left arm]»): позиції в символах разом із дужками й вміст. Керівні коди гри (`\C[2]`) — не частини.
+struct Bracket {
+    start: usize,
+    end: usize,
+    inner: String,
+}
+
+fn bracket_groups(s: &str) -> Vec<Bracket> {
+    let ch: Vec<char> = s.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < ch.len() {
+        if ch[i] == '[' {
+            let mut j = i;
+            while j > 0 && ch[j - 1].is_ascii_alphabetic() {
+                j -= 1;
+            }
+            let is_code = j > 0 && j < i && ch[j - 1] == '\\';
+            if let Some(k) = ch[i + 1..].iter().position(|c| *c == ']') {
+                let end = i + 1 + k;
+                if !is_code {
+                    out.push(Bracket { start: i, end, inner: ch[i + 1..end].iter().collect() });
+                }
+                i = end + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn outside_brackets(s: &str, groups: &[Bracket]) -> String {
+    let ch: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    let mut at = 0;
+    for g in groups {
+        out.extend(&ch[at..g.start]);
+        out.push_str("[]");
+        at = g.end + 1;
+    }
+    out.extend(&ch[at..]);
+    lower(js::trim(&out))
+}
+
+/// Скільки разів переклад частини в дужках має зустрітись, щоб їй довіряти.
+const BRACKET_MIN: usize = 2;
+
+/// Переклади частин у квадратних дужках («left arm» → «ліва рука»), вивчені з перекладених рядків: рядок і переклад мають однакову кількість частин,
+/// частини ставляться одна проти одної; перемагає переклад, який бачили щонайменше двічі й частіше за інші. Лише Rust-версія.
+pub fn learn_brackets(views: &[FileView], saved: &SavedProject, opts: FillOpts) -> IndexMap<String, String> {
+    let mut votes: IndexMap<String, IndexMap<String, usize>> = IndexMap::new();
+    for v in views {
+        let Some(ents) = saved.files.get(&v.name) else { continue };
+        for u in &v.units {
+            let e = ents.get(&u.key);
+            if !trusted(e, opts.drafts) {
+                continue;
+            }
+            let (gs, gt) = (bracket_groups(&u.source), bracket_groups(&e.unwrap().target));
+            if gs.is_empty() || gs.len() != gt.len() {
+                continue;
+            }
+            for (a, b) in gs.iter().zip(&gt) {
+                let (a, b) = (lower(js::trim(&a.inner)), lower(js::trim(&b.inner)));
+                if !a.is_empty() && !b.is_empty() {
+                    *votes.entry(a).or_default().entry(b).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    let mut out = IndexMap::new();
+    for (k, m) in votes {
+        let mut ranked: Vec<(String, usize)> = m.into_iter().collect();
+        ranked.sort_by_key(|x| std::cmp::Reverse(x.1));
+        if ranked[0].1 >= BRACKET_MIN && ranked.get(1).is_none_or(|x| x.1 * 2 <= ranked[0].1) {
+            out.insert(k, ranked.swap_remove(0).0);
+        }
+    }
+    out
+}
+
+/// Що вийшло з ремонту збігу пам'яті за частинами в дужках.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BracketRepair {
+    /// Збіг не про дужки (інша будова чи відрізняється не лише вміст дужок): ремонт за словами чи сирий збіг.
+    NotApplicable,
+    /// Рядки відрізняються лише вмістом дужок, але переклад нової частини невідомий чи збережений переклад не збігається зі словником: підказка була б хибною.
+    Unfixable,
+    /// Готовий переклад із підставленою частиною.
+    Fixed(String),
+}
+
+/// Ремонт збігу пам'яті за частинами в дужках: «Sylvian trooper [left arm]» за збігом «Sylvian trooper [head] → Чотарка Сильвіян [голова]» дає
+/// «Чотарка Сильвіян [ліва рука]», коли відомі переклади обох частин («head» → «голова», «left arm» → «ліва рука»). Лише Rust-версія.
+pub fn repair_brackets(new_source: &str, old_source: &str, old_target: &str, lookup: &dyn Fn(&str) -> Option<String>) -> BracketRepair {
+    let (gn, go, gt) = (bracket_groups(new_source), bracket_groups(old_source), bracket_groups(old_target));
+    if gn.is_empty() || gn.len() != go.len() || gn.len() != gt.len() || outside_brackets(new_source, &gn) != outside_brackets(old_source, &go) {
+        return BracketRepair::NotApplicable;
+    }
+    let differing: Vec<usize> = (0..gn.len()).filter(|&i| lower(js::trim(&gn[i].inner)) != lower(js::trim(&go[i].inner))).collect();
+    if differing.is_empty() {
+        return BracketRepair::NotApplicable;
+    }
+    let mut chars: Vec<char> = old_target.chars().collect();
+    // з кінця, щоб позиції раніших частин не зсувались
+    for &i in differing.iter().rev() {
+        let (old, new) = (lower(js::trim(&go[i].inner)), lower(js::trim(&gn[i].inner)));
+        let (Some(uo), Some(un)) = (lookup(&old), lookup(&new)) else { return BracketRepair::Unfixable };
+        let have = lower(js::trim(&gt[i].inner));
+        if have != lower(&uo) {
+            return BracketRepair::Unfixable;
+        }
+        let mut rep: Vec<char> = un.chars().collect();
+        if gt[i].inner.trim().chars().next().is_some_and(|c| c.is_uppercase()) {
+            if let Some(c) = rep.first_mut() {
+                *c = c.to_uppercase().next().unwrap_or(*c);
+            }
+        }
+        chars.splice(gt[i].start + 1..gt[i].end, rep);
+    }
+    BracketRepair::Fixed(chars.into_iter().collect())
+}

@@ -44,3 +44,21 @@ fn a_repair_needs_every_word_to_be_known_and_found_in_the_translation() {
     let l2 = lookup_of(&[("a", "а"), ("b", "б"), ("c", "в"), ("x", "ікс"), ("y", "ігрек"), ("z", "зет")]);
     assert_eq!(repair_by_words("x y z", "a b c", "а б в", &l2), None, "три різні слова: це вже інший рядок");
 }
+
+#[test]
+fn a_bracket_part_is_replaced_with_its_known_translation() {
+    use transly_core::autofill::{repair_brackets, BracketRepair};
+    let l = lookup_of(&[("head", "голова"), ("left arm", "ліва рука")]);
+    assert_eq!(
+        repair_brackets("Sylvian trooper [left arm]", "Sylvian trooper [head]", "Чотарка Сильвіян [голова]", &l),
+        BracketRepair::Fixed("Чотарка Сильвіян [ліва рука]".into())
+    );
+    // назва до дужок має збігатися: інакше це інший рядок
+    assert_eq!(repair_brackets("Guard [left arm]", "Sylvian trooper [head]", "Чотарка [голова]", &l), BracketRepair::NotApplicable);
+    // частини відрізняються, але нова невідома: хибної підказки не показуємо
+    assert_eq!(repair_brackets("Sylvian trooper [right leg]", "Sylvian trooper [head]", "Чотарка Сильвіян [голова]", &l), BracketRepair::Unfixable);
+    // збережений переклад частини не збігається зі словником
+    assert_eq!(repair_brackets("Sylvian trooper [left arm]", "Sylvian trooper [head]", "Чотарка Сильвіян [макітра]", &l), BracketRepair::Unfixable);
+    // керівні коди гри не вважаються частинами
+    assert_eq!(repair_brackets("\\C[2]Hi", "\\C[3]Hi", "x", &l), BracketRepair::NotApplicable);
+}

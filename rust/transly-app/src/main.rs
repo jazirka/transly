@@ -7276,6 +7276,26 @@ mod ui_tests {
         }
     }
 
+    /// Сповіщення-«тости» (звичайне, з довгим текстом, помилка): `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_toasts -- --ignored`.
+    #[test]
+    #[ignore]
+    fn visual_toasts() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let data = game("toastshot");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        for (i, msg) in ["Надіслано", "Скопійовано в рядки (чернетки): 5. Скасувати можна кнопкою нижче, поки не змінилось щось інше у цьому файлі.", "Не вдалося записати файл: доступ заборонено (os error 5). Закрийте гру й спробуйте ще раз."].into_iter().enumerate() {
+            h.state_mut().message = msg.to_string();
+            h.run();
+            h.run();
+            h.render().unwrap().save(out.join(format!("t{}.png", i + 1))).unwrap();
+        }
+    }
+
     /// Знімок меню запуску (конфігурації й стан збірки): `TRANSLY_SHOTS=<тека> cargo test -p transly-app cfg_menu_shot -- --ignored`.
     #[test]
     #[ignore]

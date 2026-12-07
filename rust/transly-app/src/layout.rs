@@ -303,7 +303,7 @@ pub(crate) fn search_field(ui: &mut egui::Ui, rect: Rect, text: &mut String, hin
     let clear_w = if text.is_empty() { 0.0 } else { 22.0 };
     let inner_rect = Rect::from_min_max(pos2(rect.left() + 27.0, rect.top() + 2.0), pos2((rect.right() - 6.0 - clear_w).max(rect.left() + 40.0), rect.bottom() - 2.0));
     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(inner_rect));
-    let resp = inner.add(egui::TextEdit::singleline(text).hint_text(hint).frame(false).desired_width(inner_rect.width()).font(ip(12.5)));
+    let resp = inner.add(egui::TextEdit::singleline(text).hint_text(crate::theme::hint(hint)).frame(false).desired_width(inner_rect.width()).font(ip(12.5)));
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, label));
     if !text.is_empty() && mini_icon(ui, pos2(rect.right() - 13.0, rect.center().y), "close", id).on_hover_text("Очистити пошук").clicked() {
         text.clear();
@@ -1284,7 +1284,7 @@ impl App {
                         }
                     });
                     if this.reply_to.as_deref() == Some(t.id.as_str()) {
-                        ui.add(egui::TextEdit::multiline(&mut this.reply_text).hint_text("Відповісти…").desired_rows(2).desired_width(f32::INFINITY).font(ip(12.5)));
+                        ui.add(egui::TextEdit::multiline(&mut this.reply_text).hint_text(crate::theme::hint("Відповісти…")).desired_rows(2).desired_width(f32::INFINITY).font(ip(12.5)));
                         ui.horizontal(|ui| {
                             if ui.button("Надіслати").clicked() || ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)) {
                                 *act = Some(Act::Send(t.id.clone()));
@@ -1359,7 +1359,7 @@ impl App {
         let mut tui = ui.new_child(egui::UiBuilder::new().max_rect(ta));
         tui.set_clip_rect(ta);
         let te = egui::ScrollArea::vertical().id_salt("cmin").max_height(ta.height()).show(&mut tui, |ui| {
-            ui.add(egui::TextEdit::multiline(&mut self.comment).hint_text("Написати про цей рядок…").desired_rows(2).desired_width(ta.width()).font(ip(12.5)).frame(false).margin(vec2(14.0, 12.0)).min_size(vec2(ta.width(), ta.height())))
+            ui.add(egui::TextEdit::multiline(&mut self.comment).hint_text(crate::theme::hint("Написати про цей рядок…")).desired_rows(2).desired_width(ta.width()).font(ip(12.5)).frame(false).margin(vec2(14.0, 12.0)).min_size(vec2(ta.width(), ta.height())))
         });
         let focused = te.inner.has_focus();
         ui.painter().text(pos2(bar.left() + 14.0, bar.center().y + 0.5), Align2::LEFT_CENTER, "Ctrl+Enter", ip(12.0), MUTE);
@@ -1790,7 +1790,7 @@ impl App {
                 let shown = if !sc_view.is_empty() && text == buf_snap { sc_view.text.clone() } else { text.to_owned() };
                 ui.fonts(|f| f.layout_job(egui::text::LayoutJob::simple(shown, ip(14.0), TEXT, wrap)))
             };
-            let teo = egui::TextEdit::multiline(&mut buf).hint_text("Переклад").desired_rows(2).desired_width(f32::INFINITY).font(ip(14.0)).layouter(&mut lay).margin(vec2(12.0, 10.0)).show(ui);
+            let teo = egui::TextEdit::multiline(&mut buf).hint_text(crate::theme::hint("Переклад")).desired_rows(2).desired_width(f32::INFINITY).font(ip(14.0)).layouter(&mut lay).margin(vec2(12.0, 10.0)).show(ui);
             if !sc_view.is_empty() {
                 crate::pictures::paint_icon_slots(ui.painter(), &teo.galley, teo.galley_pos, &sc_view.slots);
             }
@@ -2015,7 +2015,7 @@ impl App {
         if open {
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
             let hint = if tks.is_empty() { "Пошук і фільтри" } else { "" };
-            let resp = inner.add(egui::TextEdit::singleline(&mut self.st.search).hint_text(hint).frame(false).desired_width(text_rect.width()).font(ip(12.5)));
+            let resp = inner.add(egui::TextEdit::singleline(&mut self.st.search).hint_text(crate::theme::hint(hint)).frame(false).desired_width(text_rect.width()).font(ip(12.5)));
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук і фільтри"));
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук рядків таблиці"));
             let esc = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));

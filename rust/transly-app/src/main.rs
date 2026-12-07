@@ -1597,7 +1597,7 @@ impl App {
         let mut open = !esc;
         let names = self.st.file_names();
         egui::Window::new("Пошук скрізь").title_bar(false).anchor(Align2::CENTER_TOP, vec2(0.0, 70.0)).fixed_size(vec2(560.0, 0.0)).frame(egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(12)).shadow(egui::epaint::Shadow { offset: [0, 24], blur: 70, spread: 0, color: Color32::from_black_alpha(153) }).inner_margin(egui::Margin::same(12))).show(ctx, |ui| {
-            let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text("Файл, рядок, термін чи команда (> — лише команди)").desired_width(f32::INFINITY).font(ip(14.0)).margin(vec2(10.0, 8.0)));
+            let te = ui.add(egui::TextEdit::singleline(&mut q).hint_text(crate::theme::hint("Файл, рядок, термін чи команда (> — лише команди)")).desired_width(f32::INFINITY).font(ip(14.0)).margin(vec2(10.0, 8.0)));
             te.request_focus();
             ui.add_space(8.0);
             let mut idx = 0usize;
@@ -7231,7 +7231,11 @@ mod ui_tests {
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
         app.st.row = Some(0);
-        let mut h = harness(app);
+        // мінімальний розмір вікна: найдовше меню («Інструменти») має вміщатись
+        let mut h = Harness::builder().with_size(egui::vec2(1000.0, 600.0)).build_state(|ctx, app: &mut App| {
+            theme::apply(ctx);
+            app.frame(ctx);
+        }, app);
         h.run();
         h.run();
         for (label, name) in [("Меню Файл", "m1-file"), ("Меню Перехід", "m2-goto"), ("Меню Вигляд", "m3-view"), ("Меню Інструменти", "m4-tools")] {

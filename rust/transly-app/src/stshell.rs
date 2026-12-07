@@ -136,7 +136,7 @@ impl StShell<'_> {
                 icons::paint(&n, Rect::from_center_size(pos2(sb.left() + 10.0 + 7.0, sb.center().y), vec2(14.0, 14.0)), "search", MUTE);
                 let tr = Rect::from_min_max(pos2(sb.left() + 10.0 + 14.0 + 8.0, sb.top()), pos2(sb.right() - 10.0, sb.bottom()));
                 let mut sui = n.new_child(egui::UiBuilder::new().max_rect(tr).layout(egui::Layout::left_to_right(egui::Align::Center)));
-                let te = sui.add(egui::TextEdit::singleline(&mut query).frame(false).hint_text("Пошук налаштувань").desired_width(tr.width()).margin(egui::Margin::ZERO).font(ip(12.5)));
+                let te = sui.add(egui::TextEdit::singleline(&mut query).frame(false).hint_text(crate::theme::hint("Пошук налаштувань")).desired_width(tr.width()).margin(egui::Margin::ZERO).font(ip(12.5)));
                 te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук налаштувань"));
                 if te.has_focus() {
                     n.painter().rect_stroke(sb, CornerRadius::same(R2), Stroke::new(1.0_f32, accent()), StrokeKind::Inside);
@@ -350,7 +350,7 @@ pub(crate) fn input_ex(ui: &mut egui::Ui, text: &mut String, hint: &str, width: 
     ui.scope(|ui| {
         ui.visuals_mut().extreme_bg_color = BG;
         let w = if width > 0.0 { width } else { ui.available_width() };
-        ui.add(egui::TextEdit::singleline(text).password(password).hint_text(hint).desired_width(w).min_size(vec2(w, 30.0)).vertical_align(egui::Align::Center).margin(egui::Margin::symmetric(8, 0)).font(ip(12.5)))
+        ui.add(egui::TextEdit::singleline(text).password(password).hint_text(crate::theme::hint(hint)).desired_width(w).min_size(vec2(w, 30.0)).vertical_align(egui::Align::Center).margin(egui::Margin::symmetric(8, 0)).font(ip(12.5)))
     })
     .inner
 }

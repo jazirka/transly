@@ -291,6 +291,12 @@ pub fn apply_style(ctx: &egui::Context) {
 /// Виділений пункт списку (суцільний колір: біле 15 % на тлі картки).
 pub const SEL_GRAY_UI: Color32 = Color32::from_rgb(64, 64, 67);
 
+/// Підказка в порожньому полі: приглушена, щоб її не плутали з уже введеним текстом
+/// (`override_text_color` робить звичайні підказки такими ж яскравими, як текст).
+pub fn hint(s: &str) -> egui::RichText {
+    egui::RichText::new(s).color(DIM)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

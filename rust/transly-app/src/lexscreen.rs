@@ -153,12 +153,14 @@ impl App {
             let mut add = false;
             // дві поля одне під одним: у вузькій колонці поряд вони обрізали підказки («Оригіна», «Перекл»)
             let w = nui.available_width();
-            let a = nui.add(egui::TextEdit::singleline(&mut self.lex_new.0).hint_text("Оригінал").desired_width(w).font(ip(13.0)));
+            let a = nui.add(egui::TextEdit::singleline(&mut self.lex_new.0).hint_text(crate::theme::hint("Оригінал")).desired_width(w).font(ip(13.0)));
             a.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: оригінал"));
-            nui.horizontal(|ui| {
-                let b = ui.add(egui::TextEdit::singleline(&mut self.lex_new.1).hint_text("Переклад").desired_width((ui.available_width() - 84.0 - ui.spacing().item_spacing.x).max(40.0)).font(ip(13.0)));
+            // кнопка праворуч береться першою, поле «Переклад» займає решту: так нічого не виступає за колонку
+            nui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let btn = ui.add(egui::Button::new("Додати").min_size(vec2(84.0, 26.0)));
+                let b = ui.add(egui::TextEdit::singleline(&mut self.lex_new.1).hint_text(crate::theme::hint("Переклад")).desired_width(ui.available_width()).font(ip(13.0)));
                 b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: переклад"));
-                if ui.add(egui::Button::new("Додати").min_size(vec2(84.0, 26.0))).clicked() || (b.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                if btn.clicked() || (b.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                     add = true;
                 }
             });

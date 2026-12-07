@@ -678,9 +678,6 @@ struct AutoCache {
 /// Скільки надісланих і вичитаних рядків переглядає автословник.
 const AUTO_ROWS: usize = 60000;
 
-/// Довіра до підказки, складеної з сусіднього рядка з тим самим іменем і відомими частинами в дужках.
-const SIBLING_TRUST: i64 = 88;
-
 /// Найнижчий збіг пам'яті перекладів, з якого рядок отримує підказку.
 pub const HINT_MEMORY_MIN: f64 = 70.0;
 
@@ -3117,8 +3114,8 @@ impl AppState {
                 }
                 let brackets = transly_core::autofill::learn_brackets(&views, &saved, opts);
                 // сусідні рядки з тим самим іменем («Heartless one [head]» → «Heartless one [right arm]»): вища довіра, ніж у складання зі слів
-                for (file, key, target) in transly_core::autofill::sibling_proposals(&views, &saved, &brackets, opts) {
-                    out.insert((file, key), (target, SIBLING_TRUST));
+                for (file, key, target, trust) in transly_core::autofill::sibling_proposals(&views, &saved, &brackets, opts) {
+                    out.insert((file, key), (target, trust));
                 }
                 let _ = tx.send((out, learned.dict, brackets));
             });
@@ -3135,6 +3132,8 @@ impl AppState {
         let (mut views, mut saved, mut n) = (Vec::new(), transly_core::project::empty_project("", "", ""), 0usize);
         let Some(p) = self.project.as_ref() else { return (views, saved) };
         saved.terms = p.terms.clone();
+        // уся база проєкту: імпортована пам'ять перекладів теж вчить слова й частини в дужках
+        saved.memory = p.memory.clone();
         for v in &self.views {
             let ents = p.files.get(&v.name);
             let mut units = Vec::new();

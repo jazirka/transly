@@ -458,6 +458,19 @@ pub fn learn_brackets(views: &[FileView], saved: &SavedProject, opts: FillOpts) 
             }
         }
     }
+    // імпортована пам'ять перекладів — теж база: її пари вчать частини в дужках так само, як перекладені рядки
+    for (src, tgt) in memory_pairs(saved) {
+        let (gs, gt) = (bracket_groups(&src), bracket_groups(&tgt));
+        if gs.is_empty() || gs.len() != gt.len() {
+            continue;
+        }
+        for (a, b) in gs.iter().zip(&gt) {
+            let (a, b) = (lower(js::trim(&a.inner)), lower(js::trim(&b.inner)));
+            if !a.is_empty() && !b.is_empty() {
+                *votes.entry(a).or_default().entry(b).or_insert(0) += 1;
+            }
+        }
+    }
     let mut out = IndexMap::new();
     for (k, m) in votes {
         let mut ranked: Vec<(String, usize)> = m.into_iter().collect();
@@ -511,32 +524,60 @@ pub fn repair_brackets(new_source: &str, old_source: &str, old_target: &str, loo
     BracketRepair::Fixed(chars.into_iter().collect())
 }
 
-/// Підказки з «сусідніх» рядків (лише Rust-версія): порожній рядок «Ім'я [частина]» складається з перекладеного рядка з тим самим ім'ям і іншою частиною
-/// («Heartless one [head] → Безсерда [голова]» дає для «Heartless one [right arm]» «Безсерда [права рука]»), коли переклади обох частин відомі зі `brackets`.
-/// На відміну від збігу з пам'яті, не залежить від того, наскільки схожі рядки загалом: довга частина в дужках знижує схожість, а ім'я те саме.
-/// Повертає (файл, ключ, переклад).
-pub fn sibling_proposals(views: &[FileView], saved: &SavedProject, brackets: &IndexMap<String, String>, opts: FillOpts) -> Vec<(String, String, String)> {
+/// Пари імпортованої пам'яті перекладів проєкту: (оригінал, переклад).
+fn memory_pairs(saved: &SavedProject) -> Vec<(String, String)> {
+    saved.memory.iter().filter_map(|v| Some((v.get("s")?.as_str()?.to_string(), v.get("t")?.as_str()?.to_string()))).collect()
+}
+
+/// Глосарій проєкту: оригінал (малі літери) → переклад (малі літери), усі записи, і багатослівні теж.
+fn term_map(saved: &SavedProject) -> IndexMap<String, String> {
+    let mut out = IndexMap::new();
+    for t in &saved.terms {
+        let en = lower(js::trim(t.get("en").and_then(|e| e.as_str()).unwrap_or("")));
+        let uk = lower(js::trim(t.get("uk").and_then(|e| e.as_str()).unwrap_or("")));
+        if !en.is_empty() && !uk.is_empty() {
+            out.insert(en, uk);
+        }
+    }
+    out
+}
+
+/// Довіра до підказки з рядка (чи пари пам'яті) з тим самим іменем.
+pub const SIBLING_TRUST: i64 = 88;
+/// Довіра до підказки, складеної з глосарія й частин у дужках (ім'я теж із глосарія).
+pub const TERMS_TRUST: i64 = 80;
+
+/// Підказки на всій базі проєкту (лише Rust-версія) для порожніх рядків виду «Ім'я [частина]»: (файл, ключ, переклад, довіра).
+/// 1) З будь-якого перекладеного рядка чи пари імпортованої пам'яті з тим самим іменем і іншою частиною («Heartless one [head] → Безсерда [голова]»
+///    дає для «Heartless one [right arm]» «Безсерда [права рука]»): не залежить від схожості рядків загалом, а довга частина в дужках її знижує.
+/// 2) Коли такого рядка нема, а ім'я й усі частини відомі глосарієві чи вивчені (`brackets`), рядок складається цілком за шаблоном оригіналу.
+pub fn sibling_proposals(views: &[FileView], saved: &SavedProject, brackets: &IndexMap<String, String>, opts: FillOpts) -> Vec<(String, String, String, i64)> {
     let mut by_outside: IndexMap<String, Vec<(String, String)>> = IndexMap::new();
     let empty = Default::default();
+    let mut add = |source: &str, target: &str| {
+        let (gs, gt) = (bracket_groups(source), bracket_groups(target));
+        if gs.is_empty() || gs.len() != gt.len() {
+            return;
+        }
+        let key = outside_brackets(source, &gs);
+        if key.chars().any(|c| c.is_alphabetic()) {
+            by_outside.entry(key).or_default().push((source.to_string(), target.to_string()));
+        }
+    };
     for v in views {
         let ents = saved.files.get(&v.name).unwrap_or(&empty);
         for u in &v.units {
             let e = ents.get(&u.key);
-            if !trusted(e, opts.drafts) {
-                continue;
-            }
-            let target = &e.unwrap().target;
-            let (gs, gt) = (bracket_groups(&u.source), bracket_groups(target));
-            if gs.is_empty() || gs.len() != gt.len() {
-                continue;
-            }
-            let key = outside_brackets(&u.source, &gs);
-            if key.chars().any(|c| c.is_alphabetic()) {
-                by_outside.entry(key).or_default().push((u.source.clone(), target.clone()));
+            if trusted(e, opts.drafts) {
+                add(&u.source, &e.unwrap().target);
             }
         }
     }
-    let lookup = |w: &str| brackets.get(w).cloned();
+    for (s, t) in memory_pairs(saved) {
+        add(&s, &t);
+    }
+    let terms = term_map(saved);
+    let lookup = |w: &str| brackets.get(w).cloned().or_else(|| terms.get(w).cloned());
     let mut out = Vec::new();
     for v in views {
         let ents = saved.files.get(&v.name).unwrap_or(&empty);
@@ -548,14 +589,54 @@ pub fn sibling_proposals(views: &[FileView], saved: &SavedProject, brackets: &In
             if gs.is_empty() {
                 continue;
             }
-            let Some(cands) = by_outside.get(&outside_brackets(&u.source, &gs)) else { continue };
-            for (os, ot) in cands.iter().take(8) {
-                if let BracketRepair::Fixed(t) = repair_brackets(&u.source, os, ot, &lookup) {
-                    out.push((v.name.clone(), u.key.clone(), t));
-                    break;
-                }
+            let from_sibling = by_outside.get(&outside_brackets(&u.source, &gs)).and_then(|cands| {
+                cands.iter().take(8).find_map(|(os, ot)| match repair_brackets(&u.source, os, ot, &lookup) {
+                    BracketRepair::Fixed(t) => Some(t),
+                    _ => None,
+                })
+            });
+            if let Some(t) = from_sibling {
+                out.push((v.name.clone(), u.key.clone(), t, SIBLING_TRUST));
+            } else if let Some(t) = compose_by_terms(&u.source, &gs, &terms, &lookup) {
+                out.push((v.name.clone(), u.key.clone(), t, TERMS_TRUST));
             }
         }
     }
     out
+}
+
+/// Рядок «Ім'я [частина]» цілком за шаблоном оригіналу: кожен шматок поза дужками (ім'я) бере переклад із глосарія, кожна частина в дужках — зі `lookup`.
+fn compose_by_terms(source: &str, groups: &[Bracket], terms: &IndexMap<String, String>, lookup: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let ch: Vec<char> = source.chars().collect();
+    let mut out = String::new();
+    let mut at = 0;
+    let piece = |seg: &[char], out: &mut String| -> Option<()> {
+        let text: String = seg.iter().collect();
+        let core = js::trim(&text);
+        if core.is_empty() {
+            out.push_str(&text);
+            return Some(());
+        }
+        let uk = terms.get(&lower(core))?;
+        let (lead, trail) = (text.len() - text.trim_start().len(), text.len() - text.trim_end().len());
+        out.push_str(&text[..lead]);
+        let mut rep: Vec<char> = uk.chars().collect();
+        if core.chars().next().is_some_and(|c| c.is_uppercase()) {
+            if let Some(c) = rep.first_mut() {
+                *c = c.to_uppercase().next().unwrap_or(*c);
+            }
+        }
+        out.extend(rep);
+        out.push_str(&text[text.len() - trail..]);
+        Some(())
+    };
+    for g in groups {
+        piece(&ch[at..g.start], &mut out)?;
+        out.push('[');
+        out.push_str(&lookup(&lower(js::trim(&g.inner)))?);
+        out.push(']');
+        at = g.end + 1;
+    }
+    piece(&ch[at..], &mut out)?;
+    Some(out)
 }

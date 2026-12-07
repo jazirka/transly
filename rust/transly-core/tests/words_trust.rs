@@ -91,5 +91,27 @@ fn an_empty_row_is_composed_from_a_sibling_with_the_same_name() {
     let br = learn_brackets(&views, &saved, FillOpts { drafts: true });
     assert_eq!(br.get("head").map(String::as_str), Some("голова"));
     let out = sibling_proposals(&views, &saved, &br, FillOpts { drafts: true });
-    assert_eq!(out, vec![("Actors.json".to_string(), "k4".to_string(), "Безсерда [верхня права частина руки]".to_string())]);
+    assert_eq!(out, vec![("Actors.json".to_string(), "k4".to_string(), "Безсерда [верхня права частина руки]".to_string(), 88)]);
+}
+
+#[test]
+fn the_name_may_come_from_the_glossary_and_a_sibling_may_come_from_the_imported_memory() {
+    use transly_core::autofill::{learn_brackets, sibling_proposals, FillOpts};
+    use transly_core::project::{empty_project, FileView};
+    let unit = |k: &str, s: &str| serde_json::from_value::<transly_core::model::Unit>(serde_json::json!({"key": k, "source": s, "speaker": "", "kind": "name", "context": ""})).unwrap();
+    let mut saved = empty_project("t", "en", "uk");
+    saved.files.insert("Actors.json".into(), indexmap::IndexMap::new());
+    // частини в дужках навчені лише з пам'яті; ім'я «Heartless one» є тільки в глосарії
+    saved.memory = vec![serde_json::json!({"s": "Guard [head]", "t": "Вартовий [голова]", "mt": 1}), serde_json::json!({"s": "Guard [right arm]", "t": "Вартовий [права рука]", "mt": 1}), serde_json::json!({"s": "Troll [head]", "t": "Троль [голова]", "mt": 1}), serde_json::json!({"s": "Troll [right arm]", "t": "Троль [права рука]", "mt": 1})];
+    saved.terms = vec![serde_json::json!({"en": "Heartless one", "uk": "Безсерда"}), serde_json::json!({"en": "Warden", "uk": "Наглядач"})];
+    let views = vec![FileView { name: "Actors.json".into(), units: vec![unit("a", "Heartless one [right arm]"), unit("b", "Unknown thing [head]")], label: None }];
+    let br = learn_brackets(&views, &saved, FillOpts { drafts: true });
+    assert_eq!(br.get("right arm").map(String::as_str), Some("права рука"), "частину навчено з пам'яті");
+    let out = sibling_proposals(&views, &saved, &br, FillOpts { drafts: true });
+    assert_eq!(out, vec![("Actors.json".to_string(), "a".to_string(), "Безсерда [права рука]".to_string(), 80)], "ім'я з глосарія; невідоме ім'я підказки не дає");
+    // той самий рядок, але є пара пам'яті з тим самим ім'ям: беремо її
+    saved.memory.push(serde_json::json!({"s": "Heartless one [head]", "t": "Безсерда [голова]", "mt": 1}));
+    let out = sibling_proposals(&views, &saved, &br, FillOpts { drafts: true });
+    assert_eq!(out[0].3, 88);
+    assert_eq!(out[0].2, "Безсерда [права рука]");
 }

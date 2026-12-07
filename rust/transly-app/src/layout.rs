@@ -145,6 +145,16 @@ pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2,
     resp.on_hover_text(tip).clicked()
 }
 
+/// Текст клітинки, обмежений `max_rows` рядками (`…` у кінці, коли не вміщається).
+pub(crate) fn clamp_lines(text: String, font: egui::FontId, color: Color32, width: f32, max_rows: usize, italics: bool) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    job.append(&text, 0.0, egui::TextFormat { font_id: font, color, italics, ..Default::default() });
+    job.wrap.max_width = width;
+    job.wrap.max_rows = max_rows;
+    job.wrap.overflow_character = Some('…');
+    job
+}
+
 /// Те, що чіпляє клавіатурний фокус і клік, лише коли рядок видно цілком (невидимий рядок не буде безіменною зупинкою Tab).
 pub(crate) fn sense_if_whole(ui: &egui::Ui, r: Rect) -> Sense {
     if whole_in(ui, r) { Sense::click() } else { Sense::hover() }
@@ -879,11 +889,21 @@ impl App {
             let full = ui.max_rect();
             // смужка значків
             let rx = full.right() - 34.0;
+            let hint_related = match (self.st.file, self.st.row) {
+                (Some(f), Some(r)) => !self.st.tm_matches(f, r).is_empty() || self.st.group_info(f, r).is_some() || (!edit && !self.st.issues(f, r, &self.draft).is_empty()),
+                _ => false,
+            };
             let tips = [("history", "Активність у рядку: хто, коли й що змінював"), ("link", "Пов’язане: терміни, пам’ять, однакові рядки"), ("cmt", "Обговорення рядка"), ("image", "Картинки рядка: іконка, обличчя, ворог, картинка")];
             for (i, (ic, tip)) in tips.iter().enumerate().take(nsec) {
                 let r = Rect::from_min_size(pos2(rx, full.top() + RAIL_TOP + i as f32 * 34.0), vec2(28.0, 28.0));
                 let on = self.right_secs[mi][i] && !self.squeeze_right;
                 let resp = rail_button(ui, r, ui.id().with(("rrail", i)), ic, on, self.lit(Pane::Right), true);
+                // «Пов'язане» закрите, а для рядка є що показати (збіг пам'яті, примітка QA, повтори): крапка кольору теми на значку
+                if i == 1 && !on && hint_related {
+                    let c = pos2(r.right() - 4.0, r.top() + 4.0);
+                    ui.painter().circle_filled(c, 5.0, BG);
+                    ui.painter().circle_filled(c, 3.5, accent_solid());
+                }
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("Права панель: {tip}")));
                 if resp.on_hover_text(*tip).clicked() {
                     if self.squeeze_right {
@@ -2070,7 +2090,8 @@ impl App {
             let who = self.st.file_has_speakers(f);
             // таблиця зсунута до лівого краю полотна; 12 px звільнених полів (було по 6 з боків) — в останню колонку «К-сть зн.»: ширини клітинок з інтерактивною частиною не змінились
             let pics_col = self.st.file_has_pics(f);
-            let (num_w, st_w, key_w, who_w, len_w) = (34.0_f32, 22.0_f32, 112.0_f32, if who { 100.0 } else { 0.0 }, 74.0_f32 + 12.0);
+            // ключі й кількість знаків за замовчуванням сховано (Вигляд → «Показувати ключі» / «Показувати кількість знаків»): текст оригіналу й перекладу отримує всю ширину
+            let (num_w, st_w, key_w, who_w, len_w) = (34.0_f32, 22.0_f32, if self.show_keys { 112.0_f32 } else { 0.0 }, if who { 100.0 } else { 0.0 }, if self.show_counts { 74.0_f32 + 12.0 } else { 0.0 });
             let flex = w - num_w - st_w - key_w - who_w - len_w;
             let (src_w, tr_w) = (flex * 0.474, flex * 0.526);
             let xs = {
@@ -2087,12 +2108,13 @@ impl App {
             ui.painter().rect_filled(hdr, CornerRadius::ZERO, PANEL);
             let (sl, tl) = self.st.project.as_ref().map_or(("EN".to_string(), "UK".to_string()), |p| (p.source_lang.to_uppercase(), p.target_lang.to_uppercase()));
             for (i, title) in [(2usize, "Ключ".to_string()), (3, if who { "Мовець".into() } else { String::new() }), (4, format!("Оригінал · {sl}")), (5, format!("Переклад · {tl}")), (6, "К-сть зн.".to_string())] {
-                if !title.is_empty() {
+                if !title.is_empty() && !(i == 2 && key_w == 0.0) && !(i == 6 && len_w == 0.0) {
                     ui.painter().text(pos2(hdr.left() + xs[i] + 8.0, hdr.center().y), Align2::LEFT_CENTER, title, ip(12.0), MUTE);
                 }
             }
             let sep = Color32::from_rgb(0x33, 0x35, 0x3a);
-            for k in [1usize, 2, 4, 5, 6] {
+            let sep_cols: Vec<usize> = [1usize, 2, 4, 5, 6].into_iter().filter(|k| match k { 2 => key_w > 0.0 || who_w > 0.0, 6 => len_w > 0.0, _ => true }).collect();
+            for k in sep_cols.iter().copied() {
                 ui.painter().vline(hdr.left() + xs[k], (hdr.top() + 6.0)..=(hdr.bottom() - 6.0), Stroke::new(1.0_f32, sep));
             }
             if self.checked.0 != f {
@@ -2229,8 +2251,12 @@ impl App {
                     // тексти клітинок переносяться за шириною колонки (8 px полів з боків); висота рядка — за найвищим із них
                     let nbsp_w = ui.fonts(|fo| fo.glyph_width(&font, '\u{a0}'));
                     let (src_flat, src_icons) = self.with_icon_slots(ui.ctx(), &src.replace('\n', " "), nbsp_w);
-                    let gsrc = ui.fonts(|fo| fo.layout(src_flat.clone(), font.clone(), SRC_TEXT, src_w - 16.0));
+                    // група однакових рядків: позначка «×N» у правому верхньому куті клітинки оригіналу, текст її обходить
+                    let chip_pad = if self.st.group_info(f, r).is_some_and(|g| g.head == r) { 52.0 } else { 0.0 };
+                    // невибрані рядки показують не більше трьох рядків тексту з «…»; вибраний розгортається цілком
                     let is_edit = editing == Some((f, r));
+                    let max_rows = if sel || is_edit { usize::MAX } else { 3 };
+                    let gsrc = ui.fonts(|fo| fo.layout_job(clamp_lines(src_flat.clone(), font.clone(), SRC_TEXT, src_w - 16.0 - chip_pad, max_rows, false)));
                     let mut tgt_icons: Vec<(usize, egui::TextureHandle)> = Vec::new();
                     let (gtgt, edit_h) = if is_edit {
                         let gd = ui.fonts(|fo| fo.layout(self.draft.clone(), font.clone(), TEXT, tr_w - 16.0));
@@ -2240,6 +2266,8 @@ impl App {
                         let mut job = egui::text::LayoutJob::default();
                         job.append(&g.text.replace('\n', " "), 0.0, egui::TextFormat { font_id: font.clone(), color: GHOST_INK, italics: true, ..Default::default() });
                         job.wrap.max_width = tr_w - 16.0;
+                        job.wrap.max_rows = max_rows;
+                        job.wrap.overflow_character = Some('…');
                         (Some(ui.fonts(|fo| fo.layout_job(job))), None)
                     } else {
                         let (t, c) = if tgt.is_empty() {
@@ -2249,7 +2277,7 @@ impl App {
                             tgt_icons = icons;
                             (t, TEXT)
                         };
-                        (Some(ui.fonts(|fo| fo.layout(t, font.clone(), c, tr_w - 16.0))), None)
+                        (Some(ui.fonts(|fo| fo.layout_job(clamp_lines(t, font.clone(), c, tr_w - 16.0, max_rows, false)))), None)
                     };
                     let content = gsrc.size().y.max(gtgt.as_ref().map_or(0.0, |g| g.size().y));
                     let h = grid_row_height(lh, content, edit_h);
@@ -2270,7 +2298,7 @@ impl App {
                         ui.painter().rect_filled(body, CornerRadius::ZERO, ZEBRA);
                     }
                     ui.painter().hline(rect.x_range(), rect.bottom() - 1.0, Stroke::new(1.0_f32, LINE_SOFT));
-                    for k in [1usize, 2, 4, 5, 6] {
+                    for k in sep_cols.iter().copied() {
                         ui.painter().vline(rect.left() + xs[k], rect.top()..=(rect.bottom() - 1.0), Stroke::new(1.0_f32, LINE_SOFT));
                     }
                     let col = |k: usize, wd: f32| Rect::from_min_size(pos2(rect.left() + xs[k], rect.top()), vec2(wd, h - 1.0));
@@ -2336,13 +2364,14 @@ impl App {
                     }
                     // однакові рядки: у першого «×N ▾» (клік розгортає), у решти — смужка кольору теми зліва
                     let gi = self.st.group_info(f, r);
-                    let head_chip = gi.is_some_and(|g| g.head == r);
                     if gi.is_some_and(|g| g.head != r) {
                         ui.painter().rect_filled(Rect::from_min_max(pos2(rect.left(), rect.top()), pos2(rect.left() + 3.0, rect.bottom() - 1.0)), CornerRadius::ZERO, accent_ring());
                     }
-                    ui.painter().with_clip_rect(col(2, if head_chip { key_w - 50.0 } else { key_w })).text(pos2(rect.left() + xs[2] + 8.0, rect.top() + 20.0), Align2::LEFT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
+                    if key_w > 0.0 {
+                        ui.painter().with_clip_rect(col(2, key_w)).text(pos2(rect.left() + xs[2] + 8.0, rect.top() + 20.0), Align2::LEFT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
+                    }
                     if let Some(g) = gi.filter(|g| g.head == r) {
-                        if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(rect.left() + xs[2] + key_w - 6.0, rect.top() + 17.0), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
+                        if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(rect.left() + xs[4] + src_w - 6.0, rect.top() + 17.0), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
                             group_toggle = Some(r);
                         }
                     }
@@ -2399,12 +2428,14 @@ impl App {
                         }
                     }
                     // кількість знаків: переклад / оригінал, відхилення підсвічується
-                    let ltxt = if tgt.is_empty() { "—".to_string() } else { format!("{}/{}", tgt.chars().count(), src.chars().count()) };
-                    let dev = if tgt.is_empty() { 0 } else { transly_core::qa::length_deviation(&src, &tgt).abs() };
-                    ui.painter().text(pos2(rect.left() + xs[6] + len_w - 10.0, rect.top() + 14.0), Align2::RIGHT_CENTER, ltxt, mp(12.0), if dev > 40 { BAD } else if dev > 15 { WARN } else { MUTE });
+                    if len_w > 0.0 {
+                        let ltxt = if tgt.is_empty() { "—".to_string() } else { format!("{}/{}", tgt.chars().count(), src.chars().count()) };
+                        let dev = if tgt.is_empty() { 0 } else { transly_core::qa::length_deviation(&src, &tgt).abs() };
+                        ui.painter().text(pos2(rect.left() + xs[6] + len_w - 10.0, rect.top() + 14.0), Align2::RIGHT_CENTER, ltxt, mp(12.0), if dev > 40 { BAD } else if dev > 15 { WARN } else { MUTE });
+                    }
                     // «⋯» у кінці складеного рядка (при наведенні): ручні винятки — заблокувати, від'єднати, перевизначити, повернути
                     if (resp.hovered() || sel) && self.st.lex_row_composed(f, r) {
-                        let c = pos2(rect.left() + xs[6] + 16.0, rect.top() + 14.0);
+                        let c = pos2(if len_w > 0.0 { rect.left() + xs[6] + 16.0 } else { rect.right() - 16.0 }, rect.top() + 14.0);
                         let br = Rect::from_center_size(c, vec2(22.0, 22.0));
                         let mb = ui.interact(br, ui.id().with(("lexmenu", r)), Sense::click());
                         mb.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Винятки складеного рядка {}", r + 1)));

@@ -260,6 +260,10 @@ struct App {
     panel_w: (f32, f32),
     /// Права колонка не вміщається в цьому вікні (полотну лишалось би замало місця): показується лише смужка значків.
     squeeze_right: bool,
+    /// Показувати в таблиці колонку ключів («[1].name»).
+    show_keys: bool,
+    /// Показувати в таблиці колонку кількості знаків («104/6»).
+    show_counts: bool,
     /// Ліва колонка згорнута через брак місця: праву відкрито силою, а таблиці однаково лишалось би замало.
     squeeze_left: bool,
     /// Перекладач сам відкрив праву колонку у вузькому вікні: тримати її попри брак місця.
@@ -411,7 +415,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false, true, false, false], [false, true, false, false]], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1875,6 +1879,14 @@ impl App {
             menu_sep(ui);
             if mi(ui, if self.st.group_same { "Не групувати однакові рядки" } else { "Групувати однакові рядки" }, self.st.is_open()).on_hover_text("Рядки з таким самим оригіналом складаються в групу «×N»: у списку й таблиці видно один, решту можна розгорнути").clicked() {
                 self.st.group_same = !self.st.group_same;
+                ui.close_menu();
+            }
+            if mi(ui, if self.show_keys { "Не показувати ключі в таблиці" } else { "Показувати ключі в таблиці" }, self.st.is_open()).clicked() {
+                self.show_keys = !self.show_keys;
+                ui.close_menu();
+            }
+            if mi(ui, if self.show_counts { "Не показувати кількість знаків" } else { "Показувати кількість знаків" }, self.st.is_open()).clicked() {
+                self.show_counts = !self.show_counts;
                 ui.close_menu();
             }
             if self.st.group_same {
@@ -5033,7 +5045,7 @@ mod ui_tests {
     #[test]
     fn the_working_pane_follows_the_last_click() {
         let data = game("panes");
-        let mut app = App::default();
+        let mut app = App { right_secs: [[false, true, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
         app.st.row = Some(0);
         let mut h = harness(app);
@@ -5089,7 +5101,7 @@ mod ui_tests {
         // рядки файлу: 0 — name, 1 — description першого, 2 — name, 3 — description другого
         let ds: Vec<usize> = (0..hs.len()).filter(|i| h.state().st.source_of(0, *i) == long).collect();
         assert_eq!(ds.len(), 1, "довгий рядок знайдено");
-        assert!(hs[ds[0]] >= 36.0 + 4.0 * 14.0, "довгий текст зайняв кілька рядків: {}", hs[ds[0]]);
+        assert!(hs[ds[0]] >= 36.0 + 2.0 * 14.0 && hs[ds[0]] < 36.0 + 4.0 * 14.0, "довгий текст зайняв три рядки з «…», а не всі: {}", hs[ds[0]]);
         let short = (0..hs.len()).find(|i| h.state().st.source_of(0, *i) == "Short").unwrap();
         // висота рядка = 36 плюс залишок від міжрядкового інтервалу тексту 13 px (шкала тексту: основний 13)
         assert!((hs[short] - 36.0).abs() < 1.0, "короткий рядок лишився висотою ≈36: {}", hs[short]);
@@ -5109,7 +5121,7 @@ mod ui_tests {
     #[test]
     fn the_table_header_has_one_field_with_filter_tokens() {
         let data = game("tokens");
-        let mut app = App::default();
+        let mut app = App { right_secs: [[false, true, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
         app.st.row = Some(0);
         let mut h = harness(app);
@@ -5294,7 +5306,7 @@ mod ui_tests {
     #[test]
     fn closing_a_side_column_gives_its_room_to_the_canvas() {
         let data = game("closecols");
-        let mut app = App::default();
+        let mut app = App { right_secs: [[false, true, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
         app.st.row = Some(0);
         let mut h = harness(app);
@@ -5819,6 +5831,7 @@ mod ui_tests {
     fn a_learned_pair_gets_a_thread_a_chip_and_a_consistency_guard() {
         let mut app = construction_game("threads");
         warm_usage(&app);
+        app.right_secs = [[false, true, false, false]; 2];
         let ring = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Take the ring off").unwrap();
         app.st.row = Some(ring);
         app.focus = true;
@@ -5861,7 +5874,7 @@ mod ui_tests {
         let page = |t: &str| format!(r#"{{"conditions":{{}},"list":[{},{},{}],"trigger":0}}"#, cmd(101, r#""",0,0,2"#), cmd(401, &format!("\"{t}\"")), cmd(0, ""));
         let ev = |id: i64| format!(r#"{{"id":{id},"name":"EV{id}","x":1,"y":1,"pages":[{}]}}"#, page("Welcome to the village, traveler"));
         std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{},{},{},{}]}}"#, ev(1), ev(2), ev(3), ev(4))).unwrap();
-        let mut app = App::default();
+        let mut app = App { right_secs: [[false, true, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
         let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
         let rows: Vec<usize> = (0..app.st.row_count(f)).filter(|r| app.st.source_of(f, *r) == "Welcome to the village, traveler").collect();
@@ -7366,7 +7379,7 @@ mod ui_tests {
         std::fs::create_dir_all(&data).unwrap();
         let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
         std::fs::write(data.join("Actors.json"), format!("[null,{},{},{}]", row(1, "Guard [Torso]"), row(2, "Guard [Head]"), row(3, "Guard [Leg]"))).unwrap();
-        let mut app = App::default();
+        let mut app = App { right_secs: [[false, true, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
         for (src, dst) in [("Guard [Torso]", "Вартовий [Тулуб]"), ("Guard [Head]", "Вартовий [Голова]"), ("Guard [Leg]", "Вартовий [Нога]")] {
             let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == src).unwrap();

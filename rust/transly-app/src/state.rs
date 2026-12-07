@@ -3778,8 +3778,7 @@ impl AppState {
         let opts = self.qa_options();
         let rules = transly_core::qaconfig::qa_of(p.settings.get("qa"));
         let stats = self.views.get(f).map(|v| transly_core::qaadvice::rule_stats(v, &p.files, &opts)).unwrap_or_default();
-        transly_core::qarules::QA_RULES
-            .iter()
+        transly_core::qarules::all_rules()
             .map(|r| {
                 let st = stats.iter().find(|s| s.id == r.id);
                 (r.id.to_string(), r.title.to_string(), r.explain.to_string(), rules.sev[r.id].as_str().to_string(), st.map_or(0, |s| s.rows), st.map_or(0, |s| s.fixable))
@@ -3996,6 +3995,29 @@ impl AppState {
         let mut words: Vec<String> = r.keep.into_iter().collect();
         words.sort();
         (r.apostrophe, transly_core::qaconfig::keep_to_text(&words))
+    }
+
+    /// Вибір лапок, тире й трьох крапок проєкту.
+    pub fn qa_typo(&self) -> transly_core::qarules::Typo {
+        self.project.as_ref().map(|p| transly_core::qaconfig::qa_of(p.settings.get("qa")).typo).unwrap_or_default()
+    }
+
+    /// Запам'ятовує вибір типографіки; типовий вибір зберігається як «не згадано».
+    pub fn set_qa_typo(&mut self, t: &transly_core::qarules::Typo) {
+        let Some(p) = self.project.as_mut() else { return };
+        let d = transly_core::qarules::Typo::default();
+        let mut q: serde_json::Map<String, serde_json::Value> = p.settings.get("qa").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+        for (key, val, def) in [("quotes", &t.quotes, &d.quotes), ("dash", &t.dash, &d.dash), ("ellipsis", &t.ellipsis, &d.ellipsis)] {
+            if val == def {
+                q.shift_remove(key);
+            } else {
+                q.insert(key.into(), serde_json::json!(val));
+            }
+        }
+        p.settings.insert("qa".into(), serde_json::Value::Object(q));
+        p.settings_at = Some(now_ms());
+        self.rev += 1;
+        self.dirty = true;
     }
 
     pub fn set_qa_keep(&mut self, apostrophe: &str, words: &str) {
@@ -5101,7 +5123,7 @@ menu.quit=Quit game
         let mut s = AppState::default();
         s.open_game(&data).unwrap();
         let v = s.qa_rules_view(0);
-        assert_eq!(v.len(), transly_core::qarules::QA_RULES.len());
+        assert_eq!(v.len(), transly_core::qarules::all_rules().count());
         let (id, def) = (v[0].0.clone(), v[0].3.clone());
         s.set_rule_level(&id, "off");
         assert_eq!(s.qa_rules_view(0)[0].3, "off");

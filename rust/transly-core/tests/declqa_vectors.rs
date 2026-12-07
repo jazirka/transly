@@ -13,7 +13,7 @@ const CAT: &str = r#"{"language":"en","messages":{"Не варто вживат�
 
 #[test]
 fn rules_match() {
-    let rules = QaRules { sev: IndexMap::new(), keep: HashSet::new(), apostrophe: "any".into(), sig: String::new() };
+    let rules = QaRules { sev: IndexMap::new(), keep: HashSet::new(), apostrophe: "any".into(), typo: Default::default(), sig: String::new() };
     for (i, c) in cases("declqa", "rule").iter().enumerate() {
         let mut i18n = I18n::new();
         if c.input["en"] == json!(true) {

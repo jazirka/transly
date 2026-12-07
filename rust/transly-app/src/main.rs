@@ -157,6 +157,7 @@ struct App {
     tree_closed: std::collections::HashSet<usize>,
     scene_mode: bool,
     keep_edit: Option<(String, String)>,
+    typo_edit: Option<transly_core::qarules::Typo>,
     activity_win: bool,
     tsync_win: Option<TermSyncWin>,
     wrap_win: Option<(transly_core::wrapconfig::WrapSettings, String, bool)>,
@@ -419,7 +420,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -3712,15 +3713,28 @@ impl App {
         let mut fix: Option<String> = None;
         let (mut apo, mut words) = self.keep_edit.take().unwrap_or_else(|| self.st.qa_keep());
         let before = (apo.clone(), words.clone());
+        let mut typo = self.typo_edit.take().unwrap_or_else(|| self.st.qa_typo());
+        let typo_before = typo.clone();
         dlg("Правила QA").open(&mut open).collapsible(false).default_width(620.0).default_height(440.0).show(ctx, |ui| {
             ui.label(RichText::new("Правила про форму перекладу: літери чужого алфавіту, приховані знаки, пробіли тощо. Кількість — у поточному файлі.").size(crate::theme::snap(11.5)).color(MUTE));
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.label("Апостроф");
-                for (v, label) in [("any", "будь-який правильний"), ("’", "лише ’"), ("ʼ", "лише ʼ"), ("'", "лише '")] {
-                    stshell::chip_val(ui, &mut apo, v.to_string(), label);
-                }
-            });
+            stshell::field_label(ui, "ЯКИМИ ЗНАКАМИ ПИШЕМО");
+            let choice_row = |ui: &mut egui::Ui, name: &str, cur: &mut String, items: &[(&str, &str)]| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.allocate_ui_with_layout(vec2(86.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.label(name);
+                    });
+                    for (v, label) in items {
+                        stshell::chip_val(ui, cur, v.to_string(), label);
+                    }
+                });
+            };
+            choice_row(ui, "Апостроф", &mut apo, &[("any", "будь-який правильний"), ("’", "лише ’"), ("ʼ", "лише ʼ"), ("'", "лише '")]);
+            choice_row(ui, "Лапки", &mut typo.quotes, &[("«»", "«ялинки»"), ("„“", "„українські“"), ("\"\"", "\"прямі\"")]);
+            choice_row(ui, "Тире", &mut typo.dash, &[("—", "довге —"), ("–", "середнє –")]);
+            choice_row(ui, "Три крапки", &mut typo.ellipsis, &[("…", "один знак (…)"), ("...", "три крапки (...)")]);
+            stshell::hint(ui, "Вибір працює, коли ввімкнено відповідне правило нижче («Лапки», «Тире», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
+            ui.add_space(4.0);
             ui.label(RichText::new("Латинські слова, які дозволено лишати в українському тексті (по слову в рядку):").size(crate::theme::snap(11.5)).color(MUTE));
             stshell::textarea(ui, &mut words, 2);
             ui.add_space(6.0);
@@ -3758,7 +3772,11 @@ impl App {
         if (apo.clone(), words.clone()) != before {
             self.st.set_qa_keep(&apo, &words);
         }
+        if typo != typo_before {
+            self.st.set_qa_typo(&typo);
+        }
         self.keep_edit = if open { Some((apo, words)) } else { None };
+        self.typo_edit = if open { Some(typo) } else { None };
         self.qar_win = open;
     }
 
@@ -7241,6 +7259,34 @@ mod ui_tests {
         }
     }
 
+    /// Вибір лапок, тире й крапок у «Правилах QA» зберігається в налаштуваннях проєкту, а правило виправляє рядок під нього.
+    #[test]
+    fn the_qa_dialog_chooses_quotes_dashes_and_ellipsis() {
+        let data = game("typochoice");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.qar_win = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.qa_typo(), transly_core::qarules::Typo::default());
+        h.get_by_label("„українські“").click();
+        h.run();
+        h.get_by_label("середнє –").click();
+        h.run();
+        h.get_by_label("три крапки (...)").click();
+        h.run();
+        let t = h.state().st.qa_typo();
+        assert_eq!((t.quotes.as_str(), t.dash.as_str(), t.ellipsis.as_str()), ("„“", "–", "..."));
+        let q = h.state().st.project.as_ref().unwrap().settings.get("qa").cloned().unwrap();
+        assert_eq!(q["quotes"], "„“");
+        // повернення до типового прибирає ключ з файлу проєкту
+        h.get_by_label("«ялинки»").click();
+        h.run();
+        let q = h.state().st.project.as_ref().unwrap().settings.get("qa").cloned().unwrap();
+        assert!(q.get("quotes").is_none(), "{q}");
+    }
+
     /// Відкриті меню стрічки (Файл, Перехід, Вигляд, Інструменти) і вікно фільтрів: `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_menus -- --ignored`.
     #[test]
     #[ignore]
@@ -7281,6 +7327,22 @@ mod ui_tests {
             h.run();
             h.render().unwrap().save(out.join("m5-filter.png")).unwrap();
         }
+    }
+
+    /// Вікно «Правила QA»: `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_qa_rules -- --ignored`.
+    #[test]
+    #[ignore]
+    fn visual_qa_rules() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let data = game("qashot");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.qar_win = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("qa-rules.png")).unwrap();
     }
 
     /// Порожній стан (гру не відкрито) у двох розмірах: `TRANSLY_SHOTS=<тека> cargo test -p transly-app visual_empty -- --ignored`.

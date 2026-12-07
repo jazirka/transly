@@ -4,7 +4,7 @@
 use crate::journal::{FileView, RowChange, SavedFiles};
 use crate::model::Entry;
 use crate::qa::{active_issues, Issue, QaOptions, Severity, UnitLike};
-use crate::qarules::{rule_by_id, QA_RULES};
+use crate::qarules::rule_by_id;
 use serde::Serialize;
 
 /// Поради рядка, які перекладач не проігнорував.
@@ -46,7 +46,7 @@ pub struct RuleStat {
 
 /// Для кожного правила форми: у скількох рядках файлу воно має примітку і скільки з них може виправити.
 pub fn rule_stats(view: &FileView, files: &SavedFiles, opts: &QaOptions) -> Vec<RuleStat> {
-    let mut stat: Vec<RuleStat> = QA_RULES.iter().map(|r| RuleStat { id: r.id.to_string(), rows: 0, fixable: 0 }).collect();
+    let mut stat: Vec<RuleStat> = crate::qarules::all_rules().map(|r| RuleStat { id: r.id.to_string(), rows: 0, fixable: 0 }).collect();
     let empty = Default::default();
     let ents = files.get(&view.name).unwrap_or(&empty);
     for u in &view.units {

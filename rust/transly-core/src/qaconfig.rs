@@ -3,7 +3,7 @@
 //! згадано, а невідоме значення ігнорується. Кеш по об'єкту налаштувань (`WeakMap`) не переноситься.
 
 use crate::js;
-use crate::qarules::{qa_rules_revision, QaRules, RuleSeverity, QA_RULES};
+use crate::qarules::{all_rules, qa_rules_revision, QaRules, RuleSeverity, Typo, DASHES, ELLIPSES, QUOTES};
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -12,7 +12,7 @@ pub const APOSTROPHES: [&str; 4] = ["any", "’", "ʼ", "'"];
 
 fn build(q: Option<&Value>) -> QaRules {
     let mut sev: IndexMap<String, RuleSeverity> = IndexMap::new();
-    for r in QA_RULES.iter() {
+    for r in all_rules() {
         let v = q.and_then(|q| q.get("rules")).and_then(|r2| r2.get(r.id)).and_then(|v| v.as_str()).and_then(RuleSeverity::parse);
         sev.insert(r.id.to_string(), v.unwrap_or(r.def));
     }
@@ -26,15 +26,21 @@ fn build(q: Option<&Value>) -> QaRules {
         }
     }
     let apostrophe = q.and_then(|q| q.get("apostrophe")).and_then(|a| a.as_str()).filter(|a| APOSTROPHES.contains(a)).unwrap_or("any").to_string();
+    let pick = |key: &str, list: &[&str], def: &str| -> String { q.and_then(|q| q.get(key)).and_then(|a| a.as_str()).filter(|a| list.contains(a)).unwrap_or(def).to_string() };
+    let d = Typo::default();
+    let typo = Typo { quotes: pick("quotes", &QUOTES, &d.quotes), dash: pick("dash", &DASHES, &d.dash), ellipsis: pick("ellipsis", &ELLIPSES, &d.ellipsis) };
     let mut sorted: Vec<&String> = keep.iter().collect();
     sorted.sort_by(|a, b| js::cmp(a, b));
+    // правила типографіки в підпис входять, лише коли їх вимкнено не всі чи вибір не типовий: підпис старих проєктів лишається тим самим
+    let extra = all_rules().skip(crate::qarules::QA_RULES.len()).filter(|r| sev[r.id] != r.def).map(|r| format!("{}={}", r.id, sev[r.id].as_str())).collect::<Vec<_>>();
+    let tail = if extra.is_empty() && typo == d { String::new() } else { format!("|t{},{}{}{}", extra.join(","), typo.quotes, typo.dash, typo.ellipsis) };
     let sig = format!(
-        "{}|{}|{apostrophe}|r{}",
-        QA_RULES.iter().map(|r| format!("{}={}", r.id, sev[r.id].as_str())).collect::<Vec<_>>().join(","),
+        "{}|{}|{apostrophe}|r{}{tail}",
+        crate::qarules::QA_RULES.iter().map(|r| format!("{}={}", r.id, sev[r.id].as_str())).collect::<Vec<_>>().join(","),
         sorted.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(","),
         qa_rules_revision()
     );
-    QaRules { sev, keep, apostrophe, sig }
+    QaRules { sev, keep, apostrophe, typo, sig }
 }
 
 /// Правила QA проєкту, кожне поле перевірене й добране. `qa` — значення `settings.qa`, якщо воно є.
@@ -48,7 +54,7 @@ pub fn qa_of(qa: Option<&Value>) -> QaRules {
 /// Копія налаштувань з одним правилом на заданому рівні (типовий рівень зберігається як «не згадано»).
 pub fn with_rule_level(q: Option<&Value>, id: &str, level: RuleSeverity) -> Value {
     let mut rules: Map<String, Value> = q.and_then(|q| q.get("rules")).and_then(|r| r.as_object()).cloned().unwrap_or_default();
-    let def = QA_RULES.iter().find(|r| r.id == id).map(|r| r.def);
+    let def = crate::qarules::rule_by_id(id).map(|r| r.def);
     if Some(level) == def {
         rules.shift_remove(id);
     } else {

@@ -160,7 +160,7 @@ impl PluginHost {
         if rules.1.is_empty() {
             return vec![];
         }
-        let qa = QaRules { sev: IndexMap::new(), keep: Default::default(), apostrophe: "any".into(), sig: String::new() };
+        let qa = QaRules { sev: IndexMap::new(), keep: Default::default(), apostrophe: "any".into(), typo: Default::default(), sig: String::new() };
         let ctx = RuleCtx::new(kind, source, target, &qa);
         let mut i18n = self.qa_i18n.borrow_mut();
         let mut out = Vec::new();

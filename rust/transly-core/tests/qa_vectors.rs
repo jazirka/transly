@@ -60,7 +60,8 @@ fn config_matches() {
         let q = rules_of(&c.input["qa"]);
         let mut keep: Vec<&String> = q.keep.iter().collect();
         keep.sort_by(|a, b| transly_core::js::cmp(a, b));
-        let sev: serde_json::Map<String, Value> = q.sev.iter().map(|(k, v)| (k.clone(), json!(v.as_str()))).collect();
+        // правила типографіки є лише в Rust-версії: зі старим застосунком звіряються спільні правила
+        let sev: serde_json::Map<String, Value> = q.sev.iter().filter(|(k, _)| QA_RULES.iter().any(|r| r.id == k.as_str())).map(|(k, v)| (k.clone(), json!(v.as_str()))).collect();
         assert_same("qaOf", i, &c.input, &json!({ "sev": sev, "keep": keep, "apostrophe": q.apostrophe, "sig": q.sig }), &c.output);
     }
     for (i, c) in cases("qa", "withRuleLevel").iter().enumerate() {
@@ -119,7 +120,7 @@ fn advice_matches() {
         let got = json!({
             "count": advice_count(&views, &files, &opts),
             "rows": rows,
-            "stats": views.iter().map(|v| to_value(&rule_stats(v, &files, &opts))).collect::<Vec<_>>(),
+            "stats": views.iter().map(|v| to_value(&rule_stats(v, &files, &opts).into_iter().filter(|st| QA_RULES.iter().any(|r| r.id == st.id)).collect::<Vec<_>>())).collect::<Vec<_>>(),
             "fix": to_value(&fix_rule(&views, &files, s(&c.input, "ruleId"), &opts, now)),
             "fixNone": to_value(&fix_rule(&views, &files, "nope", &opts, now)),
         });

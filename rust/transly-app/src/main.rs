@@ -3292,18 +3292,26 @@ impl App {
             }
         };
         dlg("Знайти й замінити в перекладах").open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
-            // як `tools-dialogs.ts`: сітка «Знайти / Замінити на» (1,4fr / 1fr), прапорці рядками, блок підсумку
-            stshell::grid_row(ui, "Знайти", |ui| {
-                let w = ui.available_width();
-                stshell::input(ui, &mut find, "", w);
+            // поля одне під одним на всю ширину: довгі слова не обрізаються, підпис над полем читається одразу
+            stshell::field_label(ui, "Знайти");
+            let w = ui.available_width();
+            stshell::input(ui, &mut find, "що шукати", w);
+            stshell::field_label(ui, "Замінити на");
+            stshell::input(ui, &mut repl, "чим замінити (можна нічого)", w);
+            ui.add_space(2.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 18.0;
+                stshell::check(ui, &mut word, "Лише ціле слово");
+                stshell::check(ui, &mut case, "Враховувати регістр");
             });
-            stshell::grid_row(ui, "Замінити на", |ui| {
-                let w = ui.available_width();
-                stshell::input(ui, &mut repl, "", w);
-            });
-            stshell::check(ui, &mut word, "Лише ціле слово");
-            stshell::check(ui, &mut case, "Враховувати регістр");
-            stshell::sum_box(ui, &if find.is_empty() { "Введіть, що шукати".to_string() } else { format!("Буде змінено рядків: {count}") });
+            ui.add_space(2.0);
+            if find.is_empty() {
+                stshell::note(ui, "search", INFO, "Введіть, що шукати: заміна торкнеться лише перекладів, оригінали не міняються.");
+            } else if count == 0 {
+                stshell::note(ui, "warn", WARN, "Нічого не знайдено в перекладах.");
+            } else {
+                stshell::note(ui, "check", OK, &format!("Буде змінено рядків: {count}. Це можна скасувати в «Активності»."));
+            }
             dlg_footer(ui, |ui| {
                 if ui.add_enabled(count > 0, egui::Button::new(RichText::new("Замінити все").color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
                     apply = true;
@@ -3334,7 +3342,7 @@ impl App {
         let (mut apply, mut close) = (false, false);
         dlg("Автозаповнення").open(&mut open).collapsible(false).default_width(640.0).default_height(460.0).show(ctx, |ui| {
             if list.is_empty() {
-                ui.label(RichText::new("Немає чого заповнювати: усі короткі рядки або вже перекладені, або мають невідомі слова.").color(MUTE));
+                stshell::dlg_empty(ui, "pencil", "Немає чого заповнювати", "Усі короткі рядки або вже перекладені, або містять слова, яких ще немає в глосарії.");
             } else {
                 ui.label(RichText::new("Рядки, де кожне слово вже відоме з ваших перекладів і глосарія. Знімете позначку з зайвих.").color(MUTE));
                 ui.horizontal(|ui| {
@@ -3360,7 +3368,7 @@ impl App {
             }
             dlg_footer(ui, |ui| {
                 let n = list.iter().filter(|x| x.1).count();
-                if ui.add_enabled(n > 0, egui::Button::new(RichText::new(format!("Записати чернетками ({n})")).color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
+                if !list.is_empty() && ui.add_enabled(n > 0, egui::Button::new(RichText::new(format!("Записати чернетками ({n})")).color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
                     apply = true;
                 }
                 if plain_button(ui, "Закрити").clicked() {
@@ -3383,22 +3391,28 @@ impl App {
         let (mut go, mut close) = (false, false);
         let preview = self.st.build_preview(&c);
         dlg("Збірка в гру").open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
-            stshell::check(ui, &mut c.only_approved, "Лише вичитані рядки");
-            ui.add_enabled_ui(!c.only_approved, |ui| {
-                stshell::check(ui, &mut c.include_drafts, "Додати чернетки (щоб перевірити переклад у грі)");
-            });
-            stshell::check(ui, &mut c.block_errors, "Рядки з помилкою QA лишати мовою оригіналу");
-            ui.add_space(8.0);
             match &preview {
                 Ok((inc, skip, blocked)) => {
-                    ui.label(RichText::new(format!("У грі буде рядків: {inc}")).color(TEXT));
-                    ui.label(RichText::new(format!("Поза збіркою: {skip}{}", if *blocked > 0 { format!(" (з них через помилки QA: {blocked})") } else { String::new() })).color(MUTE));
+                    let mut tiles = vec![(inc.to_string(), "потрапить у гру", accent_text()), (skip.to_string(), "лишиться мовою оригіналу", MUTE)];
+                    if *blocked > 0 {
+                        tiles.push((blocked.to_string(), "з них через помилки QA", WARN));
+                    }
+                    stshell::stat_tiles(ui, &tiles);
                 }
                 Err(e) => {
-                    ui.label(RichText::new(e).color(BAD));
+                    stshell::note(ui, "warn", BAD, e);
                 }
             }
-            ui.label(RichText::new("Файли гри не змінюються безповоротно: копії оригіналів лежать поруч, їх можна повернути.").size(crate::theme::snap(11.0)).color(MUTE));
+            ui.add_space(4.0);
+            stshell::field_label(ui, "ЩО ВКЛЮЧИТИ");
+            stshell::check(ui, &mut c.only_approved, "Лише вичитані рядки");
+            ui.add_enabled_ui(!c.only_approved, |ui| {
+                stshell::check(ui, &mut c.include_drafts, "Додати чернетки");
+                stshell::hint(ui, "Так перевіряють переклад у грі до вичитки.");
+            });
+            stshell::check(ui, &mut c.block_errors, "Рядки з помилкою QA лишати мовою оригіналу");
+            ui.add_space(2.0);
+            stshell::note(ui, "restore", INFO, "Файли гри не змінюються безповоротно: копії оригіналів лежать поруч, їх можна повернути.");
             dlg_footer(ui, |ui| {
                 if primary_button(ui, "Зібрати").clicked() {
                     go = true;
@@ -3427,14 +3441,20 @@ impl App {
                 stshell::chip_val(ui, &mut kind, 0, "Пам’ять перекладів");
                 stshell::chip_val(ui, &mut kind, 1, "Глосарій із таблиці");
             });
-            ui.add_space(6.0);
-            ui.label(RichText::new(if kind == 0 { "Рядки «оригінал, табуляція, переклад». Пари потраплять у підказки вкладки «Пам’ять»." } else { "CSV, TSV чи HTML-таблиця (підходить експорт Google Sheets): колонка «Оригінал» і «Переклад» (можна кілька), «Опис», «Розділ»." }).size(crate::theme::snap(11.5)).color(MUTE));
-            if plain_button(ui, "Завантажити з файлу…").clicked() {
-                if let Some(p) = rfd::FileDialog::new().add_filter("Текст і таблиці", &["txt", "tsv", "csv", "html", "htm"]).pick_file() {
-                    text = std::fs::read_to_string(p).unwrap_or_default();
+            ui.add_space(2.0);
+            stshell::note(ui, "info", INFO, if kind == 0 { "Рядки «оригінал, табуляція, переклад». Пари потраплять у підказки вкладки «Пам’ять»." } else { "CSV, TSV чи HTML-таблиця (підходить експорт Google Sheets): колонка «Оригінал» і «Переклад» (можна кілька), «Опис», «Розділ»." });
+            ui.horizontal(|ui| {
+                if plain_button(ui, "Завантажити з файлу…").clicked() {
+                    if let Some(p) = rfd::FileDialog::new().add_filter("Текст і таблиці", &["txt", "tsv", "csv", "html", "htm"]).pick_file() {
+                        text = std::fs::read_to_string(p).unwrap_or_default();
+                    }
                 }
-            }
-            stshell::textarea(ui, &mut text, 10);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let n = text.lines().filter(|l| !l.trim().is_empty()).count();
+                    ui.label(RichText::new(if n == 0 { "Поки порожньо".to_string() } else { format!("Рядків у тексті: {n}") }).size(crate::theme::snap(12.0)).color(MUTE));
+                });
+            });
+            stshell::textarea_hint(ui, &mut text, 10, if kind == 0 { "Вставте сюди пари «оригінал ⇥ переклад» або завантажте файл" } else { "Вставте сюди таблицю або завантажте файл" });
             dlg_footer(ui, |ui| {
                 if ui.add_enabled(!text.trim().is_empty(), egui::Button::new(RichText::new("Імпортувати").color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
                     go = true;
@@ -3459,7 +3479,7 @@ impl App {
         let (mut save, mut close) = (false, false);
         dlg("Мовці").open(&mut open).collapsible(false).default_width(640.0).default_height(460.0).show(ctx, |ui| {
             if list.is_empty() {
-                ui.label(RichText::new("У рядках гри нема що визначати: усі діалоги вже мають мовця.").color(MUTE));
+                stshell::dlg_empty(ui, "person", "Усі діалоги вже мають мовця", "Тут зʼявляться імена, які можна визначити за текстом, обличчям чи подією.");
             } else {
                 ui.label(RichText::new("Дайте ім'я тому, хто говорить: за ім'ям у тексті, обличчям, позначкою розробника чи подією. Ім'я з'явиться в таблиці й сцені.").size(crate::theme::snap(11.5)).color(MUTE));
                 egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
@@ -3484,7 +3504,7 @@ impl App {
                 });
             }
             dlg_footer(ui, |ui| {
-                if primary_button(ui, "Зберегти").clicked() {
+                if !list.is_empty() && primary_button(ui, "Зберегти").clicked() {
                     save = true;
                 }
                 if plain_button(ui, "Закрити").clicked() {
@@ -3941,7 +3961,7 @@ impl App {
             ui.add_space(6.0);
             let items = self.st.activity();
             if items.is_empty() {
-                ui.label(RichText::new("Масових дій ще не було").color(MUTE));
+                stshell::dlg_empty(ui, "history", "Масових дій ще не було", "Надсилання, вичитка, заміни й автозаповнення зʼявляться тут, і їх можна буде скасувати.");
             }
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for a in items {

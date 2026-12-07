@@ -428,9 +428,14 @@ pub(crate) fn chip_val<T: PartialEq + Clone>(ui: &mut egui::Ui, current: &mut T,
 
 /// Багаторядкове поле, як `.adlg textarea`: фон `--bg`, рамка `--line`, відступи 8.
 pub(crate) fn textarea(ui: &mut egui::Ui, text: &mut String, rows: usize) -> egui::Response {
+    textarea_hint(ui, text, rows, "")
+}
+
+/// Те саме з підказкою в порожньому полі.
+pub(crate) fn textarea_hint(ui: &mut egui::Ui, text: &mut String, rows: usize, hint: &str) -> egui::Response {
     ui.scope(|ui| {
         ui.visuals_mut().extreme_bg_color = BG;
-        ui.add(egui::TextEdit::multiline(text).desired_rows(rows).desired_width(f32::INFINITY).margin(egui::Margin::same(8)).font(mp(12.0)))
+        ui.add(egui::TextEdit::multiline(text).hint_text(crate::theme::hint(hint)).desired_rows(rows).desired_width(f32::INFINITY).margin(egui::Margin::same(8)).font(mp(12.0)))
     })
     .inner
 }
@@ -491,10 +496,51 @@ pub(crate) fn number(ui: &mut egui::Ui, dv: egui::DragValue<'_>, width: f32) -> 
     .inner
 }
 
-/// Блок підсумку `.sum`: відступи 8×10, фон `--bg`, рамка `--line`, радіус 8, текст `#c8ccd3`.
-pub(crate) fn sum_box(ui: &mut egui::Ui, text: &str) {
-    egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(R2)).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(RichText::new(text).size(crate::theme::snap(12.5)).color(SRC_TEXT));
+/// Підпис над полем у діалозі (11,5, приглушений): поле тоді займає всю ширину.
+pub(crate) fn field_label(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).size(crate::theme::snap(12.0)).color(MUTE));
+}
+
+/// Ряд плиток-показників однакової ширини: велике число й короткий підпис. Колір числа задає перший елемент кортежу.
+pub(crate) fn stat_tiles(ui: &mut egui::Ui, items: &[(String, &str, Color32)]) {
+    if items.is_empty() {
+        return;
+    }
+    let gap = 8.0;
+    let w = (ui.available_width() - gap * (items.len() as f32 - 1.0)) / items.len() as f32;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for (num, cap, ink) in items {
+            let (r, _) = ui.allocate_exact_size(vec2(w, 56.0), Sense::hover());
+            ui.painter().rect_filled(r, CornerRadius::same(R2), BG);
+            ui.painter().rect_stroke(r, CornerRadius::same(R2), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+            ui.painter().text(pos2(r.left() + 12.0, r.top() + 22.0), Align2::LEFT_CENTER, num, ipw(20.0, 600), *ink);
+            ui.painter().text(pos2(r.left() + 12.0, r.bottom() - 13.0), Align2::LEFT_CENTER, cap, ip(11.5), MUTE);
+        }
     });
+}
+
+/// Примітка зі значком у м'якій панелі (замість дрібного сірого рядка, який губиться): значок ліворуч, текст переноситься.
+pub(crate) fn note(ui: &mut egui::Ui, icon: &str, tint: Color32, text: &str) {
+    let w = ui.available_width();
+    let g = ui.painter().layout(text.to_string(), ip(12.0), SRC_TEXT, w - 20.0 - 14.0 - 10.0 - 6.0);
+    let h = g.size().y.max(14.0) + 16.0;
+    let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+    ui.painter().rect_filled(r, CornerRadius::same(R2), crate::theme::over(BG, tint, 0.10));
+    icons::paint(ui, Rect::from_center_size(pos2(r.left() + 20.0, r.top() + 8.0 + 7.0), vec2(14.0, 14.0)), icon, tint);
+    ui.painter().galley(pos2(r.left() + 34.0, r.top() + 8.0), g, SRC_TEXT);
+}
+
+/// Порожній стан діалогу: значок у колі, заголовок і одне речення, що робити далі. Тримає висоту, щоб діалог не стрибав.
+pub(crate) fn dlg_empty(ui: &mut egui::Ui, icon: &str, title: &str, hint: &str) {
+    let w = ui.available_width();
+    let g = ui.painter().layout(hint.to_string(), ip(12.5), MUTE, (w - 48.0).max(80.0));
+    let h = 40.0 + 14.0 + 20.0 + 6.0 + g.size().y + 24.0;
+    let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+    let c = pos2(r.center().x, r.top() + 12.0 + 20.0);
+    ui.painter().circle_filled(c, 20.0, BG);
+    ui.painter().circle_stroke(c, 20.0, Stroke::new(1.0_f32, LINE));
+    icons::paint(ui, Rect::from_center_size(c, vec2(18.0, 18.0)), icon, MUTE);
+    ui.painter().text(pos2(r.center().x, c.y + 20.0 + 18.0), Align2::CENTER_CENTER, title, ipw(14.0, 600), TEXT);
+    ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, c.y + 20.0 + 18.0 + 14.0), g, MUTE);
 }

@@ -40,6 +40,7 @@ fn body(name: &str) -> (&'static str, bool) {
         "win-max" => ("<rect x='3.5' y='3.5' width='9' height='9' rx='1.2'/>", false),
         "win-restore" => ("<path d='M5.5 5.5v-.8a1.2 1.2 0 0 1 1.2-1.2h5.6a1.2 1.2 0 0 1 1.2 1.2v5.6a1.2 1.2 0 0 1-1.2 1.2h-.8'/><rect x='2.5' y='5.5' width='8' height='8' rx='1.2'/>", false),
         "win-close" => ("<path d='M3.5 3.5l9 9M12.5 3.5l-9 9'/>", false),
+        "info" => ("<circle cx='8' cy='8' r='5.8'/><path d='M8 7.4v3.6M8 5.2v.2'/>", false),
         "warn" => ("<path d='M8 2.5L14 13H2zM8 7v3M8 11.5v.2'/>", false),
         "refresh" => ("<path d='M13 6a5 5 0 0 0-9-1.5M3 2.5v2.5h2.5M3 10a5 5 0 0 0 9 1.5M13 13.5V11h-2.5'/>", false),
         "person" => ("<path d='M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 13.5c.5-2.5 2.5-3.5 5-3.5s4.5 1 5 3.5'/>", false),

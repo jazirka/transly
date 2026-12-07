@@ -438,6 +438,14 @@ type PickOptions<'a> = &'a mut dyn FnMut(&[(String, String)]) -> ExtractOptions;
 /// Індекс слів оригіналів і позиції (файл, рядок) його рядків.
 type UsageIndex = (transly_core::termusage::WordIndex, Vec<(usize, usize)>);
 
+/// Що показує меню запуску про останню збірку.
+#[derive(Clone, Debug)]
+pub enum BuildStatus {
+    Never,
+    Fresh { when: String },
+    Stale { when: String, changed: String, rows: Vec<transly_core::groups::RowRef> },
+}
+
 /// Дані картки «Копії»: рядки з таким самим оригіналом.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CopiesInfo {
@@ -3861,6 +3869,23 @@ impl AppState {
         let Some(idx) = cache.1.as_ref() else { return vec![] };
         let pos: std::collections::HashMap<&str, usize> = v.units.iter().enumerate().map(|(i, u)| (u.key.as_str(), i)).collect();
         idx.scenes.iter().map(|sc| (transly_core::scene::scene_title(sc), sc.units.first().and_then(|u| pos.get(u.key.as_str()).copied()).unwrap_or(0), sc.units.len())).collect()
+    }
+
+    /// Стан останньої збірки для меню запуску: чи була вона, чи свіжа, і що змінилось після неї.
+    pub fn build_status(&self) -> BuildStatus {
+        let Some((at, rows)) = self.last_build() else { return BuildStatus::Never };
+        let when = {
+            let local = chrono::DateTime::from_timestamp_millis(at).map(|d| d.with_timezone(&chrono::Local).format("%d.%m, %H:%M").to_string()).unwrap_or_default();
+            format!("{local} · {} · {}", transly_core::stamps::ago(at as f64, now_ms() as f64), transly_core::plural::plural(rows as i64, ["рядок", "рядки", "рядків"]))
+        };
+        let Some(p) = self.project.as_ref() else { return BuildStatus::Never };
+        let d = transly_core::stamps::built_drift(p, at);
+        if d.n == 0 {
+            return BuildStatus::Fresh { when };
+        }
+        let parts = [(d.approved > 0).then(|| format!("{} вичитано", d.approved)), (d.sent > 0).then(|| format!("{} надіслано", d.sent))].into_iter().flatten().collect::<Vec<_>>().join(", ");
+        let rows = d.rows.iter().map(|r| transly_core::groups::RowRef { file: r.file.clone(), key: r.key.clone() }).collect();
+        BuildStatus::Stale { when, changed: format!("Після неї змінено {}: {parts}", transly_core::plural::plural(d.n as i64, ["рядок", "рядки", "рядків"])), rows }
     }
 
     /// Остання збірка в гру: (коли, скільки рядків).

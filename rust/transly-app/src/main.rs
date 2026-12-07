@@ -630,6 +630,141 @@ fn pop_right_at(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, up: 
     }
 }
 
+/// Те саме, що `pop`, але список вирівняно за лівим краєм кнопки й має задану ширину (`.cfgpop`: 290, поля 4).
+fn pop_left(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let pid = ui.make_persistent_id(id);
+    if resp.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(pid));
+    }
+    if !ui.memory(|m| m.is_popup_open(pid)) {
+        return;
+    }
+    let frame = egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(4));
+    let inner = width - frame.total_margin().sum().x;
+    egui::Area::new(pid).kind(egui::UiKind::Popup).order(egui::Order::Foreground).fixed_pos(resp.rect.left_bottom() + vec2(0.0, 6.0)).show(ui.ctx(), |ui| {
+        frame.show(ui, |ui| {
+            menu_style(ui);
+            ui.set_min_width(inner);
+            ui.set_max_width(inner);
+            add(ui);
+        });
+    });
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) || resp.clicked_elsewhere() {
+        ui.memory_mut(|m| m.close_popup());
+    }
+}
+
+/// Рядок вибору конфігурації (`.cfg-row`): значок 16, назва (вага 500) і приглушений рядок під нею (відступ 24); вибраний —
+/// заливка 15 % з кільцем 26 %; праворуч зелений ▶ (з'являється при наведенні й на вибраному) запускає саме цю конфігурацію.
+/// Повертає (вибрати, запустити).
+fn cfg_row(ui: &mut egui::Ui, icon: &str, title: &str, sub: &str, on: bool) -> (bool, bool) {
+    let w = ui.available_width();
+    let go_w = 34.0;
+    let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), TEXT, w - 20.0 - 24.0 - go_w);
+    let sg = ui.painter().layout(sub.to_string(), ip(12.0), MUTE, w - 20.0 - 24.0 - go_w);
+    let title_h = tg.size().y.max(16.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(w, 8.0 + title_h + 2.0 + sg.size().y.max(12.0 * 1.35) + 8.0), Sense::hover());
+    let go_r = Rect::from_min_max(pos2(rect.right() - go_w, rect.top()), rect.right_bottom());
+    let main_r = Rect::from_min_max(rect.left_top(), pos2(go_r.left(), rect.bottom()));
+    let main = ui.interact(main_r, ui.id().with(("cfg-main", title)), Sense::click());
+    let go = ui.interact(go_r, ui.id().with(("cfg-go", title)), Sense::click());
+    main.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, on, format!("{title}: {sub}")));
+    go.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Запустити «{title}»")));
+    let hov = main.hovered() || go.hovered();
+    if on {
+        ui.painter().rect(rect, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.15), Stroke::new(1.0_f32, over_color(PANEL, Color32::WHITE, 0.26)), StrokeKind::Inside);
+    } else if hov {
+        ui.painter().rect_filled(rect, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.08));
+    }
+    let top = rect.top() + 8.0;
+    icons::paint(ui, Rect::from_min_size(pos2(rect.left() + 10.0, top + (title_h - 16.0) / 2.0), vec2(16.0, 16.0)), icon, if on { TEXT } else { MUTE });
+    ui.painter().galley(pos2(rect.left() + 34.0, top + (title_h - tg.size().y) / 2.0), tg, TEXT);
+    ui.painter().galley(pos2(rect.left() + 34.0, top + title_h + 2.0), sg, MUTE);
+    if hov || on {
+        icons::paint(ui, Rect::from_center_size(go_r.center(), vec2(16.0, 16.0)), "play", if go.hovered() { OK } else { OK.gamma_multiply(0.85) });
+    }
+    (main.clicked(), go.clicked())
+}
+
+impl App {
+    /// Меню конфігурацій запуску (`#cfgpop`): стан останньої збірки, три конфігурації з ▶ і «Налаштувати збірку…».
+    fn cfg_menu(&mut self, ui: &mut egui::Ui) {
+        use state::BuildStatus;
+        inbox_head(ui, "Остання збірка");
+        let status = self.st.build_status();
+        let (tone, icon, title, lines): (Color32, &str, &str, Vec<(String, Color32)>) = match &status {
+            BuildStatus::Never => (WARN, "file", "Збірки ще не було", vec![("Тут буде видно, чи зібраний переклад актуальний".into(), MUTE)]),
+            BuildStatus::Fresh { when } => (OK, "check", "Збірка свіжа", vec![(when.clone(), MUTE), ("Після неї нічого не змінювалось".into(), MUTE)]),
+            BuildStatus::Stale { when, changed, .. } => (WARN, "warn", "Збірка застаріла", vec![(when.clone(), MUTE), (changed.clone(), WARN)]),
+        };
+        // `.bs`: колонки 40 + 1fr, проміжок 12, відступи 6 12 8; плитка 40×40 (r12) із заливкою 14 % кольору стану
+        let text_w = ui.available_width() - 24.0 - 40.0 - 12.0;
+        let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), TEXT, text_w);
+        let lg: Vec<_> = lines.iter().map(|(t, c)| (ui.painter().layout(t.clone(), ip(12.5), *c, text_w), *c)).collect();
+        let body_h = tg.size().y + lg.iter().map(|(g, _)| 2.0 + g.size().y).sum::<f32>();
+        let (blk, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0 + body_h.max(40.0) + 8.0), Sense::hover());
+        let tile = Rect::from_min_size(pos2(blk.left() + 12.0, blk.top() + 6.0), vec2(40.0, 40.0));
+        ui.painter().rect_filled(tile, CornerRadius::same(12), over_color(PANEL, tone, 0.14));
+        icons::paint(ui, Rect::from_center_size(tile.center(), vec2(20.0, 20.0)), icon, tone);
+        let mut y = blk.top() + 6.0;
+        let x = tile.right() + 12.0;
+        let th = tg.size().y;
+        ui.painter().galley(pos2(x, y), tg, TEXT);
+        y += th;
+        for (g, _) in lg {
+            y += 2.0;
+            let h = g.size().y;
+            ui.painter().galley(pos2(x, y), g, MUTE);
+            y += h;
+        }
+        if let BuildStatus::Stale { rows, .. } = &status {
+            let (br, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+            let mut bx = br.left() + 12.0 + 40.0 + 12.0;
+            let mut build_now = false;
+            let mut show = false;
+            let mut place = |ui: &mut egui::Ui, label: &str, primary: bool| -> bool {
+                let g = ui.painter().layout_no_wrap(label.to_string(), ipw(12.5, 500), Color32::WHITE);
+                let r = Rect::from_min_size(pos2(bx, br.top() + 2.0), vec2(g.size().x + 22.0, 26.0));
+                bx += r.width() + 8.0;
+                let resp = ui.interact(r, ui.id().with(("bs", label)), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+                let fill = if primary { if resp.hovered() { theme::accent_hover() } else { theme::accent_solid() } } else if resp.hovered() { BTN_HOVER } else { BTN };
+                ui.painter().rect(r, CornerRadius::same(8), fill, Stroke::new(1.0_f32, if primary { Color32::TRANSPARENT } else { LINE }), StrokeKind::Inside);
+                ui.painter().galley(pos2(r.left() + 11.0, r.center().y - g.size().y / 2.0), g, if primary { Color32::WHITE } else { TEXT });
+                resp.clicked()
+            };
+            build_now |= place(ui, "Зібрати зараз", true);
+            show |= place(ui, "Що змінилося", false);
+            if build_now {
+                self.build_win = Some(self.st.build_defaults());
+            }
+            if show {
+                self.message = self.st.show_rows("Змінено після збірки", rows);
+            }
+        }
+        menu_sep(ui);
+        let items = [("Збірка (файл)", "ZIP, папка або запис у файли гри", "file"), ("Збірка (гра)", "Записати переклад із чернетками й запустити гру для тестування", "game"), ("Поточна сцена", "Те саме, але гра починається зі сцени вибраного рядка", "flag")];
+        let mut run = None;
+        for (i, (name, sub, ic)) in items.iter().enumerate() {
+            let (pick, go) = cfg_row(ui, ic, name, sub, self.run_cfg == i);
+            if pick {
+                self.run_cfg = i;
+            }
+            if go {
+                self.run_cfg = i;
+                run = Some(i);
+            }
+        }
+        menu_sep(ui);
+        if inbox_item(ui, None, "Налаштувати збірку…", "").clicked() {
+            self.build_win = Some(self.st.build_defaults());
+        }
+        if run.is_some() {
+            self.run_selected();
+        }
+    }
+}
+
 /// Число на дзвонику (`.bellb b`): праворуч 2, зверху 3, висота 14, заокруглення 7, не вужче 14, відступи 3; колір акценту, а коли є помилка QA — червоний.
 fn bell_badge(ui: &egui::Ui, button: Rect, n: usize, bad: bool) {
     let g = ui.painter().layout_no_wrap(n.to_string(), mp(10.0), Color32::WHITE);
@@ -1287,13 +1422,7 @@ impl App {
                         }
                         let (name, ic) = [("Збірка (файл)", "file"), ("Збірка (гра)", "game"), ("Поточна сцена", "flag")][self.run_cfg];
                         let resp = pill(ui, None, Some(ic), name, true, false);
-                        pop(ui, &resp, "cfgpop", |ui| {
-                            for (i, (name, sub)) in [("Збірка (файл)", "Записати переклад у файли гри (з вибором параметрів)"), ("Збірка (гра)", "Записати переклад із чернетками й запустити гру"), ("Поточна сцена", "Те саме, але гра починається зі сцени вибраного рядка")].iter().enumerate() {
-                                if ui.selectable_label(self.run_cfg == i, *name).on_hover_text(*sub).clicked() {
-                                    self.run_cfg = i;
-                                }
-                            }
-                        });
+                        pop_left(ui, &resp, "cfgpop", 290.0, |ui| self.cfg_menu(ui));
                     });
                     if can {
                         let p = self.st.progress();
@@ -6645,6 +6774,33 @@ mod ui_tests {
         assert!(!narrow.state().squeeze_right && narrow.state().right_force, "клік по смужці показує колонку попри брак місця");
         assert!(narrow.state().squeeze_left, "а щоб таблиця лишилась придатною, згортається ліва колонка");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Знімок меню запуску (конфігурації й стан збірки): `TRANSLY_SHOTS=<тека> cargo test -p transly-app cfg_menu_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn cfg_menu_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-cfgshot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::fs::write(root.join("data").join("Items.json"), r#"[null,{"id":1,"name":"Potion","description":"a","iconIndex":0,"note":""}]"#).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.get_by_label("Збірка (файл)").click();
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("cfg1-never.png")).unwrap();
+        h.state_mut().st.submit(0, 0, "Зілля").unwrap();
+        h.state_mut().st.build_with(&state::BuildChoice { only_approved: false, include_drafts: true, block_errors: false }).unwrap();
+        h.run();
+        h.run();
+        h.render().unwrap().save(out.join("cfg2-fresh.png")).unwrap();
     }
 
     /// Знімок картки «Копії» в редагуванні: `TRANSLY_SHOTS=<тека> cargo test -p transly-app copies_shot -- --ignored`.

@@ -2622,6 +2622,7 @@ impl App {
                 }
             }
             "update" => self.update_check(),
+            "update-install" => self.update_download(),
             _ => {}
         }
     }
@@ -3059,6 +3060,7 @@ impl App {
         let (ext_rows, ext_gloss, ext_cmds) = (self.st.host.rows(), self.st.host.glossaries(), self.st.host.commands());
         let mut ext = ExtOut::default();
         let upd_status = self.upd.status.clone();
+        let (upd_ready, upd_busy) = (self.update_ready(), self.upd.rx.is_some());
         let version = {
             let id = transly_platform::selfupdate::build_id();
             if id == "dev" { "локальна".to_string() } else { id.chars().take(7).collect() }
@@ -3103,12 +3105,25 @@ impl App {
                 "ext" => extensions_page(ui, &ext_rows, &ext_gloss, &ext_cmds, &mut ext),
                 "update" => {
                     stshell::hint(ui, &format!("Версія збірки: {version}"));
-                    stshell::acts(ui, |ui| {
-                        if plain_button(ui, "Перевірити оновлення зараз").clicked() {
-                            go = Some("update");
-                        }
-                    });
-                    if !upd_status.is_empty() {
+                    if upd_ready {
+                        // знайдена нова збірка: тут же її й можна встановити (раніше кнопка лише перевіряла, а встановлення ховалось у меню «Файл»)
+                        stshell::note(ui, "check", OK, "Є нова версія. Проєкт буде збережено, а застосунок перезапуститься вже оновленим.");
+                        stshell::acts(ui, |ui| {
+                            if ui.add_enabled(!upd_busy, egui::Button::new(RichText::new(if upd_busy { "Оновлюю…" } else { "Оновити застосунок" }).color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
+                                go = Some("update-install");
+                            }
+                            if ui.add_enabled(!upd_busy, egui::Button::new("Перевірити ще раз").min_size(vec2(0.0, 28.0))).clicked() {
+                                go = Some("update");
+                            }
+                        });
+                    } else {
+                        stshell::acts(ui, |ui| {
+                            if ui.add_enabled(!upd_busy, egui::Button::new(if upd_busy { "Перевіряю…" } else { "Перевірити оновлення зараз" }).min_size(vec2(0.0, 28.0))).clicked() {
+                                go = Some("update");
+                            }
+                        });
+                    }
+                    if !upd_status.is_empty() && !upd_ready {
                         stshell::hint(ui, &upd_status);
                     }
                 }
@@ -4699,6 +4714,31 @@ mod ui_tests {
     }
 
     /// Знайшли нову збірку — біля бургера й «Файл» світиться крапка, а в «Файл» є пункт «Оновити» (без токена й репозиторію).
+    /// Сторінка «Оновлення» в налаштуваннях: без нової збірки лише «Перевірити», а знайдена збірка встановлюється тут же кнопкою «Оновити застосунок».
+    #[test]
+    fn the_update_page_installs_the_build_it_found() {
+        use transly_core::update::{ReleaseAsset, ReleaseInfo};
+        let data = game("updpage");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.app_set = app.st.settings_view();
+        app.nav_app.cur = "update";
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.get_by_label("Перевірити оновлення зараз");
+        assert!(h.query_by_label("Оновити застосунок").is_none(), "нової збірки ще нема: нічого встановлювати");
+        let release = ReleaseInfo { sha: "abcdef1".into(), published: "2026-11-26T10:00:00Z".into(), assets: vec![ReleaseAsset { name: "Transly-native.exe".into(), url: "https://api.github.com/x".into(), size: 1.0, digest: None }] };
+        h.state_mut().upd.latest = Some(transly_platform::selfupdate::Latest { asset: Some(("Transly-native.exe".into(), "https://api.github.com/x".into(), 1)), release, newer: true });
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Перевірити оновлення зараз").is_none(), "знайдена збірка: кнопка перевірки поступається кнопці встановлення");
+        h.get_by_label("Оновити застосунок").click();
+        h.run();
+        // фальшива адреса завантаження відхиляється одразу, але саме так видно, що натискання запустило завантаження
+        assert!(h.state().upd.rx.is_some() || !h.state().upd.status.is_empty(), "натискання почало завантаження");
+    }
+
     #[test]
     fn a_newer_build_shows_an_update_item_in_the_file_menu() {
         use transly_core::update::{ReleaseAsset, ReleaseInfo};

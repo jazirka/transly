@@ -397,6 +397,23 @@ pub(crate) fn write_last_game(path: &Path, dir: &Path) {
     let _ = std::fs::write(path, dir.to_string_lossy().as_bytes());
 }
 
+/// Показує файл у провіднику системи (виділеним, де це можливо).
+pub(crate) fn reveal_in_explorer(path: &Path) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer").arg(format!("/select,{}", path.display())).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg("-R").arg(path).spawn();
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let dir = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    }
+}
+
 /// Назва гри для списків: за текою («MyGame/data» → «MyGame»).
 pub(crate) fn game_title(dir: &Path) -> String {
     let n = name_from_folder(&dir.to_string_lossy());
@@ -4334,6 +4351,14 @@ impl AppState {
 
     /// Тека, куди пишеться збірка й звідки повертаються оригінали: справжня тека даних гри (`data` чи `www/data`, якщо обрано
     /// всю гру), інакше сама обрана тека. Раніше файли клались у корінь гри, поряд із `data`, і гра їх не бачила.
+    /// Файл (чи тека даних, якщо файл віртуальний) для «Показати в провіднику».
+    pub fn file_location(&self, i: usize) -> Option<PathBuf> {
+        let data = self.data_target().ok()?;
+        let name = self.views.get(i)?.name.clone();
+        let p = data.join(&name);
+        Some(if p.exists() { p } else { data })
+    }
+
     fn data_target(&self) -> Result<PathBuf, String> {
         let dir = self.dir.as_ref().ok_or("Проєкт не відкрито")?;
         let found = transly_platform::data_folder(dir).or_else(|| [dir.join("data"), dir.join("www").join("data")].into_iter().find(|p| p.is_dir()));

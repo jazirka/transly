@@ -285,8 +285,30 @@ pub fn apply_style(ctx: &egui::Context) {
     st.text_styles.insert(TextStyle::Small, FontId::new(11.0, FontFamily::Proportional));
     st.text_styles.insert(TextStyle::Heading, FontId::new(15.0, FontFamily::Proportional));
     st.text_styles.insert(TextStyle::Monospace, FontId::new(11.0, FontFamily::Monospace));
+    // єдиний вигляд смуг гортання: тонка смуга, що видна, коли є що гортати, розширюється при наведенні й не накриває вміст (під неї лишається місце)
+    st.spacing.scroll = egui::style::ScrollStyle {
+        floating: true,
+        bar_width: 10.0,
+        handle_min_length: 32.0,
+        bar_inner_margin: 2.0,
+        bar_outer_margin: 0.0,
+        floating_width: 4.0,
+        floating_allocated_width: 6.0,
+        foreground_color: true,
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.25,
+        interact_background_opacity: 0.55,
+        dormant_handle_opacity: 0.45,
+        active_handle_opacity: 0.75,
+        interact_handle_opacity: 1.0,
+    };
     ctx.set_style(st);
+    // колесо миші: один «клік» гортає приблизно на півтора рядки таблиці (за замовчуванням 40 px — майже непомітно)
+    ctx.options_mut(|o| o.line_scroll_speed = SCROLL_LINE_PX);
 }
+
+/// Скільки пікселів гортає один «клік» колеса миші.
+pub const SCROLL_LINE_PX: f32 = 64.0;
 
 /// Виділений пункт списку (суцільний колір: біле 15 % на тлі картки).
 pub const SEL_GRAY_UI: Color32 = Color32::from_rgb(64, 64, 67);

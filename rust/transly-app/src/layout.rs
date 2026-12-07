@@ -872,6 +872,37 @@ impl App {
                         self.draft_for = None;
                         self.cell_edit = None;
                     }
+                    // правий клік: відкрити, показати в провіднику, скопіювати назву чи шлях
+                    let mut open_it = false;
+                    resp.context_menu(|ui| {
+                        crate::menu_style(ui);
+                        if crate::mi(ui, "Відкрити", true).clicked() {
+                            open_it = true;
+                            ui.close_menu();
+                        }
+                        let loc = self.st.file_location(i);
+                        if crate::mi(ui, "Показати в провіднику", loc.is_some()).clicked() {
+                            if let Some(p) = &loc {
+                                crate::state::reveal_in_explorer(p);
+                            }
+                            ui.close_menu();
+                        }
+                        if crate::mi(ui, "Копіювати назву файлу", true).clicked() {
+                            ui.ctx().copy_text(name.clone());
+                            ui.close_menu();
+                        }
+                        if crate::mi(ui, "Копіювати шлях", loc.is_some()).clicked() {
+                            if let Some(p) = &loc {
+                                ui.ctx().copy_text(p.to_string_lossy().to_string());
+                            }
+                            ui.close_menu();
+                        }
+                    });
+                    if open_it {
+                        self.st.switch_file(i);
+                        self.draft_for = None;
+                        self.cell_edit = None;
+                    }
                 }
             }
         });
@@ -2297,6 +2328,7 @@ impl App {
                 let font = ip(12.5);
                 let lh = ui.fonts(|fo| fo.row_height(&font));
                 let first = row_at_y(&pre, vp.min.y);
+                self.page_rows = row_at_y(&pre, vp.max.y).saturating_sub(first).max(3);
                 let mut y = pre[first.min(total)];
                 for i in first..total {
                     if y >= vp.max.y {
@@ -2771,6 +2803,7 @@ impl App {
             scroll.show_viewport(&mut lui, |ui, vp| {
                 let origin = ui.cursor().min;
                 let w = ui.available_width();
+                self.page_rows = ((vp.height() / C_H) as usize).max(3);
                 ui.set_min_height(total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 });
                 let mut first = (vp.min.y / SEL_H) as usize;
                 while first < total && y_of(first) + if Some(first) == cur_pos { SEL_H } else { C_H } < vp.min.y {

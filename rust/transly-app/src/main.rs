@@ -171,6 +171,8 @@ struct App {
     scene_mode: bool,
     keep_edit: Option<(String, String)>,
     typo_edit: Option<transly_core::qarules::Typo>,
+    /// Скільки рядків вміщає список на екрані (для PageUp/PageDown): оновлюється таблицею й списком рядків.
+    page_rows: usize,
     /// Розмір вікна (поза розгорнутим станом) і чи воно розгорнуте: запам'ятовується на виході.
     win_geom: (Option<(f32, f32)>, bool),
     activity_win: bool,
@@ -435,7 +437,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), fill_win: None, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1388,6 +1390,24 @@ impl App {
             }
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp)) {
                 self.st.step_row(-1);
+            }
+            // гортання сторінками: PageUp/PageDown — на екран рядків, Home/End — на початок і кінець файлу
+            if self.st.is_open() && !self.any_dialog() {
+                let page = self.page_rows.saturating_sub(1).max(1) as isize;
+                let total = self.st.file.map_or(0, |f| self.st.visible_len(f)) as isize;
+                let mut d = 0;
+                if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::PageDown)) {
+                    d = page;
+                } else if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::PageUp)) {
+                    d = -page;
+                } else if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Home)) {
+                    d = -total;
+                } else if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::End)) {
+                    d = total;
+                }
+                if d != 0 {
+                    self.st.step_row(d);
+                }
             }
             if let Some(f) = self.st.file.filter(|_| !self.any_dialog() && self.st.is_open()) {
                 if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::A))) {
@@ -4111,7 +4131,7 @@ impl App {
         let mut open = true;
         dlg("Гарячі клавіші").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             egui::Grid::new("keys").num_columns(2).spacing([24.0, 6.0]).show(ui, |ui| {
-                for (k, what) in [("Ctrl+Enter", "надіслати рядок і перейти до наступного"), ("Ctrl+S", "зберегти проєкт"), ("F1 / F2 / F3", "режими «Таблиця» / «Редагування» / «Сцена»"), ("F4", "екран «Глосарій»"), ("↑ / ↓", "попередній / наступний рядок (поки не набираєте текст)"), ("Shift+↑ / ↓", "виділити кілька рядків підряд"), ("Ctrl+A", "виділити всі видимі рядки таблиці"), ("Esc", "зняти виділення рядків"), ("Ctrl+F", "пошук у вікні, де ви працюєте"), ("/", "пошук і фільтри таблиці")] {
+                for (k, what) in [("Ctrl+Enter", "надіслати рядок і перейти до наступного"), ("Ctrl+S", "зберегти проєкт"), ("F1 / F2 / F3", "режими «Таблиця» / «Редагування» / «Сцена»"), ("F4", "екран «Глосарій»"), ("↑ / ↓", "попередній / наступний рядок (поки не набираєте текст)"), ("PageUp / PageDown", "на екран рядків угору / вниз"), ("Home / End", "перший / останній рядок файлу"), ("Shift+↑ / ↓", "виділити кілька рядків підряд"), ("Ctrl+A", "виділити всі видимі рядки таблиці"), ("Esc", "зняти виділення рядків"), ("Ctrl+F", "пошук у вікні, де ви працюєте"), ("/", "пошук і фільтри таблиці")] {
                     ui.label(RichText::new(k).monospace().color(TEXT));
                     ui.label(RichText::new(what).color(MUTE));
                     ui.end_row();
@@ -7388,6 +7408,57 @@ mod ui_tests {
         assert_eq!(parse_window_geom("300 200 0"), None, "менше за мінімальний розмір відкидається");
         assert_eq!(parse_window_geom("99999 900 0"), None);
         assert_eq!(parse_window_geom("абв"), None);
+    }
+
+    /// PageUp/PageDown/Home/End гортають рядки сторінками, а правий клік на файлі показує меню.
+    #[test]
+    fn page_keys_move_by_a_screen_and_a_file_has_a_context_menu() {
+        let base = std::env::temp_dir().join(format!("transly-ui-pages-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let rows: Vec<String> = (1..=200).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", rows.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let page = h.state().page_rows;
+        assert!((3..60).contains(&page), "таблиця повідомила, скільки рядків на екрані: {page}");
+        press(&mut h, egui::Modifiers::NONE, egui::Key::PageDown);
+        h.run();
+        assert_eq!(h.state().st.row, Some(page - 1), "PageDown — на екран униз");
+        press(&mut h, egui::Modifiers::NONE, egui::Key::End);
+        h.run();
+        assert_eq!(h.state().st.row, Some(199));
+        press(&mut h, egui::Modifiers::NONE, egui::Key::PageUp);
+        h.run();
+        assert_eq!(h.state().st.row, Some(199 - (page - 1)));
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Home);
+        h.run();
+        assert_eq!(h.state().st.row, Some(0));
+        // правий клік на файлі в дереві
+        let c = center_of(&h, "Actors.json");
+        h.input_mut().events.push(egui::Event::PointerMoved(c));
+        h.input_mut().events.push(egui::Event::PointerButton { pos: c, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+        h.input_mut().events.push(egui::Event::PointerButton { pos: c, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Показати в провіднику").is_some(), "меню файлу відкрилось");
+        assert!(h.query_by_label("Копіювати назву файлу").is_some());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Усі смуги гортання мають однаковий вигляд з теми: тонкі, постійно видимі, з місцем під ними.
+    #[test]
+    fn scroll_bars_share_one_look_from_the_theme() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let s = ctx.style().spacing.scroll;
+        assert!(s.floating && s.floating_allocated_width > 0.0 && s.dormant_handle_opacity > 0.0, "смуга видна й не накриває вміст");
+        assert_eq!(ctx.options(|o| o.line_scroll_speed), theme::SCROLL_LINE_PX);
     }
 
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.

@@ -292,7 +292,6 @@ enum UpdMsg {
 
 /// Стан вікна «Оновлення».
 struct UpdUi {
-    win: bool,
     repo: String,
     status: String,
     latest: Option<transly_platform::selfupdate::Latest>,
@@ -304,7 +303,7 @@ struct UpdUi {
 
 impl Default for UpdUi {
     fn default() -> Self {
-        UpdUi { win: false, repo: transly_platform::selfupdate::update_repo().into(), status: String::new(), latest: None, rx: None, auto_done: false, silent: false }
+        UpdUi { repo: transly_platform::selfupdate::update_repo().into(), status: String::new(), latest: None, rx: None, auto_done: false, silent: false }
     }
 }
 
@@ -991,7 +990,6 @@ impl App {
         self.keys_win
             || self.activity_win
             || self.qar_win
-            || self.upd.win
             || self.tsync_win.is_some()
             || self.wrap_win.is_some()
             || self.br_win.is_some()
@@ -1901,10 +1899,6 @@ impl App {
                 self.act_relay();
                 ui.close_menu();
             }
-            if mi(ui, "Оновлення…", true).clicked() {
-                self.upd.win = true;
-                ui.close_menu();
-            }
             if mi(ui, "Тексти плагінів…", self.st.is_open()).on_hover_text("Деякі ігри показують текст командами плагінів, а не вікнами повідомлень: позначте, які команди брати").clicked() {
                 let (names, asked) = self.st.plugin_choice();
                 let mut chosen: std::collections::BTreeSet<String> = names.into_iter().collect();
@@ -2355,7 +2349,8 @@ impl App {
                     self.draft_for = None;
                 }
             }
-            _ => self.upd.win = true,
+            "update" => self.update_check(),
+            _ => {}
         }
     }
 
@@ -2791,6 +2786,7 @@ impl App {
         let relay_last = self.st.relay.last;
         let (ext_rows, ext_gloss, ext_cmds) = (self.st.host.rows(), self.st.host.glossaries(), self.st.host.commands());
         let mut ext = ExtOut::default();
+        let upd_status = self.upd.status.clone();
         let version = {
             let id = transly_platform::selfupdate::build_id();
             if id == "dev" { "локальна".to_string() } else { id.chars().take(7).collect() }
@@ -2840,6 +2836,9 @@ impl App {
                             go = Some("update");
                         }
                     });
+                    if !upd_status.is_empty() {
+                        stshell::hint(ui, &upd_status);
+                    }
                 }
                 _ => {
                     stshell::warn_banner(ui, false, "Для адреси в інтернеті потрібен https", "Дані шифруються паролем на пристроях: сервер лише передає їх і забуває. Адреса в домашній мережі може бути й http.");
@@ -3073,54 +3072,13 @@ impl App {
         self.upd.silent = false;
     }
 
-    /// «Оновлення…»: версія збірки, перевірка, завантаження й встановлення (файл підміняється після закриття, застосунок стартує знову).
+    /// Фонова частина оновлень: відповіді перевірки й завантаження та перевірка при старті. Окремого вікна «Оновлення» немає:
+    /// про нову збірку каже крапка біля меню, а встановлення — пункт «Оновити застосунок» у меню «Файл».
     fn update_window(&mut self, ctx: &egui::Context) {
         self.update_poll(ctx);
         self.update_auto();
         if self.upd.rx.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
-        }
-        if !self.upd.win {
-            return;
-        }
-        let mut open = true;
-        let (mut check, mut install) = (false, false);
-        let busy = self.upd.rx.is_some();
-        let can_install = self.upd.latest.as_ref().is_some_and(|l| l.newer && l.asset.is_some()) && !busy;
-        dlg("Оновлення").open(&mut open).collapsible(false).resizable(false).default_width(440.0).show(ctx, |ui| {
-            let id = transly_platform::selfupdate::build_id();
-            ui.label(RichText::new(format!("Версія збірки: {}", if id == "dev" { "локальна".to_string() } else { id.chars().take(7).collect() })).color(MUTE));
-            ui.add_space(6.0);
-            if let Some(l) = &self.upd.latest {
-                ui.add_space(6.0);
-                let when = chrono::DateTime::parse_from_rfc3339(&l.release.published).map(|d| d.with_timezone(&chrono::Local).format("%d.%m.%Y %H:%M").to_string()).unwrap_or_default();
-                ui.label(RichText::new(format!("Останній реліз: {}{}", l.release.sha.chars().take(7).collect::<String>(), if when.is_empty() { String::new() } else { format!(" · {when}") })).color(TEXT));
-                if let Some((name, _, size)) = &l.asset {
-                    ui.label(RichText::new(format!("Файл: {name} ({:.1} МБ)", *size as f64 / 1_048_576.0)).size(11.5).color(MUTE));
-                }
-            }
-            if !self.upd.status.is_empty() {
-                ui.add_space(6.0);
-                ui.label(RichText::new(&self.upd.status).color(MUTE));
-            }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if can_install && ui.add(egui::Button::new(RichText::new("Оновити й перезапустити").color(Color32::WHITE)).fill(accent_solid())).clicked() {
-                    install = true;
-                }
-                if ui.add_enabled(!busy, egui::Button::new("Перевірити зараз")).clicked() {
-                    check = true;
-                }
-            });
-        });
-        if check {
-            self.update_check();
-        }
-        if install {
-            self.update_download();
-        }
-        if !open {
-            self.upd.win = false;
         }
     }
 
@@ -4403,21 +4361,17 @@ mod ui_tests {
         h.run();
         h.run();
         h.get_by_label("Оновити застосунок до нової версії");
-        // у вікні «Оновлення» немає ні поля репозиторію, ні токена
-        h.state_mut().upd.win = true;
-        h.run();
         assert!(h.query_by_label("Токен (лише для приватного)").is_none() && h.query_by_label("Репозиторій зі збірками").is_none());
-        h.get_by_label("Оновити й перезапустити");
+        assert!(h.query_by_label("Оновлення").is_none(), "окремого вікна «Оновлення» нема");
     }
 
     #[test]
-    fn the_update_window_checks_the_repository_name_without_the_network() {
+    fn the_update_check_validates_the_repository_name_without_the_network() {
         let mut app = App::default();
-        app.upd.win = true;
         app.upd.repo = "не-репозиторій".into();
         let mut h = harness(app);
         h.run();
-        h.get_by_label("Перевірити зараз").click();
+        h.state_mut().update_check();
         for _ in 0..30 {
             std::thread::sleep(std::time::Duration::from_millis(20));
             h.run();
@@ -7091,14 +7045,14 @@ mod ui_tests {
         press_at(&mut h, p);
         h.run();
         h.run();
-        assert!(h.query_by_label("Оновлення…").is_some(), "меню Інструменти відкрилось");
-        let p = center_of(&h, "Оновлення…");
+        assert!(h.query_by_label("Правила QA…").is_some(), "меню Інструменти відкрилось");
+        let p = center_of(&h, "Правила QA…");
         h.input_mut().events.push(egui::Event::PointerMoved(p));
         h.run();
         press_at(&mut h, p);
         h.run();
         h.run();
-        assert!(h.state().upd.win, "пункт «Оновлення…» спрацював від кліку мишею");
+        assert!(h.state().qar_win, "пункт «Правила QA…» спрацював від кліку мишею");
         h.run();
         h.run();
         assert!(!h.state().menu_row && h.query_by_label("Головне меню").is_some(), "після вибору пункту стрічка повернулась до бургера");

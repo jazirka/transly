@@ -145,6 +145,11 @@ pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2,
     resp.on_hover_text(tip).clicked()
 }
 
+/// Те, що чіпляє клавіатурний фокус і клік, лише коли рядок видно цілком (невидимий рядок не буде безіменною зупинкою Tab).
+pub(crate) fn sense_if_whole(ui: &egui::Ui, r: Rect) -> Sense {
+    if whole_in(ui, r) { Sense::click() } else { Sense::hover() }
+}
+
 /// Чи рядок цілком у видимій частині списку (інакше його не малюємо: без напівзрізаних літер, значків і підсвічувань).
 pub(crate) fn whole_in(ui: &egui::Ui, r: Rect) -> bool {
     let vis = ui.clip_rect();
@@ -552,7 +557,7 @@ impl App {
                 ctx.data_mut(|d| d.insert_temp(egui::Id::new("pane-left-top"), top));
                 // роздільник між картками тягнеться вертикально (`#rz-y`)
                 let sp = Rect::from_min_max(pos2(rect.left(), top.bottom() - 2.0), pos2(rect.right(), bot.top() + 2.0));
-                let resp = ui.interact(sp, ui.id().with("lsplit"), Sense::drag());
+                let resp = ui.interact(sp, ui.id().with("lsplit"), Sense::DRAG);
                 if resp.hovered() || resp.dragged() {
                     ctx.set_cursor_icon(egui::CursorIcon::ResizeVertical);
                 }
@@ -802,7 +807,8 @@ impl App {
                 for i in members {
                     let name = &names[i];
                     let stem = name.trim_end_matches(".json").to_string();
-                    let (rect, resp) = ui.allocate_exact_size(vec2(w + 2.0 * inset, 24.0), Sense::click());
+                    let probe = Rect::from_min_size(ui.cursor().min, vec2(w + 2.0 * inset, 24.0));
+                    let (rect, resp) = ui.allocate_exact_size(vec2(w + 2.0 * inset, 24.0), sense_if_whole(ui, probe));
                     if !whole_in(ui, rect) {
                         continue;
                     }
@@ -1737,6 +1743,7 @@ impl App {
                 crate::pictures::paint_icon_slots(ui.painter(), &teo.galley, teo.galley_pos, &sc_view.slots);
             }
             let te = teo.response;
+            te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, format!("Переклад репліки {}", line.row + 1)));
             let sc_keep_raw = te.hovered() || te.has_focus();
             ui.ctx().memory_mut(|m| m.data.insert_temp(sc_id, sc_keep_raw));
             if te.changed() {
@@ -1957,6 +1964,7 @@ impl App {
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
             let hint = if tks.is_empty() { "Пошук і фільтри" } else { "" };
             let resp = inner.add(egui::TextEdit::singleline(&mut self.st.search).hint_text(hint).frame(false).desired_width(text_rect.width()).font(ip(12.5)));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук і фільтри"));
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук рядків таблиці"));
             let esc = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
             let just_opened = self.win_focus == Some(1);
@@ -1975,6 +1983,7 @@ impl App {
             if !self.st.search.is_empty() {
                 let xr = Rect::from_center_size(pos2(add_r.left() - 14.0, fin.center().y), vec2(18.0, 18.0));
                 let xresp = ui.interact(xr, ui.id().with("tf-clear"), Sense::click());
+                xresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Очистити текст"));
                 icons::paint(ui, Rect::from_center_size(xr.center(), vec2(10.0, 10.0)), "close", if xresp.hovered() { TEXT } else { MUTE });
                 if xresp.on_hover_text("Очистити текст").clicked() {
                     self.st.search.clear();
@@ -1984,6 +1993,7 @@ impl App {
             let hint = ui.painter().layout_no_wrap(if tks.is_empty() { "Пошук і фільтри".to_string() } else { "Пошук".to_string() }, ip(12.5), DIM);
             let hr = Rect::from_min_max(pos2(cx, fin.top()), pos2(add_r.left() - 4.0, fin.bottom()));
             let resp = ui.interact(hr, ui.id().with("tf-open"), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Пошук і фільтри"));
             pt.galley(pos2(cx + 2.0, fin.center().y - hint.size().y / 2.0), hint, DIM);
             if resp.clicked() {
                 self.win_search[1] = true;
@@ -2506,7 +2516,8 @@ impl App {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(6.0);
             for (title, first, n) in list {
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+                let probe = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 24.0));
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), sense_if_whole(ui, probe));
                 if !whole_in(ui, rect) {
                     continue;
                 }
@@ -2564,7 +2575,7 @@ impl App {
         let pager_h = if pages > 1 { 40.0 } else { 0.0 };
         let list_rect = Rect::from_min_max(area.min, pos2(area.right(), area.bottom() - pager_h));
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
-        let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]);
+        let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]).drag_to_scroll(false);
         if let (Some(p), Some(want)) = (cur_pos, self.rows_scroll_to.take()) {
             if want {
                 scroll = scroll.vertical_scroll_offset((p as f32 * row_h - 3.0 * row_h).max(0.0));
@@ -2576,7 +2587,8 @@ impl App {
             ui.add_space(0.0);
             for i in range {
                 let Some(r) = self.st.visible_at(f, i) else { continue };
-                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
+                let probe = Rect::from_min_size(pos2(ui.cursor().min.x + 6.0, ui.cursor().min.y + 6.0), vec2(ui.available_width() - 12.0, 66.8));
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), sense_if_whole(ui, probe));
                 // однакові рядки: перший у групі має позначку «×N ▾», решта (коли групу розгорнуто) зсунуті праворуч зі смужкою зліва
                 let gi = self.st.group_info(f, r);
                 let child = gi.is_some_and(|g| g.head != r);
@@ -2966,6 +2978,7 @@ impl App {
                         dst_at = Some((teo.galley_pos, teo.galley.clone()));
                     }
                     let te = teo.response;
+                    te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Переклад"));
                     let focused = te.has_focus();
                     ui.ctx().memory_mut(|m| m.data.insert_temp(tr_id, te.hovered() || focused));
                     // Tab у порожньому полі з примарою вставляє її (ще не збережено: надіслати чи правити далі)
@@ -3015,6 +3028,7 @@ impl App {
                             ui.painter().rect_filled(tr, CornerRadius::same(8), GHOST_HOVER);
                         }
                         icons::paint(ui, Rect::from_center_size(tr.center(), vec2(15.0, 15.0)), "trash", if tresp.hovered() { TEXT } else { MUTE });
+                        tresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Очистити переклад"));
                         if tresp.on_hover_text("Очистити переклад").clicked() {
                             self.draft.clear();
                         }

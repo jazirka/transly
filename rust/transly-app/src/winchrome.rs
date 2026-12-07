@@ -76,7 +76,7 @@ impl App {
         let screen = ctx.screen_rect();
         let maximized = ctx.input(|i| i.viewport().maximized).unwrap_or(false);
         let bar = Rect::from_min_max(screen.min, pos2(screen.right() - WCTL_W, screen.top() + 40.0));
-        let drag = ui.interact(bar, ui.id().with("window-drag"), Sense::click_and_drag());
+        let drag = ui.interact(bar, ui.id().with("window-drag"), Sense::CLICK | Sense::DRAG);
         if drag.drag_started_by(egui::PointerButton::Primary) {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
@@ -91,7 +91,8 @@ impl App {
         let max_icon = if maximized { "win-restore" } else { "win-max" };
         let items = [(min, "win-min", "Згорнути вікно", "Згорнути"), (max, max_icon, max_label, if maximized { "Відновити розмір" } else { "Розгорнути" }), (close, "win-close", "Закрити вікно", "Закрити")];
         for (i, (r, icon, label, tip)) in items.into_iter().enumerate() {
-            let resp = ui.interact(r, ui.id().with(("winctl", i)), Sense::click());
+            // кнопки вікна, як системні, не беруть Tab: фокус починається з вмісту
+            let resp = ui.interact(r, ui.id().with(("winctl", i)), Sense::CLICK);
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
             let is_close = i == 2;
             let (hot, down) = (resp.hovered(), resp.is_pointer_button_down_on());

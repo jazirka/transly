@@ -1073,7 +1073,7 @@ impl App {
         // у вузькому вікні права колонка згортається до смужки, коли полотну (таблиці) лишається замало місця
         let win_w = ctx.screen_rect().width();
         let (pl, pr) = layout::panel_widths(win_w, self.left_open, right_open);
-        let min_canvas = if self.focus || self.scene_mode { 420.0 } else { 540.0 };
+        let min_canvas = if self.focus || self.scene_mode { 420.0 } else { 600.0 };
         self.squeeze_right = right_open && !self.right_force && win_w - 34.0 - pl - pr - 6.0 < min_canvas;
         if self.squeeze_right {
             right_open = false;
@@ -6680,7 +6680,7 @@ mod ui_tests {
         let list: Vec<String> = (0..6).flat_map(|i| vec![format!(r#"{{"code":101,"indent":0,"parameters":["",0,0,2,"Elder {i}"]}}"#), format!(r#"{{"code":401,"indent":0,"parameters":["\\C[2]Hello\\C[0] {i}, {long}"]}}"#)]).collect();
         let ev = |id: i64| format!(r#"{{"id":{id},"name":"EV{id}","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{},{{"code":0,"indent":0,"parameters":[]}}]}}]}}"#, list.join(","));
         std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Village of the Old Elders and Very Long Names","events":[null,{},{}]}}"#, ev(1), ev(2))).unwrap();
-        let sizes: [(f32, f32); 3] = [(1360.0, 800.0), (1024.0, 640.0), (800.0, 560.0)];
+        let sizes: [(f32, f32); 3] = [(1360.0, 800.0), (1280.0, 720.0), (1000.0, 600.0)];
         for (w, hh) in sizes {
             let mut app = App::default();
             app.st.open_game(&root).unwrap();
@@ -6714,6 +6714,20 @@ mod ui_tests {
             h.state_mut().scene_mode = false;
             h.state_mut().lex_open = true;
             shot(&mut h, "4-glossary");
+            // клавіатурне кільце: кілька Tab у «Редагуванні»
+            h.state_mut().lex_open = false;
+            h.state_mut().focus = true;
+            h.state_mut().left_both = false;
+            h.state_mut().rail = 1;
+            let items_f2 = h.state().st.file_names().iter().position(|n| n == "Items.json").unwrap();
+            h.state_mut().st.switch_file(items_f2);
+            h.state_mut().st.row = Some(0);
+            h.run();
+            for _ in 0..30 {
+                press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);
+                h.run();
+            }
+            shot(&mut h, "5-tab-ring");
         }
     }
 
@@ -6869,6 +6883,79 @@ mod ui_tests {
         h.run();
         h.run();
         h.render().unwrap().save(out.join("g2-table-open.png")).unwrap();
+    }
+
+    /// Кожна зупинка Tab в основних режимах має назву для читача з екрана (виняток — 2-піксельна смужка прокручування), а кнопки
+    /// вікна й роздільники фокус не беруть.
+    #[test]
+    fn every_tab_stop_has_an_accessible_name() {
+        use egui_kittest::kittest::{by, Queryable};
+        let base = std::env::temp_dir().join(format!("transly-tabnames-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let items: Vec<String> = (1..=5).map(|i| format!(r#"{{"id":{i},"name":"Potion {i}","description":"Heals {i}","iconIndex":0,"note":""}}"#)).collect();
+        std::fs::write(root.join("data").join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        for focus in [false, true] {
+            let mut app = App::default();
+            app.st.open_game(&root).unwrap();
+            app.st.row = Some(0);
+            app.focus = focus;
+            app.rail = if focus { 1 } else { 0 };
+            let mut h = harness(app);
+            h.run();
+            h.run();
+            for i in 0..45 {
+                press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);
+                h.run();
+                let focused = h.query_all(by()).find(|n| n.is_focused());
+                if let Some(n) = focused {
+                    let label = n.label().unwrap_or_default();
+                    let thin = n.bounding_box().is_some_and(|b| b.x1 - b.x0 <= 4.0);
+                    assert!(!label.is_empty() || thin, "зупинка Tab №{i} без назви: {n:?}");
+                    assert!(!matches!(label.as_str(), "Згорнути вікно" | "Розгорнути вікно" | "Закрити вікно"), "кнопки вікна не беруть Tab");
+                }
+            }
+        }
+    }
+
+    /// Звіт про порядок Tab (доступність з клавіатури): `cargo test -p transly-app tab_order_report -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn tab_order_report() {
+        use egui_kittest::kittest::{by, Queryable};
+        let base = std::env::temp_dir().join(format!("transly-tab-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let items: Vec<String> = (1..=6).map(|i| format!(r#"{{"id":{i},"name":"Potion {i}","description":"Heals {i}","iconIndex":0,"note":""}}"#)).collect();
+        std::fs::write(root.join("data").join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        for (mode, focus) in [("Таблиця", false), ("Редагування", true)] {
+            let mut app = App::default();
+            app.st.open_game(&root).unwrap();
+            app.st.row = Some(0);
+            app.focus = focus;
+            app.rail = if focus { 1 } else { 0 };
+            let mut h = harness(app);
+            h.run();
+            h.run();
+            let mut seen: Vec<String> = Vec::new();
+            let mut repeats = 0;
+            println!("=== {mode} ===");
+            for i in 0..90 {
+                press(&mut h, egui::Modifiers::NONE, egui::Key::Tab);
+                h.run();
+                let label = h.query_all(by()).find(|n| n.is_focused()).map(|n| { let b = n.bounding_box().map(|b| format!(" @({:.0},{:.0} {:.0}×{:.0})", b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)).unwrap_or_default(); format!("{:?} «{}»{}", n.role(), n.label().unwrap_or_default(), if n.label().is_none() { b } else { String::new() }) }).unwrap_or_else(|| "— (нічого не в фокусі)".into());
+                if seen.last() == Some(&label) {
+                    repeats += 1;
+                } else {
+                    println!("{i:>2}: {label}");
+                }
+                seen.push(label);
+            }
+            let uniq: std::collections::BTreeSet<&String> = seen.iter().collect();
+            println!("унікальних зупинок: {}, повторів поспіль: {repeats}", uniq.len());
+        }
     }
 
     /// Знімок меню запуску (конфігурації й стан збірки): `TRANSLY_SHOTS=<тека> cargo test -p transly-app cfg_menu_shot -- --ignored`.

@@ -3409,6 +3409,18 @@ impl App {
                     ui.painter().rect(tag, CornerRadius::same(crate::theme::R1), theme::over(BG, accent(), 0.25), Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
                     ui.painter().galley(pos2(tag.left() + 7.0, tag.center().y - g.size().y / 2.0), g, accent_text());
                 }
+                // терміни глосарія в оригіналі (зелене підкреслення): наведення показує переклад із глосарія
+                if let Some((sp, sg)) = &src_at {
+                    let src_text = self.st.source_of(f, r);
+                    let terms = self.st.terms();
+                    for (k, (a, b, ti)) in self.st.source_marks(f, r).into_iter().enumerate() {
+                        let Some(t) = terms.get(ti) else { continue };
+                        let tip = format!("Глосарій: {} → {}", t.en, t.uk);
+                        for (j, rc) in word_rects(&src_text, sg, *sp, (a, b)).iter().enumerate() {
+                            ui.interact(*rc, ui.id().with(("termtip", k, j)), Sense::hover()).on_hover_text(tip.clone());
+                        }
+                    }
+                }
                 // вивчені пари (з автословника): тонка крапкова лінія під словом в оригіналі й під його відповідником у перекладі; наведення показує нитку між ними
                 if let (Some((sp, sg)), Some((dp, dg))) = (&src_at, &dst_at) {
                     let thin = accent_text().gamma_multiply(0.85);

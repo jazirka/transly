@@ -304,6 +304,8 @@ pub fn apply_style(ctx: &egui::Context) {
         active_handle_opacity: 0.75,
         interact_handle_opacity: 1.0,
     };
+    // підказки при наведенні з'являються майже одразу (за замовчуванням 0,5 с: здається, що нічого не відбувається)
+    st.interaction.tooltip_delay = 0.12;
     ctx.set_style(st);
     // колесо миші: один «клік» гортає приблизно на півтора рядки таблиці (за замовчуванням 40 px — майже непомітно)
     ctx.options_mut(|o| o.line_scroll_speed = SCROLL_LINE_PX);

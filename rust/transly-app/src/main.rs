@@ -7645,6 +7645,29 @@ mod ui_tests {
         assert_eq!(got, format!("{ascii}ґанок Ґуґл єїі"), "текст із «ґ» потрапив у поле (звичайний: {ascii:?})");
     }
 
+    /// Наведення на підкреслений термін в оригіналі швидко показує його переклад із глосарія.
+    #[test]
+    fn hovering_a_glossary_word_in_the_source_shows_its_translation_quickly() {
+        let base = std::env::temp_dir().join(format!("transly-ui-termtip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Death mask [torso]","nickname":"","profile":"","note":""}]"#).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.add_term("Death mask", "Маска смерті");
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let b = h.get_by_label("Death mask [torso]").bounding_box().unwrap();
+        h.input_mut().events.push(egui::Event::PointerMoved(pos2(b.x0 as f32 + 20.0, ((b.y0 + b.y1) / 2.0) as f32)));
+        h.run_steps(40);
+        assert!(h.query_by_label("Глосарій: Death mask → Маска смерті").is_some(), "підказка з'явилась");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.
     #[test]
     fn rows_are_selected_with_the_keyboard() {

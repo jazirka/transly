@@ -125,35 +125,15 @@ fn mini_icon(ui: &mut egui::Ui, center: egui::Pos2, name: &str, id: &str) -> egu
 }
 
 /// М'який край прокручуваного списку: коли вміст зрізано зверху чи знизу, край гасне в колір тла (замість різкого обрізання рядка).
-pub(crate) fn scroll_fade<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, ui: &egui::Ui, bg: Color32) {
-    let r = out.inner_rect;
-    let off = out.state.offset.y;
-    let max = (out.content_size.y - r.height()).max(0.0);
-    // біля самого краю фон суцільний (напіврядок, зрізаний краєм, зникає, а не лишає обрізані літери), далі плавно гасне
-    const SOLID: f32 = 7.0;
-    const H: f32 = 24.0;
-    // `edge` — краєвий бік: фон суцільний на ньому, прозорий на протилежному
-    let paint = |edge: f32, dir: f32, from: Color32, to: Color32| {
-        let mut mesh = egui::Mesh::default();
-        for (dy, c) in [(0.0, from), (SOLID, from), (H, to)] {
-            let y = edge + dir * dy;
-            mesh.colored_vertex(pos2(r.left(), y), c);
-            mesh.colored_vertex(pos2(r.right(), y), c);
-        }
-        for k in 0..2u32 {
-            let b = k * 2;
-            mesh.add_triangle(b, b + 1, b + 3);
-            mesh.add_triangle(b, b + 3, b + 2);
-        }
-        ui.painter().add(egui::Shape::mesh(mesh));
-    };
-    let clear = Color32::TRANSPARENT;
-    if off > 1.0 {
-        paint(r.top(), 1.0, bg, clear);
-    }
-    if off < max - 1.0 {
-        paint(r.bottom(), -1.0, bg, clear);
-    }
+pub(crate) fn scroll_fade<R>(_out: &egui::scroll_area::ScrollAreaOutput<R>, _ui: &egui::Ui, _bg: Color32) {
+    // «димку» на краях списків прибрано (вона робила напівзрізані рядки схожими на помилку): список обрізається чисто, а рядки,
+    // що не вміщаються цілком, не малюються (див. `whole_in`)
+}
+
+/// Чи рядок цілком у видимій частині списку (інакше його не малюємо: без напівзрізаних літер, значків і підсвічувань).
+pub(crate) fn whole_in(ui: &egui::Ui, r: Rect) -> bool {
+    let vis = ui.clip_rect();
+    r.top() >= vis.top() - 0.5 && r.bottom() <= vis.bottom() + 0.5
 }
 
 /// «Таблетка» нитки: крапка кольору терміна, слово → переклад (або «ще не перекладено» курсивом).
@@ -781,17 +761,20 @@ impl App {
                 let open = !self.tree_closed.contains(&k) || !fq.is_empty();
                 let w = ui.available_width() - 2.0 * inset;
                 let (hr, hresp) = ui.allocate_exact_size(vec2(w + 2.0 * inset, 24.0), Sense::click());
+                let hdr_whole = whole_in(ui, hr);
                 let hr = hr.shrink2(vec2(inset, 0.0));
                 hresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Тека {title}")));
-                if hresp.hovered() {
+                if hdr_whole && hresp.hovered() {
                     ui.painter().rect_filled(hr, CornerRadius::same(8), GHOST_HOVER);
                 }
                 // шеврон 8×8 (`.node .chev`): колір приглушений, при наведенні — текст; згорнута тека — повернутий на −90°
                 let chev_c = if hresp.hovered() { TEXT } else { MUTE };
-                icons::paint_rot(ui, Rect::from_center_size(pos2(hr.left() + 10.0, hr.center().y), vec2(8.0, 8.0)), "chev", chev_c, if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 });
-                // назва папки — в одній колонці з бейджами файлів (x = лівий край бейджа)
-                ui.painter().text(pos2(hr.left() + 20.0, hr.center().y), Align2::LEFT_CENTER, title, ip(12.5), TEXT);
-                if hresp.clicked() {
+                if hdr_whole {
+                    icons::paint_rot(ui, Rect::from_center_size(pos2(hr.left() + 10.0, hr.center().y), vec2(8.0, 8.0)), "chev", chev_c, if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 });
+                    // назва папки — в одній колонці з бейджами файлів (x = лівий край бейджа)
+                    ui.painter().text(pos2(hr.left() + 20.0, hr.center().y), Align2::LEFT_CENTER, title, ip(12.5), TEXT);
+                }
+                if hdr_whole && hresp.clicked() {
                     if open {
                         self.tree_closed.insert(k);
                     } else {
@@ -805,6 +788,9 @@ impl App {
                     let name = &names[i];
                     let stem = name.trim_end_matches(".json").to_string();
                     let (rect, resp) = ui.allocate_exact_size(vec2(w + 2.0 * inset, 24.0), Sense::click());
+                    if !whole_in(ui, rect) {
+                        continue;
+                    }
                     let rect = rect.shrink2(vec2(inset, 0.0));
                     let cur = self.st.file == Some(i);
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, cur, name.clone()));
@@ -1713,13 +1699,31 @@ impl App {
             let mut send = sresp.on_hover_text("Надіслати на вичитку").clicked();
             egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(source_job_sized(&line.source, &self.st.source_marks(f, line.row), 14.0, None));
+                let marks = self.st.source_marks(f, line.row);
+                let src = line.source.clone();
+                self.icon_label(ui, ui.id().with(("scene-src", line.row)), &src, &marks, 14.0, None);
             });
             let mut buf = match &self.scene_draft {
                 Some((dr, t)) if *dr == line.row => t.clone(),
                 _ => line.target.clone(),
             };
-            let te = ui.add(egui::TextEdit::multiline(&mut buf).hint_text("Переклад").desired_rows(2).desired_width(f32::INFINITY).font(ip(14.0)).margin(vec2(12.0, 10.0)));
+            // піктограми замість кодів, поки поле не в фокусі й без вказівника (тоді видно код)
+            let sc_id = ui.id().with(("scene-tr", line.row));
+            let sc_raw = ui.ctx().memory(|m| m.data.get_temp::<bool>(sc_id)).unwrap_or(false);
+            let nbsp14 = ui.fonts(|f| f.glyph_width(&ip(14.0), '\u{a0}'));
+            let buf_snap = buf.clone();
+            let sc_view = if sc_raw { crate::pictures::IconView::none(&buf_snap) } else { self.icon_view(ui.ctx(), &buf_snap, nbsp14) };
+            let mut lay = |ui: &egui::Ui, text: &str, wrap: f32| {
+                let shown = if !sc_view.is_empty() && text == buf_snap { sc_view.text.clone() } else { text.to_owned() };
+                ui.fonts(|f| f.layout_job(egui::text::LayoutJob::simple(shown, ip(14.0), TEXT, wrap)))
+            };
+            let teo = egui::TextEdit::multiline(&mut buf).hint_text("Переклад").desired_rows(2).desired_width(f32::INFINITY).font(ip(14.0)).layouter(&mut lay).margin(vec2(12.0, 10.0)).show(ui);
+            if !sc_view.is_empty() {
+                crate::pictures::paint_icon_slots(ui.painter(), &teo.galley, teo.galley_pos, &sc_view.slots);
+            }
+            let te = teo.response;
+            let sc_keep_raw = te.hovered() || te.has_focus();
+            ui.ctx().memory_mut(|m| m.data.insert_temp(sc_id, sc_keep_raw));
             if te.changed() {
                 self.scene_draft = Some((line.row, buf.clone()));
             }
@@ -2472,8 +2476,10 @@ impl App {
             ui.add_space(6.0);
             for (title, first, n) in list {
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
-                let vis = ui.clip_rect();
-                let inside = rect.top() >= vis.top() && rect.bottom() <= vis.bottom();
+                if !whole_in(ui, rect) {
+                    continue;
+                }
+                let inside = true;
                 let on = cur.as_deref() == Some(title.as_str());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("Сцена {title}")));
                 if on {
@@ -2522,19 +2528,28 @@ impl App {
         let bad_rows = self.st.file_bad_rows(f);
         let area = ui.available_rect_before_wrap();
         let cur_pos = self.st.row.and_then(|r| (0..total).find(|i| self.st.visible_at(f, *i) == Some(r)));
+        // перемикач сторінок не накриває список: під ним окрема смужка
+        let pages = total.div_ceil(50).max(1);
+        let pager_h = if pages > 1 { 40.0 } else { 0.0 };
+        let list_rect = Rect::from_min_max(area.min, pos2(area.right(), area.bottom() - pager_h));
+        let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]);
         if let (Some(p), Some(want)) = (cur_pos, self.rows_scroll_to.take()) {
             if want {
                 scroll = scroll.vertical_scroll_offset((p as f32 * row_h - 3.0 * row_h).max(0.0));
             }
         }
-        let fade_out = scroll.show_rows(ui, row_h, total, |ui, range| {
+        let fade_out = scroll.show_rows(&mut lui, row_h, total, |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(0.0);
             for i in range {
                 let Some(r) = self.st.visible_at(f, i) else { continue };
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
                 let card = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 6.0), vec2(rect.width() - 12.0, 66.8));
+                // картка, що не вміщається у видиму частину списку цілком, не малюється (ні фон, ні текст, ні значки)
+                if !whole_in(ui, card) {
+                    continue;
+                }
                 let sel = self.st.row == Some(r);
                 let (src, tgt, st) = self.st.row_view(f, r);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, format!("{src} — {tgt}")));
@@ -2545,9 +2560,7 @@ impl App {
                 } else if resp.hovered() {
                     ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
                 }
-                // текст і значки, що не вміщаються у видиму частину списку, не малюються (не залазять під шапку й за низ): картка лише обрізається
-                let vis = ui.clip_rect();
-                let seen = |y: f32| y - 14.0 >= vis.top() && y + 14.0 <= vis.bottom();
+                let seen = |_y: f32| true;
                 let tx = card.left() + 30.0;
                 let top = card.top() + 7.0 + 8.4;
                 // крапка стану: верхній лівий кут (8; 11) від картки, розмір 10, а «вичитано» — 12
@@ -2579,14 +2592,14 @@ impl App {
                 }
             }
         });
-        scroll_fade(&fade_out, ui, BG);
+        scroll_fade(&fade_out, &lui, BG);
+        ui.allocate_rect(area, Sense::hover());
         // сторінки по 50 рядків: «‹ 13 / 14 ›»
-        let pages = total.div_ceil(50).max(1);
         if pages <= 1 {
             return; // як у старому: одну сторінку без перемикача
         }
         let page = cur_pos.map_or(0, |p| p / 50) + 1;
-        let pill_r = Rect::from_center_size(pos2(area.center().x, area.bottom() - 26.0), vec2(122.0, 31.0));
+        let pill_r = Rect::from_center_size(pos2(area.center().x, area.bottom() - pager_h / 2.0), vec2(122.0, 31.0));
         ui.painter().rect_filled(pill_r, CornerRadius::same(16), BG);
         ui.painter().rect_stroke(pill_r, CornerRadius::same(16), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
         ui.painter().text(pill_r.center(), Align2::CENTER_CENTER, format!("{page} / {pages}"), ip(12.5), TEXT);
@@ -2841,11 +2854,13 @@ impl App {
                 let mut src_at: Option<(egui::Pos2, std::sync::Arc<egui::Galley>)> = None;
                 egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    let mut job = source_job_sized(&self.st.source_of(f, r), &self.st.source_marks(f, r), 15.0, Some(22.5));
-                    job.wrap.max_width = ui.available_width();
-                    let galley = ui.fonts(|fo| fo.layout_job(job.clone()));
-                    let lr = ui.label(job);
-                    src_at = Some((lr.rect.min, galley));
+                    let src_text = self.st.source_of(f, r);
+                    let marks = self.st.source_marks(f, r);
+                    let (lr, galley, icons) = self.icon_label(ui, ui.id().with(("src-label", r)), &src_text, &marks, 15.0, Some(22.5));
+                    // підкреслення вивчених пар рахуються за позиціями в тексті з кодами: з піктограмами замість кодів їх не малюємо
+                    if !icons {
+                        src_at = Some((lr.rect.min, galley));
+                    }
                 });
                 for (lang, text) in self.st.references_of(f, r) {
                     ui.add_space(10.0);
@@ -2878,10 +2893,17 @@ impl App {
                 let main_copies = self.st.copies_info(f, r).filter(|c| c.is_main);
                 let field_stroke = if ghost.is_some() { Stroke::NONE } else if main_copies.is_some() { Stroke::new(1.5_f32, accent_ring()) } else { Stroke::new(1.0_f32, CARD_LINE) };
                 let frame = egui::Frame::new().fill(BG).stroke(field_stroke).corner_radius(CornerRadius::same(CARD_R));
+                // коди `\i[N]` у перекладі показуються піктограмами, поки поле не в фокусі й над ним немає вказівника (тоді видно код)
+                let tr_id = ui.id().with(("tr-field", r));
+                let tr_raw = ui.ctx().memory(|m| m.data.get_temp::<bool>(tr_id)).unwrap_or(false);
+                let nbsp15 = ui.fonts(|f| f.glyph_width(&ip(15.0), '\u{a0}'));
+                let draft_snap = self.draft.clone();
+                let tr_view = if tr_raw || ghost.is_some() { crate::pictures::IconView::none(&draft_snap) } else { self.icon_view(ui.ctx(), &draft_snap, nbsp15) };
                 let out = frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let mut lay = |ui: &egui::Ui, text: &str, wrap: f32| {
-                        let mut job = egui::text::LayoutJob::simple(text.to_owned(), ip(15.0), TEXT, wrap);
+                        let shown = if !tr_view.is_empty() && text == draft_snap { tr_view.text.clone() } else { text.to_owned() };
+                        let mut job = egui::text::LayoutJob::simple(shown, ip(15.0), TEXT, wrap);
                         job.sections.iter_mut().for_each(|s| s.format.line_height = Some(22.5));
                         ui.fonts(|f| f.layout_job(job))
                     };
@@ -2890,9 +2912,14 @@ impl App {
                         edit = edit.hint_text(RichText::new(&g.text).italics().font(ip(15.0)).color(GHOST_INK));
                     }
                     let teo = edit.show(ui);
-                    dst_at = Some((teo.galley_pos, teo.galley.clone()));
+                    if !tr_view.is_empty() {
+                        crate::pictures::paint_icon_slots(ui.painter(), &teo.galley, teo.galley_pos, &tr_view.slots);
+                    } else {
+                        dst_at = Some((teo.galley_pos, teo.galley.clone()));
+                    }
                     let te = teo.response;
                     let focused = te.has_focus();
+                    ui.ctx().memory_mut(|m| m.data.insert_temp(tr_id, te.hovered() || focused));
                     // Tab у порожньому полі з примарою вставляє її (ще не збережено: надіслати чи правити далі)
                     if focused {
                         if let Some(g) = &ghost {

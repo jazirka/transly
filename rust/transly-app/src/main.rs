@@ -6776,6 +6776,57 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Піктограми замість кодів у «Редагуванні» й «Сценах»: `TRANSLY_SHOTS=<тека> cargo test -p transly-app icons_editor_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn icons_editor_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-iconedit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(root.join("img").join("system")).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"\\>\\i[73]\\}ARIN\\{\\< «I will teach you to run away!»","description":"x","iconIndex":0,"note":""}]"#).unwrap();
+        let ev = r#"{"id":1,"name":"EV1","x":1,"y":1,"pages":[{"conditions":{},"list":[{"code":101,"indent":0,"parameters":["",0,0,2,"Elder"]},{"code":401,"indent":0,"parameters":["\\i[5]Take this \\i[6] and go"]},{"code":0,"indent":0,"parameters":[]}]}]}"#;
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"V","events":[null,{ev}]}}"#)).unwrap();
+        let mut icons = image::RgbaImage::from_pixel(512, 192, image::Rgba([0, 0, 0, 0]));
+        for n in 0..96u32 {
+            for y in 3..29 {
+                for x in 3..29 {
+                    icons.put_pixel((n % 16) * 32 + x, (n / 16) * 32 + y, image::Rgba([(60 + n * 2) as u8, 200 - n as u8, 90 + n as u8, 255]));
+                }
+            }
+        }
+        icons.save(root.join("img").join("system").join("IconSet.png")).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let items_f = app.st.file_names().iter().position(|n| n == "Items.json").unwrap();
+        app.st.switch_file(items_f);
+        let r0 = (0..app.st.row_count(items_f)).find(|r| app.st.source_of(items_f, *r).contains("ARIN")).unwrap();
+        app.st.edit(items_f, r0, r"\>\i[73]\}АРИН\{\< «Я навчу тебе тікати!»");
+        app.st.row = Some(r0);
+        app.focus = true;
+        app.rail = 1;
+        let mut h = harness(app);
+        let shot = |h: &mut Harness<'static, App>, n: &str| {
+            h.run();
+            h.run();
+            h.render().unwrap().save(out.join(format!("{n}.png"))).unwrap();
+        };
+        shot(&mut h, "ie1-edit");
+        let map_f = h.state().st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        h.state_mut().st.switch_file(map_f);
+        let line = (0..h.state().st.row_count(map_f)).find(|r| h.state().st.source_of(map_f, *r).contains("Take this")).unwrap();
+        h.state_mut().st.row = Some(line);
+        h.state_mut().st.edit(map_f, line, r"\i[5]Візьми оце \i[6] і йди");
+        h.state_mut().left_both = true;
+        h.state_mut().rail = 2;
+        h.state_mut().scene_mode = true;
+        shot(&mut h, "ie2-scene");
+    }
+
     /// Знімок меню запуску (конфігурації й стан збірки): `TRANSLY_SHOTS=<тека> cargo test -p transly-app cfg_menu_shot -- --ignored`.
     #[test]
     #[ignore]

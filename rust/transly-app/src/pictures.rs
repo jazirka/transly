@@ -151,6 +151,29 @@ impl App {
         out.push_str(&text[at..]);
         (out, slots)
     }
+
+    /// Як `with_icon_slots`, але ще й відповідність позицій: підкреслення термінів (позиції UTF-16 в оригінальному тексті)
+    /// переносяться на новий текст. `cuts` — (початок коду, кінець коду, довжина місця) у UTF-16 оригіналу.
+    pub(crate) fn icon_view(&mut self, ctx: &egui::Context, text: &str, space_w: f32) -> IconView {
+        let codes = icon_codes(text);
+        let mut view = IconView { text: text.to_string(), slots: Vec::new(), cuts: Vec::new() };
+        if codes.is_empty() || space_w <= 0.0 {
+            return view;
+        }
+        let count = ((INLINE_ICON + 3.0) / space_w).ceil().max(1.0) as usize;
+        let (mut out, mut at) = (String::new(), 0usize);
+        for (a, b, n) in codes {
+            let Some(tex) = self.icon16(ctx, n) else { continue };
+            out.push_str(&text[at..a]);
+            view.slots.push((out.chars().count(), tex));
+            view.cuts.push((text[..a].encode_utf16().count(), text[..b].encode_utf16().count(), count));
+            out.extend(std::iter::repeat_n('\u{a0}', count));
+            at = b;
+        }
+        out.push_str(&text[at..]);
+        view.text = out;
+        view
+    }
 }
 
 /// Малює піктограми на місцях, залишених `with_icon_slots`.
@@ -458,4 +481,63 @@ impl App {
         }
         self.pic_view = if close { None } else { Some(v) };
     }
+}
+
+/// Текст з місцями під піктограми (див. `App::icon_view`).
+pub(crate) struct IconView {
+    pub text: String,
+    pub slots: Vec<(usize, egui::TextureHandle)>,
+    cuts: Vec<(usize, usize, usize)>,
+}
+
+impl IconView {
+    /// Без піктограм: текст як є.
+    pub(crate) fn none(text: &str) -> IconView {
+        IconView { text: text.to_string(), slots: Vec::new(), cuts: Vec::new() }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
+    /// Позиція UTF-16 в оригінальному тексті → позиція в тексті з місцями під піктограми.
+    pub(crate) fn remap(&self, p: usize) -> usize {
+        let mut delta: isize = 0;
+        for &(a, b, len) in &self.cuts {
+            if p >= b {
+                delta += len as isize - (b - a) as isize;
+            } else if p > a {
+                return (a as isize + delta) as usize;
+            } else {
+                break;
+            }
+        }
+        (p as isize + delta) as usize
+    }
+
+    /// Позначення термінів (початок, кінець, колір) для нового тексту.
+    pub(crate) fn remap_marks(&self, marks: &[(usize, usize, usize)]) -> Vec<(usize, usize, usize)> {
+        marks.iter().map(|&(a, b, c)| (self.remap(a), self.remap(b), c)).collect()
+    }
+}
+
+impl App {
+    /// Прочитаний текст (оригінал у «Редагуванні» й «Сценах»): коди `\i[N]` показуються піктограмами гри; коли вказівник
+    /// над текстом, видно сам код (щоб його можна було виділити й скопіювати). Повертає відповідь підпису, його розкладку й чи показано піктограми.
+    pub(crate) fn icon_label(&mut self, ui: &mut egui::Ui, id: egui::Id, text: &str, marks: &[(usize, usize, usize)], size: f32, line_height: Option<f32>) -> (egui::Response, std::sync::Arc<egui::Galley>, bool) {
+        let raw = ui.ctx().memory(|m| m.data.get_temp::<bool>(id)).unwrap_or(false);
+        let font = FontId::proportional(size);
+        let space_w = ui.fonts(|f| f.glyph_width(&font, '\u{a0}'));
+        let view = if raw { IconView::none(text) } else { self.icon_view(ui.ctx(), text, space_w) };
+        let shown_marks = if view.is_empty() { marks.to_vec() } else { view.remap_marks(marks) };
+        let mut job = source_job_sized(&view.text, &shown_marks, size, line_height);
+        job.wrap.max_width = ui.available_width();
+        let galley = ui.fonts(|f| f.layout_job(job.clone()));
+        let lr = ui.label(job);
+        paint_icon_slots(ui.painter(), &galley, lr.rect.min, &view.slots);
+        let hover = ui.rect_contains_pointer(lr.rect.expand(2.0));
+        ui.ctx().memory_mut(|m| m.data.insert_temp(id, hover));
+        (lr, galley, !view.is_empty())
+    }
+
 }

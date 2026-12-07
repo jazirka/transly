@@ -3035,22 +3035,6 @@ impl App {
             return;
         }
         ui.add_space(16.0);
-        // коли всі внески мої, голосування й затвердження поки зайві: рядок «Внески N» згорнуто (клік розгортає)
-        let me = self.st.who();
-        let solo = list.iter().all(|(v, _)| v.who == me || v.who.is_empty());
-        let open_id = ui.id().with(("contrib-open", r));
-        let open = ui.ctx().memory(|m| m.data.get_temp::<bool>(open_id)).unwrap_or(false);
-        if solo && !open {
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Внески {}: розгорнути", list.len())));
-            ui.painter().rect(rect, CornerRadius::same(CARD_R), if resp.hovered() { GHOST_HOVER } else { BG }, Stroke::new(1.0_f32, CARD_LINE), StrokeKind::Inside);
-            icons::paint_rot(ui, Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(8.0, 8.0)), "chev", MUTE, -std::f32::consts::FRAC_PI_2);
-            ui.painter().text(pos2(rect.left() + 32.0, rect.center().y), Align2::LEFT_CENTER, format!("Внески · {}", list.len()), ip(12.0), MUTE);
-            if resp.clicked() {
-                ui.ctx().memory_mut(|m| m.data.insert_temp(open_id, true));
-            }
-            return;
-        }
         let mut act: Option<(u8, String)> = None;
         // картка, як у старому: заголовок «ВНЕСКИ N» і рядки з аватаром, іменем, датою, позначкою й кнопками
         egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(CARD_R)).show(ui, |ui| {

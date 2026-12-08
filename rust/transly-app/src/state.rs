@@ -3045,7 +3045,8 @@ impl AppState {
             let c = self.words_cache.borrow();
             (c.dict.clone(), c.brackets.clone())
         };
-        let by_bracket = |w: &str| brackets.get(w).cloned().or_else(|| words.get(w).cloned());
+        let plain = |w: &str| brackets.get(w).cloned().or_else(|| words.get(w).cloned());
+        let by_bracket = transly_core::autofill::numbered_lookup(&plain);
         match transly_core::autofill::repair_brackets(new_source, old_source, old_target, &by_bracket) {
             transly_core::autofill::BracketRepair::Fixed(t) => return MatchRepair::Fixed(t),
             // рядки відрізняються лише частиною в дужках, якої не вдалося перекласти: збіг дав би хибний кінець

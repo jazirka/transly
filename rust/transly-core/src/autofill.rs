@@ -389,9 +389,17 @@ fn replace_word_in(text: &[char], from: &str, to: &str) -> Option<Vec<char>> {
 
 /// Частина рядка в квадратних дужках («[left arm]»): позиції в символах разом із дужками й вміст. Керівні коди гри (`\C[2]`) — не частини.
 struct Bracket {
+    /// Відкривальний знак: `[` чи `(`; закривальний визначається ним.
+    open: char,
     start: usize,
     end: usize,
     inner: String,
+}
+
+impl Bracket {
+    fn close(&self) -> char {
+        if self.open == '(' { ')' } else { ']' }
+    }
 }
 
 fn bracket_groups(s: &str) -> Vec<Bracket> {
@@ -399,16 +407,18 @@ fn bracket_groups(s: &str) -> Vec<Bracket> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < ch.len() {
-        if ch[i] == '[' {
+        if ch[i] == '[' || ch[i] == '(' {
+            let (open, close) = (ch[i], if ch[i] == '(' { ')' } else { ']' });
+            // `\C[2]` — керівний код гри, а не частина рядка
             let mut j = i;
             while j > 0 && ch[j - 1].is_ascii_alphabetic() {
                 j -= 1;
             }
-            let is_code = j > 0 && j < i && ch[j - 1] == '\\';
-            if let Some(k) = ch[i + 1..].iter().position(|c| *c == ']') {
+            let is_code = open == '[' && j > 0 && j < i && ch[j - 1] == '\\';
+            if let Some(k) = ch[i + 1..].iter().position(|c| *c == close) {
                 let end = i + 1 + k;
                 if !is_code {
-                    out.push(Bracket { start: i, end, inner: ch[i + 1..end].iter().collect() });
+                    out.push(Bracket { open, start: i, end, inner: ch[i + 1..end].iter().collect() });
                 }
                 i = end + 1;
                 continue;
@@ -419,13 +429,18 @@ fn bracket_groups(s: &str) -> Vec<Bracket> {
     out
 }
 
+fn same_delims(a: &[Bracket], b: &[Bracket]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.open == y.open)
+}
+
 fn outside_brackets(s: &str, groups: &[Bracket]) -> String {
     let ch: Vec<char> = s.chars().collect();
     let mut out = String::new();
     let mut at = 0;
     for g in groups {
         out.extend(&ch[at..g.start]);
-        out.push_str("[]");
+        out.push(g.open);
+        out.push(g.close());
         at = g.end + 1;
     }
     out.extend(&ch[at..]);
@@ -447,7 +462,7 @@ pub fn learn_brackets(views: &[FileView], saved: &SavedProject, opts: FillOpts) 
                 continue;
             }
             let (gs, gt) = (bracket_groups(&u.source), bracket_groups(&e.unwrap().target));
-            if gs.is_empty() || gs.len() != gt.len() {
+            if gs.is_empty() || !same_delims(&gs, &gt) {
                 continue;
             }
             for (a, b) in gs.iter().zip(&gt) {
@@ -461,7 +476,7 @@ pub fn learn_brackets(views: &[FileView], saved: &SavedProject, opts: FillOpts) 
     // імпортована пам'ять перекладів — теж база: її пари вчать частини в дужках так само, як перекладені рядки
     for (src, tgt) in memory_pairs(saved) {
         let (gs, gt) = (bracket_groups(&src), bracket_groups(&tgt));
-        if gs.is_empty() || gs.len() != gt.len() {
+        if gs.is_empty() || !same_delims(&gs, &gt) {
             continue;
         }
         for (a, b) in gs.iter().zip(&gt) {
@@ -478,6 +493,18 @@ pub fn learn_brackets(views: &[FileView], saved: &SavedProject, opts: FillOpts) 
         if ranked[0].1 >= BRACKET_MIN && ranked.get(1).is_none_or(|x| x.1 * 2 <= ranked[0].1) {
             out.insert(k, ranked.swap_remove(0).0);
         }
+    }
+    // «tentacle 1» → «щупальце 1» навчає й основу «tentacle» → «щупальце»: тоді «tentacle 2», «tentacle 3» перекладаються й без власного рядка
+    let derived: Vec<(String, String)> = out
+        .iter()
+        .filter_map(|(k, v)| {
+            let (base, num) = k.rsplit_once(' ')?;
+            let tnum = v.rsplit_once(' ').filter(|(_, n)| *n == num && num.chars().all(|c| c.is_ascii_digit()))?;
+            Some((js::trim(base).to_string(), js::trim(tnum.0).to_string()))
+        })
+        .collect();
+    for (k, v) in derived {
+        out.entry(k).or_insert(v);
     }
     out
 }
@@ -497,7 +524,7 @@ pub enum BracketRepair {
 /// «Чотарка Сильвіян [ліва рука]», коли відомі переклади обох частин («head» → «голова», «left arm» → «ліва рука»). Лише Rust-версія.
 pub fn repair_brackets(new_source: &str, old_source: &str, old_target: &str, lookup: &dyn Fn(&str) -> Option<String>) -> BracketRepair {
     let (gn, go, gt) = (bracket_groups(new_source), bracket_groups(old_source), bracket_groups(old_target));
-    if gn.is_empty() || gn.len() != go.len() || gn.len() != gt.len() || outside_brackets(new_source, &gn) != outside_brackets(old_source, &go) {
+    if gn.is_empty() || !same_delims(&gn, &go) || !same_delims(&gn, &gt) || outside_brackets(new_source, &gn) != outside_brackets(old_source, &go) {
         return BracketRepair::NotApplicable;
     }
     let differing: Vec<usize> = (0..gn.len()).filter(|&i| lower(js::trim(&gn[i].inner)) != lower(js::trim(&go[i].inner))).collect();
@@ -542,6 +569,21 @@ fn term_map(saved: &SavedProject) -> IndexMap<String, String> {
     out
 }
 
+/// Переклад частини в дужках з урахуванням номера в кінці: «left arm 2» → «ліва рука 2», коли відомо «left arm» → «ліва рука» (і самої «left arm 2» ніхто не перекладав).
+/// Спершу пробується частина як є. Лише Rust-версія.
+pub fn numbered_lookup<'a>(lookup: &'a dyn Fn(&str) -> Option<String>) -> impl Fn(&str) -> Option<String> + 'a {
+    move |w: &str| {
+        if let Some(v) = lookup(w) {
+            return Some(v);
+        }
+        let (base, num) = w.rsplit_once(' ')?;
+        if num.is_empty() || !num.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        lookup(js::trim(base)).map(|b| format!("{b} {num}"))
+    }
+}
+
 /// Довіра до підказки з рядка (чи пари пам'яті) з тим самим іменем.
 pub const SIBLING_TRUST: i64 = 88;
 /// Довіра до підказки, складеної з глосарія й частин у дужках (ім'я теж із глосарія).
@@ -556,7 +598,7 @@ pub fn sibling_proposals(views: &[FileView], saved: &SavedProject, brackets: &In
     let empty = Default::default();
     let mut add = |source: &str, target: &str| {
         let (gs, gt) = (bracket_groups(source), bracket_groups(target));
-        if gs.is_empty() || gs.len() != gt.len() {
+        if gs.is_empty() || !same_delims(&gs, &gt) {
             return;
         }
         let key = outside_brackets(source, &gs);
@@ -577,7 +619,8 @@ pub fn sibling_proposals(views: &[FileView], saved: &SavedProject, brackets: &In
         add(&s, &t);
     }
     let terms = term_map(saved);
-    let lookup = |w: &str| brackets.get(w).cloned().or_else(|| terms.get(w).cloned());
+    let plain = |w: &str| brackets.get(w).cloned().or_else(|| terms.get(w).cloned());
+    let lookup = numbered_lookup(&plain);
     let mut out = Vec::new();
     for v in views {
         let ents = saved.files.get(&v.name).unwrap_or(&empty);
@@ -632,9 +675,9 @@ fn compose_by_terms(source: &str, groups: &[Bracket], terms: &IndexMap<String, S
     };
     for g in groups {
         piece(&ch[at..g.start], &mut out)?;
-        out.push('[');
+        out.push(g.open);
         out.push_str(&lookup(&lower(js::trim(&g.inner)))?);
-        out.push(']');
+        out.push(g.close());
         at = g.end + 1;
     }
     piece(&ch[at..], &mut out)?;

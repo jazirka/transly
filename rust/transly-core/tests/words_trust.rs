@@ -115,3 +115,23 @@ fn the_name_may_come_from_the_glossary_and_a_sibling_may_come_from_the_imported_
     assert_eq!(out[0].3, 88);
     assert_eq!(out[0].2, "Безсерда [права рука]");
 }
+
+#[test]
+fn a_numbered_label_uses_the_translation_of_its_base() {
+    use transly_core::autofill::{numbered_lookup, repair_brackets, BracketRepair};
+    let plain = |w: &str| match w {
+        "left arm" => Some("ліва рука".to_string()),
+        "head" => Some("голова".to_string()),
+        _ => None,
+    };
+    let l = numbered_lookup(&plain);
+    assert_eq!(l("left arm 2").as_deref(), Some("ліва рука 2"));
+    assert_eq!(l("head 12").as_deref(), Some("голова 12"));
+    assert_eq!(l("left arm").as_deref(), Some("ліва рука"));
+    assert_eq!(l("tail 2"), None, "основа невідома");
+    assert_eq!(l("left arm two"), None, "число має бути цифрами");
+    assert_eq!(
+        repair_brackets("Bobby [left arm 2]", "Bobby [left arm]", "Шандар [ліва рука]", &l),
+        BracketRepair::Fixed("Шандар [ліва рука 2]".into())
+    );
+}

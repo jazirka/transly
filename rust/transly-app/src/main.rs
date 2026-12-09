@@ -39,8 +39,12 @@ fn add_missing_ge(events: &mut Vec<egui::Event>) {
     let mut extra = Vec::new();
     for e in events.iter() {
         if let egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers } = e {
-            let backslash = *key == egui::Key::Backslash || *physical_key == Some(egui::Key::Backslash);
-            if backslash && !modifiers.ctrl && !modifiers.alt && !modifiers.command && !modifiers.mac_cmd {
+            let is = |k: egui::Key| *key == k || *physical_key == Some(k);
+            // «\» без модифікаторів (стандартна українська розкладка) чи Ctrl+Alt+G (AltGr+G в «розширеній»: Windows передає AltGr як Ctrl+Alt,
+            // а егуі відкидає текст, коли натиснуто Ctrl)
+            let plain_backslash = is(egui::Key::Backslash) && !modifiers.ctrl && !modifiers.alt && !modifiers.command && !modifiers.mac_cmd;
+            let altgr_g = is(egui::Key::G) && modifiers.ctrl && modifiers.alt;
+            if plain_backslash || altgr_g {
                 extra.push(egui::Event::Text(if modifiers.shift { "Ґ" } else { "ґ" }.into()));
             }
         }
@@ -59,6 +63,9 @@ fn parse_window_geom(t: &str) -> Option<(f32, f32, bool)> {
 fn window_geom_file() -> Option<std::path::PathBuf> {
     state::local_file("window.txt")
 }
+
+/// Через скільки після останнього натискання набране в полі стає чернеткою.
+const DRAFT_IDLE: std::time::Duration = std::time::Duration::from_millis(1000);
 
 fn main() -> eframe::Result {
     let (w, h, max) = window_geom_file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| parse_window_geom(&t)).unwrap_or((1360.0, 800.0, false));
@@ -192,6 +199,12 @@ struct App {
     scene_mode: bool,
     keep_edit: Option<(String, String)>,
     typo_edit: Option<transly_core::qarules::Typo>,
+    /// Чернетка в редагуванні: рядок, якому належить текст у полі, що було завантажено, що було минулого кадру й коли текст останній раз міняли.
+    dr: Option<(usize, usize)>,
+    dr_loaded: String,
+    dr_prev: String,
+    dr_touch: Option<std::time::Instant>,
+    dr_edit: bool,
     /// Скільки рядків вміщає список на екрані (для PageUp/PageDown): оновлюється таблицею й списком рядків.
     page_rows: usize,
     /// Розмір вікна (поза розгорнутим станом) і чи воно розгорнуте: запам'ятовується на виході.
@@ -460,7 +473,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -761,6 +774,38 @@ fn cfg_row(ui: &mut egui::Ui, icon: &str, title: &str, sub: &str, on: bool) -> (
 }
 
 impl App {
+    /// Записує недіслане набране в полі редагування чернеткою рядка (стан «чернетка»), якщо воно відрізняється від завантаженого і збереженого досі.
+    fn flush_draft(&mut self) {
+        if !self.dr_edit {
+            return;
+        }
+        if let Some((f, r)) = self.dr {
+            if self.draft != self.dr_loaded && self.st.target_of(f, r) == self.dr_loaded {
+                self.st.edit(f, r, &self.draft.clone());
+                self.dr_loaded = self.draft.clone();
+            }
+        }
+    }
+
+    /// Стежить за набраним у полі: через секунду після останньої зміни текст стає чернеткою рядка, щоб його не втратити.
+    fn track_draft(&mut self, ctx: &egui::Context) {
+        if !self.dr_edit || self.dr.is_none() || self.draft_for != self.dr {
+            return;
+        }
+        if self.draft != self.dr_prev {
+            self.dr_prev = self.draft.clone();
+            self.dr_touch = Some(std::time::Instant::now());
+        }
+        if let Some(t) = self.dr_touch {
+            if t.elapsed() >= DRAFT_IDLE {
+                self.flush_draft();
+                self.dr_touch = None;
+            } else {
+                ctx.request_repaint_after(DRAFT_IDLE + std::time::Duration::from_millis(50));
+            }
+        }
+    }
+
     /// Меню конфігурацій запуску (`#cfgpop`): стан останньої збірки, три конфігурації з ▶ і «Налаштувати збірку…».
     fn cfg_menu(&mut self, ui: &mut egui::Ui) {
         use state::BuildStatus;
@@ -1047,6 +1092,7 @@ fn plain_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
 impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let t = std::time::Instant::now();
+        self.flush_draft();
         self.st.save_wait();
         if self.st.dirty {
             let _ = self.st.save_project();
@@ -1150,6 +1196,10 @@ impl App {
 
     fn frame_inner(&mut self, ctx: &egui::Context) {
         theme::sync_weights(ctx);
+        // рядок, з якого пішли, чи режим, який покинули: недіслане набране лишається чернеткою (поле нижче перезавантажиться зі збереженого)
+        if self.dr_edit && (self.draft_for != self.dr || self.st.file.zip(self.st.row) != self.dr || !(self.focus && !self.scene_mode)) {
+            self.flush_draft();
+        }
         // ширини колонок цього кадру: закрита колонка не займає місця, і полотно розтягується
         let mut right_open = self.right_secs[usize::from(self.focus && !self.scene_mode)].iter().any(|b| *b);
         if !right_open {
@@ -1286,6 +1336,7 @@ impl App {
         if self.st.words_pending() {
             ctx.request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 150 }));
         }
+        self.track_draft(ctx);
     }
 
     /// Клавіші: Ctrl+Enter — надіслати й перейти далі, Ctrl+S — зберегти, F2 — «Фокус», стрілки вгору/вниз — між рядками (поки не набирається текст).
@@ -7621,6 +7672,18 @@ mod ui_tests {
         let mut ev = vec![key(egui::Modifiers::CTRL)];
         add_missing_ge(&mut ev);
         assert_eq!(ev.len(), 1, "швидка клавіша не вводить літер");
+        // AltGr+G (Windows: Ctrl+Alt) дає «ґ», коли текст не прийшов
+        let altgr = |shift: bool| egui::Event::Key { key: egui::Key::G, physical_key: Some(egui::Key::G), pressed: true, repeat: false, modifiers: egui::Modifiers { ctrl: true, alt: true, shift, ..Default::default() } };
+        let mut ev = vec![altgr(false)];
+        add_missing_ge(&mut ev);
+        assert!(matches!(ev.last(), Some(egui::Event::Text(t)) if t == "ґ"));
+        let mut ev = vec![altgr(true)];
+        add_missing_ge(&mut ev);
+        assert!(matches!(ev.last(), Some(egui::Event::Text(t)) if t == "Ґ"));
+        // звичайне Ctrl+G літери не вводить
+        let mut ev = vec![egui::Event::Key { key: egui::Key::G, physical_key: Some(egui::Key::G), pressed: true, repeat: false, modifiers: egui::Modifiers::CTRL }];
+        add_missing_ge(&mut ev);
+        assert_eq!(ev.len(), 1);
     }
 
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).
@@ -7692,6 +7755,42 @@ mod ui_tests {
         assert!(h.state().st.scene_view(f, r).is_some(), "перейшли до сцени");
         assert!(h.query_by_label_contains("Цей рядок не належить сцені").is_none());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Чернетка — це недіслане, що лишилось у рядку: набране в полі не губиться, коли перейшли до іншого рядка чи в іншій режим, і повертається при поверненні.
+    #[test]
+    fn unsent_text_stays_as_a_draft_when_the_row_is_left() {
+        let data = game("drafts");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.get_by_label("Переклад").click();
+        h.run();
+        h.get_by_label("Переклад").type_text("Недописаний переклад");
+        h.run();
+        assert_eq!(h.state().st.target_of(0, 0), "", "поки пишемо, у проєкті ще нічого");
+        // перейшли до іншого рядка: набране стало чернеткою, а не зникло
+        h.state_mut().st.row = Some(1);
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.target_of(0, 0), "Недописаний переклад");
+        assert_eq!(h.state().st.row_view(0, 0).2, RowStatus::Draft, "це чернетка, а не надісланий переклад");
+        assert_eq!(h.state().st.progress().sent, 0, "нічого не надіслано");
+        // повернулись: поле показує те саме
+        h.state_mut().st.row = Some(0);
+        h.run();
+        h.run();
+        assert_eq!(h.get_by_label("Переклад").value().unwrap_or_default(), "Недописаний переклад");
+        // те саме при виході з режиму «Редагування»
+        h.get_by_label("Переклад").type_text(" ще");
+        h.run();
+        h.state_mut().focus = false;
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.target_of(0, 0), "Недописаний переклад ще");
     }
 
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.

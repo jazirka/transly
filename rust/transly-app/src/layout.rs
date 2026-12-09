@@ -2667,6 +2667,7 @@ impl App {
                 self.st.row = Some(r);
                 self.draft = self.st.target_of(f, r);
                 self.draft_for = Some((f, r));
+                self.dr_edit = false;
                 self.cell_edit = Some((f, r));
                 self.cell_focus = true;
             }
@@ -2683,6 +2684,7 @@ impl App {
                         if let Some(nr) = self.st.row {
                             self.draft = self.st.target_of(cf, nr);
                             self.draft_for = Some((cf, nr));
+                            self.dr_edit = false;
                             self.cell_edit = Some((cf, nr));
                             self.cell_focus = true;
                         }
@@ -3196,6 +3198,14 @@ impl App {
         if self.draft_for != Some((f, r)) {
             self.draft = self.st.target_of(f, r);
             self.draft_for = Some((f, r));
+        }
+        // поле належить цьому рядку: недіслане набране стане його чернеткою (див. `App::flush_draft`)
+        if !self.dr_edit || self.dr != Some((f, r)) {
+            self.dr = Some((f, r));
+            self.dr_edit = true;
+            self.dr_loaded = self.draft.clone();
+            self.dr_prev = self.draft.clone();
+            self.dr_touch = None;
         }
         let name = self.st.file_names().get(f).cloned().unwrap_or_default().trim_end_matches(".json").to_string();
         let (src, _tgt, st) = self.st.row_view(f, r);

@@ -3261,7 +3261,9 @@ impl App {
                 });
                 for (lang, text) in self.st.references_of(f, r) {
                     ui.add_space(10.0);
-                    let g = spaced(ui, &format!("Довідка · {lang}"), 12.0, MUTE, 0.04);
+                    // скільки знаків вжито в довідковому перекладі: з нею порівнюють довжину власного (інші мови мають свої обмеження рядка)
+                    let n = text.chars().count();
+                    let g = spaced(ui, &format!("Довідка · {lang} · {n} зн."), 12.0, MUTE, 0.04);
                     ui.label(egui::WidgetText::Galley(g));
                     ui.add_space(4.0);
                     egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {

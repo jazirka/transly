@@ -2458,6 +2458,11 @@ impl App {
                     let rect = Rect::from_min_size(pos2(origin.x, origin.y + y), vec2(w, h));
                     y += h;
                     let resp = ui.interact(rect, ui.id().with(("grow", r)), Sense::click());
+                    // правий клік: меню дій над виділеними рядками (чи над цим одним, якщо він не виділений)
+                    if ui.input(|i| i.pointer.button_clicked(egui::PointerButton::Secondary)) && ui.rect_contains_pointer(rect) && !self.any_dialog() {
+                        let rows: Vec<usize> = if self.checked.1.contains(&r) && self.checked.0 == f { self.checked.1.iter().copied().collect() } else { vec![r] };
+                        self.row_menu = Some((ui.input(|i| i.pointer.latest_pos()).unwrap_or(rect.center()), f, rows));
+                    }
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, match &ghost { Some(g) => format!("{src} — підказка: {}", g.text), None => format!("{src} — {tgt}") }));
                     let body = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - 1.0));
                     if sel {

@@ -3201,6 +3201,31 @@ impl AppState {
         if sc.key == Some((f, self.rev)) { sc.found.clone() } else { Vec::new() }
     }
 
+    /// Текст рядків для буфера обміну (лише Rust-версія): `kind` — 0 оригінали, 1 переклади, 2 пари «оригінал → переклад», 3 таблиця з табуляціями (№, ключ, оригінал, переклад),
+    /// 4 для перевірки штучним інтелектом (інструкція й нумерований список). Порядок — як у списку рядків.
+    pub fn rows_export(&self, f: usize, rows: &[usize], kind: u8) -> String {
+        let flat = |s: &str| s.replace(['\t', '\r'], " ").replace('\n', " / ");
+        let mut rows: Vec<usize> = rows.to_vec();
+        rows.sort_by_key(|r| self.visible_pos(f, *r).unwrap_or(usize::MAX));
+        let (sl, tl) = self.project.as_ref().map_or(("EN".to_string(), "UK".to_string()), |p| (p.source_lang.to_uppercase(), p.target_lang.to_uppercase()));
+        let mut out = String::new();
+        if kind == 4 {
+            out.push_str(&format!("Перевір пунктуацію, орфографію й узгодженість перекладу ({tl}) з оригіналом ({sl}). Керівні коди гри (наприклад \\C[2], \\N[1]) не чіпай. Для кожного рядка поверни номер і виправлений переклад, а якщо все добре, напиши «ок».\n\n"));
+        }
+        for (n, r) in rows.iter().enumerate() {
+            let src = self.source_of(f, *r);
+            let tgt = self.target_of(f, *r);
+            match kind {
+                0 => out.push_str(&format!("{}\n", flat(&src))),
+                1 => out.push_str(&format!("{}\n", flat(&tgt))),
+                2 => out.push_str(&format!("{} → {}\n", flat(&src), if tgt.is_empty() { "—".to_string() } else { flat(&tgt) })),
+                3 => out.push_str(&format!("{}\t{}\t{}\t{}\n", r + 1, self.key_of(f, *r), flat(&src), flat(&tgt))),
+                _ => out.push_str(&format!("{}. [{sl}] {}\n   [{tl}] {}\n", n + 1, src.replace('\n', "\n   "), if tgt.is_empty() { "—".to_string() } else { tgt.replace('\n', "\n   ") })),
+            }
+        }
+        out
+    }
+
     /// Приймає підказки файлу з довірою від `min` відсотків одним записом журналу: рядки стають чернетками, «Скасувати» повертає. Повертає, скільки заповнено.
     pub fn accept_hints(&mut self, f: usize, min: i64) -> usize {
         let picked: Vec<(usize, Ghost)> = self.hint_rows(f).into_iter().filter(|(_, g)| g.trust() >= min).collect();

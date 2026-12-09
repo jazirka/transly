@@ -199,6 +199,8 @@ struct App {
     scene_mode: bool,
     keep_edit: Option<(String, String)>,
     typo_edit: Option<transly_core::qarules::Typo>,
+    /// Меню правого кліка на рядках: де показати, у якому файлі й для яких рядків (виділених чи одного).
+    row_menu: Option<(egui::Pos2, usize, Vec<usize>)>,
     /// Чернетка в редагуванні: рядок, якому належить текст у полі, що було завантажено, що було минулого кадру й коли текст останній раз міняли.
     dr: Option<(usize, usize)>,
     dr_loaded: String,
@@ -473,7 +475,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -774,6 +776,60 @@ fn cfg_row(ui: &mut egui::Ui, icon: &str, title: &str, sub: &str, on: bool) -> (
 }
 
 impl App {
+    /// Меню правого кліка на рядках: копіювання (оригінали, переклади, пари, таблиця, для перевірки ШІ) і масові дії над тими самими рядками.
+    fn row_menu_ui(&mut self, ctx: &egui::Context) {
+        let Some((pos, f, rows)) = self.row_menu.clone() else { return };
+        let n = rows.len();
+        let mut act: Option<u8> = None;
+        let area = egui::Area::new(egui::Id::new("row-menu")).order(egui::Order::Foreground).fixed_pos(pos).constrain(true).show(ctx, |ui| {
+            egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0_f32, EDGE)).corner_radius(CornerRadius::same(R3)).shadow(ctx.style().visuals.popup_shadow).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
+                menu_style(ui);
+                ui.set_min_width(300.0);
+                inbox_head(ui, &format!("{} {}", n, transly_core::plural::plural_form(n as i64, ["рядок", "рядки", "рядків"])));
+                let copies = ["Копіювати оригінали", "Копіювати переклади", "Копіювати пари: оригінал → переклад", "Копіювати як таблицю (№, ключ, оригінал, переклад)", "Копіювати для перевірки штучним інтелектом"];
+                for (i, label) in copies.iter().enumerate() {
+                    if mi(ui, *label, true).clicked() {
+                        act = Some(i as u8);
+                    }
+                }
+                menu_sep(ui);
+                for (i, label) in ["Надіслати", "Вичитати", "Підставити з пам’яті"].iter().enumerate() {
+                    if mi(ui, *label, true).clicked() {
+                        act = Some(10 + i as u8);
+                    }
+                }
+                menu_sep(ui);
+                if mi(ui, "Зняти виділення", n > 1 || !self.checked.1.is_empty()).clicked() {
+                    act = Some(20);
+                }
+            });
+        });
+        let outside = ctx.input(|i| i.pointer.any_pressed()) && !area.response.contains_pointer();
+        if act.is_some() || outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.row_menu = None;
+        }
+        match act {
+            Some(k @ 0..=4) => {
+                let text = self.st.rows_export(f, &rows, k);
+                ctx.copy_text(text);
+                self.message = format!("Скопійовано: {} {}", n, transly_core::plural::plural_form(n as i64, ["рядок", "рядки", "рядків"]));
+            }
+            Some(10) | Some(11) => {
+                let set: std::collections::HashSet<usize> = rows.iter().copied().collect();
+                self.message = self.st.bulk_rows(f, &set, act == Some(11));
+                self.checked.1.clear();
+                self.draft_for = None;
+            }
+            Some(12) => {
+                let set: std::collections::HashSet<usize> = rows.iter().copied().collect();
+                self.message = self.st.bulk_memory(f, &set);
+                self.checked.1.clear();
+            }
+            Some(20) => self.checked.1.clear(),
+            _ => {}
+        }
+    }
+
     /// Записує недіслане набране в полі редагування чернеткою рядка (стан «чернетка»), якщо воно відрізняється від завантаженого і збереженого досі.
     fn flush_draft(&mut self) {
         if !self.dr_edit {
@@ -1337,6 +1393,7 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 150 }));
         }
         self.track_draft(ctx);
+        self.row_menu_ui(ctx);
     }
 
     /// Клавіші: Ctrl+Enter — надіслати й перейти далі, Ctrl+S — зберегти, F2 — «Фокус», стрілки вгору/вниз — між рядками (поки не набирається текст).
@@ -7791,6 +7848,39 @@ mod ui_tests {
         h.run();
         h.run();
         assert_eq!(h.state().st.target_of(0, 0), "Недописаний переклад ще");
+    }
+
+    /// Правий клік на виділених рядках таблиці відкриває меню копіювання й масових дій над ними; текст для буфера має потрібний вигляд.
+    #[test]
+    fn a_right_click_on_selected_rows_offers_copying_them() {
+        let data = game("rowmenu");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.edit(0, 0, "Герой");
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.state_mut().checked = (0, [0usize].into_iter().collect());
+        h.run();
+        let p = center_of(&h, "Вибрати рядок 1");
+        let at = egui::pos2(p.x + 300.0, p.y);
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+        h.run();
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+        h.run();
+        h.run();
+        h.get_by_label("Копіювати для перевірки штучним інтелектом");
+        h.get_by_label("Копіювати як таблицю (№, ключ, оригінал, переклад)");
+        let st = &h.state().st;
+        let rows = [0usize, 1];
+        assert_eq!(st.rows_export(0, &rows, 0), "Hero\nBrave\n");
+        assert_eq!(st.rows_export(0, &rows, 1), "Герой\n\n");
+        assert_eq!(st.rows_export(0, &rows, 2), "Hero → Герой\nBrave → —\n");
+        let table = st.rows_export(0, &rows, 3);
+        assert!(table.starts_with("1\t") && table.contains("\tHero\tГерой\n") && table.lines().count() == 2, "{table}");
+        let ai = st.rows_export(0, &rows, 4);
+        assert!(ai.starts_with("Перевір пунктуацію") && ai.contains("1. [EN] Hero\n   [UK] Герой") && ai.contains("2. [EN] Brave\n   [UK] —"), "{ai}");
     }
 
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.

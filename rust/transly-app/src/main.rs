@@ -947,15 +947,18 @@ impl App {
             let (pick, go) = cfg_row(ui, ic, name, sub, self.run_cfg == i);
             if pick {
                 self.run_cfg = i;
+                ui.memory_mut(|m| m.close_popup());
             }
             if go {
                 self.run_cfg = i;
                 run = Some(i);
+                ui.memory_mut(|m| m.close_popup());
             }
         }
         menu_sep(ui);
         if inbox_item(ui, None, "Налаштувати збірку…", "").clicked() {
             self.build_win = Some(self.st.build_defaults());
+            ui.memory_mut(|m| m.close_popup());
         }
         if run.is_some() {
             self.run_selected();
@@ -1276,6 +1279,12 @@ impl App {
     fn frame_inner(&mut self, ctx: &egui::Context) {
         theme::sync_weights(ctx);
         // рядок, з якого пішли, чи режим, який покинули: недіслане набране лишається чернеткою (поле нижче перезавантажиться зі збереженого)
+        if let Some(msg) = self.st.poll_build() {
+            self.message = msg;
+        }
+        if self.st.building() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 100 }));
+        }
         if self.dr_edit && (self.draft_for != self.dr || self.st.file.zip(self.st.row) != self.dr || !(self.focus && !self.scene_mode)) {
             self.flush_draft();
         }
@@ -2008,6 +2017,9 @@ impl App {
         if self.upd.rx.is_some() {
             items.push(ToastItem { text: "Оновлюю застосунок: завантажую нову збірку, проєкт буде збережено".into(), age: 0.0, life: f32::INFINITY, undoable: false, busy: true });
         }
+        if self.st.building() {
+            items.push(ToastItem { text: "Збірка триває: готую переклад для гри, можна працювати далі".into(), age: 0.0, life: f32::INFINITY, undoable: false, busy: true });
+        }
         if self.st.syncing() {
             items.push(ToastItem { text: "Синхронізація: обмін змінами з іншими".into(), age: 0.0, life: f32::INFINITY, undoable: false, busy: true });
         }
@@ -2448,6 +2460,7 @@ impl App {
                 self.st.set_game_exe(&p);
             }
         }
+        self.flush_draft();
         self.message = if self.run_cfg == 1 {
             self.st.play_game().unwrap_or_else(|e| e)
         } else {
@@ -3750,7 +3763,8 @@ impl App {
             });
         });
         if go {
-            self.message = self.st.build_with(&c).unwrap_or_else(|e| e);
+            self.flush_draft();
+            self.message = self.st.start_build(c, state::AfterBuild::Nothing).unwrap_or_else(|e| e);
             self.build_win = None;
         } else if close || !open {
             self.build_win = None;
@@ -8103,6 +8117,31 @@ mod ui_tests {
         let pop = h.state().term_pop.clone().expect("вікно терміна з готовою парою");
         assert_eq!((pop.en.as_str(), pop.uk.as_str()), ("take", "зніми"));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// «Зібрати» у вікні збірки не завмирає інтерфейс: одразу «Збираю переклад…» і запис у фоні, потім підсумок у повідомленні.
+    #[test]
+    fn the_build_dialog_starts_a_background_build_and_reports_when_done() {
+        let data = game("bgdialog");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.submit(0, 0, "Герой").unwrap();
+        app.build_win = Some(app.st.build_defaults());
+        let mut h = harness(app);
+        h.run();
+        h.get_by_label("Зібрати").click();
+        h.run_steps(2);
+        assert!(h.state().message.starts_with("Збираю переклад") || h.state().message.starts_with("Збірка:"), "{}", h.state().message);
+        assert!(h.state().build_win.is_none(), "вікно закрилось одразу");
+        for _ in 0..400 {
+            if h.state().message.starts_with("Збірка: записано") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            h.run_steps(2);
+        }
+        assert!(h.state().message.starts_with("Збірка: записано 1 файлів"), "{}", h.state().message);
+        assert!(!h.state().st.building());
     }
 
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.

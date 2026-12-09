@@ -1865,6 +1865,7 @@ impl App {
                                 self.st.set_game_exe(&p);
                             }
                         }
+                        self.flush_draft();
                         self.message = self.st.play_from(f, r, true).unwrap_or_else(|e| e);
                     }
                 });

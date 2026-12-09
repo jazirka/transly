@@ -126,6 +126,25 @@ pub fn remove_term_in(terms: &mut Vec<Value>, deleted: &mut Option<Map<String, V
     true
 }
 
+/// Забороняє переклад `bad` для терміна `en` (`ban` у записі). `Some(true)` — додано, `Some(false)` — вже було, `None` — терміна нема.
+pub fn ban_translation_in(terms: &mut [Value], en: &str, bad: &str, now: i64) -> Option<bool> {
+    let k = key_of(en);
+    let bad = normalize_gap(bad);
+    let t = terms.iter_mut().find(|t| term_en(t) == k)?.as_object_mut()?;
+    let mut list: Vec<String> = t.get("ban").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    if bad.is_empty() || list.iter().any(|x| key_of(x) == key_of(&bad)) {
+        return Some(false);
+    }
+    list.push(bad);
+    t.insert("ban".into(), json!(list));
+    t.insert("mt".into(), json!(now));
+    Some(true)
+}
+
+pub fn ban_translation(saved: &mut SavedProject, en: &str, bad: &str, now: i64) -> Option<bool> {
+    ban_translation_in(&mut saved.terms, en, bad, now)
+}
+
 pub fn save_term(saved: &mut SavedProject, form: &TermForm, now: i64, was: Option<&str>) -> Option<SaveResult> {
     save_term_in(&mut saved.terms, &mut saved.deleted_terms, form, now, was)
 }

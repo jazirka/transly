@@ -196,7 +196,7 @@ pub fn terms_from_table(rows: &[Vec<String>], now: i64, qa: bool) -> TermTable {
             }
             continue;
         }
-        let mut t = GlossaryTerm { en: e, uk: variants[0].clone(), alt: None, qa: None, mt: now, note: None, gender: None, kind: None };
+        let mut t = GlossaryTerm { en: e, uk: variants[0].clone(), alt: None, qa: None, mt: now, note: None, gender: None, kind: None, ban: None };
         if variants.len() > 1 {
             let first = norm(&variants[0]);
             let mut seen: HashSet<&str> = HashSet::new();

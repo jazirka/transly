@@ -216,6 +216,14 @@ pub fn check(unit: &UnitLike, target: &str, opts: &QaOptions) -> Vec<Issue> {
             let all: Vec<&str> = std::iter::once(t.uk.as_str()).chain(alt.iter().map(|s| s.as_str())).collect();
             out.push(Issue::new("term", Severity::Warn, IssueCat::Term, format!("Термін «{}» має бути «{}» за глосарієм", t.en, all.join("» або «"))));
         }
+        // заборонений переклад: слово оригіналу є, а в перекладі стоїть те, що для нього заборонили
+        if let Some(ban) = t.ban.as_deref().filter(|b| !b.is_empty()) {
+            if has_term_in(&source_text, &t.en) {
+                if let Some(bad) = ban.iter().find(|b| !crate::termmatch::term_ranges_in_target(target, b, &[]).is_empty()) {
+                    out.push(Issue::new("term-ban", Severity::Warn, IssueCat::Term, format!("Для «{}» заборонено переклад «{}»: у глосарії «{}»", t.en, bad, t.uk)));
+                }
+            }
+        }
     }
     if let Some(rules) = &opts.rules {
         out.extend(run_rules(&unit.source, target, rules, unit.kind.as_deref()));

@@ -207,7 +207,10 @@ struct App {
     /// Виділене в полі перекладу: (файл, рядок, текст).
     tr_sel: Option<(usize, usize, String)>,
     term_menu: Option<(egui::Pos2, String, String)>,
+    /// Слово під вказівником у клітинці таблиці, на якому відкрили меню рядка: його пара для пунктів про термін.
+    row_menu_term: Option<(String, String)>,
     term_pop: Option<terms_ui::TermPop>,
+    term_card: Option<terms_ui::TermCard>,
     /// Чернетка в редагуванні: рядок, якому належить текст у полі, що було завантажено, що було минулого кадру й коли текст останній раз міняли.
     dr: Option<(usize, usize)>,
     dr_loaded: String,
@@ -482,7 +485,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, term_pop: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -788,10 +791,18 @@ impl App {
         let Some((pos, f, rows)) = self.row_menu.clone() else { return };
         let n = rows.len();
         let mut act: Option<u8> = None;
+        let term_pair = self.row_menu_term.clone();
         let area = egui::Area::new(egui::Id::new("row-menu")).order(egui::Order::Foreground).fixed_pos(pos).constrain(true).show(ctx, |ui| {
             egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0_f32, EDGE)).corner_radius(CornerRadius::same(R3)).shadow(ctx.style().visuals.popup_shadow).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
                 menu_style(ui);
                 ui.set_min_width(300.0);
+                if let Some((en, uk)) = &term_pair {
+                    let a = self.term_menu_items(ui, en, uk);
+                    if a != 0 {
+                        act = Some(30 + a);
+                    }
+                    menu_sep(ui);
+                }
                 inbox_head(ui, &format!("{} {}", n, transly_core::plural::plural_form(n as i64, ["рядок", "рядки", "рядків"])));
                 let copies = ["Копіювати оригінали", "Копіювати переклади", "Копіювати пари: оригінал → переклад", "Копіювати як таблицю (№, ключ, оригінал, переклад)", "Копіювати для перевірки штучним інтелектом"];
                 for (i, label) in copies.iter().enumerate() {
@@ -814,8 +825,13 @@ impl App {
         let outside = ctx.input(|i| i.pointer.any_pressed()) && !area.response.contains_pointer();
         if act.is_some() || outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.row_menu = None;
+            self.row_menu_term = None;
         }
         match act {
+            Some(k @ 31..=35) => {
+                let (en, uk) = term_pair.unwrap_or_default();
+                self.term_act(k - 30, en, uk);
+            }
             Some(k @ 0..=4) => {
                 let text = self.st.rows_export(f, &rows, k);
                 ctx.copy_text(text);
@@ -1404,6 +1420,7 @@ impl App {
         self.term_keys(ctx);
         self.term_menu_ui(ctx);
         self.term_pop_ui(ctx);
+        self.term_card_ui(ctx);
     }
 
     /// Клавіші: Ctrl+Enter — надіслати й перейти далі, Ctrl+S — зберегти, F2 — «Фокус», стрілки вгору/вниз — між рядками (поки не набирається текст).
@@ -7775,9 +7792,9 @@ mod ui_tests {
         assert_eq!(got, format!("{ascii}ґанок Ґуґл єїі"), "текст із «ґ» потрапив у поле (звичайний: {ascii:?})");
     }
 
-    /// Наведення на підкреслений термін в оригіналі швидко показує його переклад із глосарія.
+    /// Наведення на підкреслений термін в оригіналі швидко показує картку: переклад, скільки рядків вживають слово й дії «Змінити» та «Не термін тут».
     #[test]
-    fn hovering_a_glossary_word_in_the_source_shows_its_translation_quickly() {
+    fn hovering_a_glossary_word_in_the_source_shows_a_card_with_actions() {
         let base = std::env::temp_dir().join(format!("transly-ui-termtip-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let data = base.join("MyGame").join("data");
@@ -7794,7 +7811,18 @@ mod ui_tests {
         let b = h.get_by_label("Death mask [torso]").bounding_box().unwrap();
         h.input_mut().events.push(egui::Event::PointerMoved(pos2(b.x0 as f32 + 20.0, ((b.y0 + b.y1) / 2.0) as f32)));
         h.run_steps(40);
-        assert!(h.query_by_label("Глосарій: Death mask → Маска смерті").is_some(), "підказка з'явилась");
+        assert!(h.query_by_label("Death mask → Маска смерті").is_some(), "картка з'явилась");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("29-term-card.png")).unwrap();
+        }
+        assert!(h.query_by_label_contains("Використано у 1 рядку").is_some());
+        // «Не термін тут»: слово більше не підкреслене в цьому рядку
+        assert!(!h.state().st.source_marks(0, 0).is_empty());
+        h.get_by_label("Не термін тут").click();
+        h.run_steps(6);
+        assert!(h.state().st.source_marks(0, 0).is_empty(), "виняток для цього рядка");
+        assert!(h.state().message.starts_with("Готово"), "{}", h.state().message);
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -7936,8 +7964,7 @@ mod ui_tests {
             h.render().unwrap().save(dir.join("29-term-pop.png")).unwrap();
         }
         press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
-        h.run();
-        h.run();
+        h.run_steps(6);
         assert!(h.state().term_pop.is_none());
         assert!(h.state().message.starts_with("Додано термін. «Hero → Лицар»: у проєкті 1 рядок із цим словом"), "{}", h.state().message);
         assert!(h.state().st.terms().iter().any(|t| t.en == "Hero" && t.uk == "Лицар"));
@@ -7947,9 +7974,135 @@ mod ui_tests {
         h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
         h.run();
         h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
-        h.run();
-        h.run();
+        h.run_steps(6);
         assert!(h.query_by_label_contains("Змінити термін «Hero»").is_some() && h.query_by_label_contains("Видалити термін «Hero»").is_some());
+    }
+
+    /// Під полем перекладу чипи термінів оригіналу, яких у перекладі ще нема: Alt+цифра вставляє переклад терміна на місце курсора.
+    #[test]
+    fn alt_digits_insert_the_terms_of_the_source_at_the_cursor() {
+        let base = std::env::temp_dir().join(format!("transly-ui-termchips-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Death mask torso","nickname":"","profile":"","note":""}]"#).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.add_term("Death mask", "Маска смерті");
+        app.st.add_term("torso", "тулуб");
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        assert!(h.query_by_label_contains("Вставити «Маска смерті» (Alt+1)").is_some() && h.query_by_label_contains("Вставити «тулуб» (Alt+2)").is_some());
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("29-term-chips.png")).unwrap();
+        }
+        h.get_by_label("Переклад").click();
+        h.run();
+        h.get_by_label("Переклад").type_text("Це ");
+        h.run();
+        press(&mut h, egui::Modifiers::ALT, egui::Key::Num1);
+        h.run();
+        h.run();
+        assert_eq!(h.state().draft, "Це Маска смерті", "вставлено на місце курсора");
+        // перший чип зник (термін уже в перекладі), другий став першим
+        assert!(h.query_by_label_contains("Вставити «Маска смерті»").is_none());
+        press(&mut h, egui::Modifiers::ALT, egui::Key::Num1);
+        h.run();
+        h.run();
+        assert_eq!(h.state().draft, "Це Маска смерті тулуб");
+        assert!(h.query_by_label_contains("Вставити «").is_none(), "усе вставлено: чипів нема");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Правий клік на слові оригіналу в клітинці таблиці додає до меню рядка пункти про термін; заборонений переклад потрапляє в запис і в QA.
+    #[test]
+    fn a_word_in_a_table_cell_offers_term_actions_and_a_translation_can_be_banned() {
+        let base = std::env::temp_dir().join(format!("transly-ui-termcell-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Death mask","nickname":"","profile":"","note":""}]"#).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let row = h.get_by_label_contains("Death mask").bounding_box().unwrap();
+        let y = ((row.y0 + row.y1) / 2.0) as f32;
+        let mut found = false;
+        let mut x = row.x0 as f32 + 20.0;
+        while x < row.x1 as f32 {
+            let at = egui::pos2(x, y);
+            h.input_mut().events.push(egui::Event::PointerMoved(at));
+            h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+            h.run();
+            h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+            h.run();
+            if h.state().row_menu_term.is_some() {
+                found = true;
+                break;
+            }
+            press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+            h.run();
+            x += 8.0;
+        }
+        assert!(found, "слово під вказівником знайдено в клітинці");
+        let (en, _) = h.state().row_menu_term.clone().unwrap();
+        assert!(en == "Death" || en == "mask", "{en}");
+        h.run();
+        assert!(h.query_by_label_contains(&format!("Додати термін «{en}»")).is_some());
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+        h.run();
+        // заборона: потрібен запис; з перекладом, що став забороненим, QA попереджає
+        assert!(h.state_mut().st.ban_term_translation("Death mask", "Посмертна маска").contains("Спершу додайте"));
+        h.state_mut().st.add_term("Death mask", "Маска смерті");
+        assert!(h.state_mut().st.ban_term_translation("Death mask", "Посмертна маска").starts_with("Додано заборону"));
+        assert!(h.state_mut().st.ban_term_translation("Death mask", "посмертна маска").contains("уже заборонено"));
+        let issues = h.state().st.issues(0, 0, "Посмертна маска");
+        assert!(issues.iter().any(|i| i.key == "term-ban"), "{issues:?}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Слово, яке вже багато разів перекладене однаково, позначене крапкою-кандидатом; клік відкриває вікно терміна з готовою парою.
+    #[test]
+    fn a_word_translated_the_same_many_times_is_offered_as_a_term() {
+        let base = std::env::temp_dir().join(format!("transly-ui-termcand-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let things = [("ring", "каблучку"), ("hat", "капелюх"), ("cloak", "плащ"), ("boots", "чоботи"), ("gloves", "рукавички"), ("belt", "пояс"), ("scarf", "шарф"), ("mask", "маску"), ("cape", "накидку"), ("shoe", "черевик")];
+        let items: Vec<String> = things.iter().enumerate().map(|(i, (t, _))| format!(r#"{{"id":{},"name":"Thing {}","description":"Take the {t} off","note":""}}"#, i + 1, i + 1)).collect();
+        std::fs::write(data.join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        for r in 0..app.st.row_count(0) {
+            let src = app.st.source_of(0, r);
+            if let Some(t) = src.strip_prefix("Take the ").and_then(|x| x.strip_suffix(" off")) {
+                let uk = things.iter().find(|(e, _)| *e == t).unwrap().1;
+                app.st.submit(0, r, &format!("Зніми {uk}")).unwrap();
+            }
+        }
+        warm_usage(&app);
+        let ring = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Take the ring off").unwrap();
+        app.st.row = Some(ring);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("29-term-candidate.png")).unwrap();
+        }
+        h.get_by_label("Додати термін «take» → «зніми»").click();
+        h.run();
+        let pop = h.state().term_pop.clone().expect("вікно терміна з готовою парою");
+        assert_eq!((pop.en.as_str(), pop.uk.as_str()), ("take", "зніми"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.

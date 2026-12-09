@@ -2461,7 +2461,27 @@ impl App {
                     // правий клік: меню дій над виділеними рядками (чи над цим одним, якщо він не виділений)
                     if ui.input(|i| i.pointer.button_clicked(egui::PointerButton::Secondary)) && ui.rect_contains_pointer(rect) && !self.any_dialog() {
                         let rows: Vec<usize> = if self.checked.1.contains(&r) && self.checked.0 == f { self.checked.1.iter().copied().collect() } else { vec![r] };
-                        self.row_menu = Some((ui.input(|i| i.pointer.latest_pos()).unwrap_or(rect.center()), f, rows));
+                        let p = ui.input(|i| i.pointer.latest_pos()).unwrap_or(rect.center());
+                        // слово під вказівником в оригіналі чи перекладі дає пункти про термін
+                        self.row_menu_term = None;
+                        if rows.len() == 1 {
+                            let ty = rect.top() + 15.0 - lh / 2.0;
+                            let word_in = |g: &egui::Galley, at: egui::Pos2| {
+                                let i = g.cursor_from_pos(p - at).ccursor.index;
+                                crate::terms_ui::word_around(g.text(), i).map(|(a, b)| g.text().chars().skip(a).take(b - a).collect::<String>())
+                            };
+                            let (sx, tx) = (rect.left() + xs[4], rect.left() + xs[5]);
+                            if src_icons.is_empty() && p.x >= sx && p.x < sx + src_w {
+                                if let Some(w) = word_in(&gsrc, pos2(sx + 8.0, ty)) {
+                                    self.row_menu_term = Some(self.st.pair_for_word(f, r, Some(&w), None));
+                                }
+                            } else if let (true, Some(g)) = (tgt_icons.is_empty() && !is_edit && ghost.is_none() && !tgt.is_empty() && p.x >= tx && p.x < tx + tr_w, gtgt.as_ref()) {
+                                if let Some(w) = word_in(g, pos2(tx + 8.0, ty)) {
+                                    self.row_menu_term = Some(self.st.pair_for_word(f, r, None, Some(&w)));
+                                }
+                            }
+                        }
+                        self.row_menu = Some((p, f, rows));
                     }
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, match &ghost { Some(g) => format!("{src} — підказка: {}", g.text), None => format!("{src} — {tgt}") }));
                     let body = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - 1.0));
@@ -3303,6 +3323,7 @@ impl App {
                 let ghost = if self.draft.trim().is_empty() { self.st.ghost_of(f, r) } else { None };
                 // поле перекладу: рамка 12, нижня панель 49
                 let mut dst_at: Option<(egui::Pos2, std::sync::Arc<egui::Galley>)> = None;
+                let mut tr_te_id: Option<egui::Id> = None;
                 // примара: поле стає пунктирною «пропозицією» (рамку малюємо штрихами після поля)
                 // головний рядок копій: поле з рамкою кольору теми й куточком «★ ГОЛОВНИЙ» (видно, що це зразок для копій)
                 let main_copies = self.st.copies_info(f, r).filter(|c| c.is_main);
@@ -3341,6 +3362,7 @@ impl App {
                         self.tr_sel = sel.filter(|s| !s.trim().is_empty()).map(|s| (f, r, s));
                     }
                     let te = teo.response;
+                    tr_te_id = Some(te.id);
                     if te.secondary_clicked() {
                         if self.tr_sel.as_ref().is_none_or(|(tf, tr, _)| (*tf, *tr) != (f, r)) {
                             // без виділення — слово під вказівником
@@ -3448,6 +3470,9 @@ impl App {
                 if out.inner {
                     ui.painter().rect_stroke(out.response.rect, CornerRadius::same(CARD_R), Stroke::new(1.0_f32, accent()), StrokeKind::Inside);
                 }
+                if let Some(id) = tr_te_id {
+                    self.term_chips(ui, f, r, id, out.inner);
+                }
                 if let Some(c) = &main_copies {
                     // куточок на верхній рамці, праворуч: «★ ГОЛОВНИЙ · 5»
                     let g = ui.painter().layout_no_wrap(format!("★ ГОЛОВНИЙ · {}", c.others), ipw(10.5, 700), accent_text());
@@ -3459,12 +3484,17 @@ impl App {
                 if let Some((sp, sg)) = &src_at {
                     let src_text = self.st.source_of(f, r);
                     let terms = self.st.terms();
+                    let mut hovered_term: Option<(String, Rect)> = None;
                     for (k, (a, b, ti)) in self.st.source_marks(f, r).into_iter().enumerate() {
                         let Some(t) = terms.get(ti) else { continue };
-                        let tip = format!("Глосарій: {} → {}", t.en, t.uk);
                         for (j, rc) in word_rects(&src_text, sg, *sp, (a, b)).iter().enumerate() {
-                            ui.interact(*rc, ui.id().with(("termtip", k, j)), Sense::hover()).on_hover_text(tip.clone());
+                            if ui.interact(*rc, ui.id().with(("termtip", k, j)), Sense::hover()).hovered() {
+                                hovered_term = Some((t.en.clone(), *rc));
+                            }
                         }
+                    }
+                    if let Some((en, rc)) = hovered_term {
+                        self.hover_term(ui.ctx(), &en, f, r, rc);
                     }
                 }
                 // вивчені пари (з автословника): тонка крапкова лінія під словом в оригіналі й під його відповідником у перекладі; наведення показує нитку між ними
@@ -3486,6 +3516,18 @@ impl App {
                         if hot {
                             if let (Some(a), Some(b)) = (srects.first(), drects.first()) {
                                 dotted_thread(ui.painter(), *a, *b, thin);
+                            }
+                        }
+                        // кандидат у глосарій: слово, що вже багато разів перекладене однаково (і яке ще не термін), позначене крапкою; клік додає
+                        if l.sure && l.rows >= crate::terms_ui::CANDIDATE_MIN_ROWS {
+                            if let Some(w) = srects.last() {
+                                let dot = Rect::from_center_size(pos2(w.right() + 1.0, w.top() + 3.0), vec2(12.0, 12.0));
+                                let resp = ui.interact(dot, ui.id().with(("cand", i)), Sense::click());
+                                ui.painter().circle_filled(dot.center(), if resp.hovered() { 4.0 } else { 3.0 }, accent());
+                                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Додати термін «{}» → «{}»", l.en, l.uk)));
+                                if resp.on_hover_text(format!("«{}» у вас уже {} разів перекладено як «{}». Клік: додати до глосарія", l.en, l.rows, l.uk)).clicked() {
+                                    self.open_term_pop(l.en.clone(), l.uk.clone());
+                                }
                             }
                         }
                     }

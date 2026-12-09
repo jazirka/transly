@@ -15,7 +15,7 @@ use transly_core::comments::{delete_comment, edit_comment, reply_to, resolve_thr
 use transly_core::workflow::add_comment;
 use transly_core::glossary::{prepare_text, term_ranges_in, Term};
 use transly_core::qa::{check, default_qa, Issue, UnitLike};
-use transly_core::termedit::{save_term, SaveResult, TermForm};
+use transly_core::termedit::{ban_translation, save_term, SaveResult, TermForm};
 use transly_core::readgame::read_game;
 use transly_core::rpgmaker::ExtractOptions;
 use transly_core::workflow::{edit, reconcile, submit, Stage, SubmitOptions, SubmitResult};
@@ -1630,6 +1630,62 @@ impl AppState {
         (all, diff)
     }
 
+    fn term_skip_key(&self, f: usize, r: usize, en: &str) -> Option<String> {
+        let v = self.views.get(f)?;
+        Some(format!("{}|{}|{}", v.name, v.units.get(r)?.key, en.trim().to_lowercase()))
+    }
+
+    /// Чи слово позначено «не термін тут» у цьому рядку (виняток зберігається локально, як відкладені пропозиції).
+    pub fn is_term_skipped(&self, f: usize, r: usize, en: &str) -> bool {
+        self.term_skip_key(f, r, en).is_some_and(|k| self.is_dismissed("termskip", &k))
+    }
+
+    /// «Не термін тут»: у цьому рядку слово не підкреслюється й QA не вимагає для нього переклад із глосарія.
+    pub fn skip_term_here(&mut self, f: usize, r: usize, en: &str) -> String {
+        let Some(k) = self.term_skip_key(f, r, en) else { return String::new() };
+        self.dismiss("termskip", &k);
+        self.rev += 1;
+        format!("Готово. «{}» у цьому рядку більше не вважається терміном", en.trim())
+    }
+
+    fn drop_skipped_terms(&self, f: usize, r: usize, v: &mut Vec<Issue>) {
+        v.retain(|i| {
+            if i.key != "term" && i.key != "term-ban" {
+                return true;
+            }
+            let en = i.message.split_once('«').and_then(|(_, t)| t.split_once('»')).map(|(en, _)| en.to_string());
+            !en.is_some_and(|en| self.is_term_skipped(f, r, &en))
+        });
+    }
+
+    /// Забороняє переклад `bad` для терміна `en`: QA підсвічує його в перекладах рядків із цим словом.
+    pub fn ban_term_translation(&mut self, en: &str, bad: &str) -> String {
+        let Some(p) = self.project.as_mut() else { return "Проєкт не відкрито".into() };
+        match ban_translation(p, en, bad.trim(), now_ms()) {
+            None => "Спершу додайте слово до глосарія, тоді його переклад можна заборонити".into(),
+            Some(false) => "Цей переклад уже заборонено".into(),
+            Some(true) => {
+                self.rev += 1;
+                self.dirty = true;
+                format!("Додано заборону. «{}» для «{}» тепер підсвічує QA", bad.trim(), en.trim())
+            }
+        }
+    }
+
+    /// Пара «слово → переклад» для слова з клітинки таблиці: зі слова оригіналу (`en`) переклад беремо з глосарія чи вивчених пар рядка,
+    /// зі слова перекладу (`uk`) — слово оригіналу тим самим шляхом. Чого не знайдено, те порожнє.
+    pub fn pair_for_word(&self, f: usize, r: usize, en: Option<&str>, uk: Option<&str>) -> (String, String) {
+        let terms = self.terms();
+        let low = |s: &str| s.trim().to_lowercase();
+        if let Some(en) = en {
+            let known = terms.iter().find(|t| low(&t.en) == low(en)).map(|t| t.uk.clone()).or_else(|| self.learned_threads(f, r, &self.target_of(f, r)).into_iter().find(|l| low(&l.en) == low(en)).map(|l| l.uk));
+            return (en.trim().to_string(), known.unwrap_or_default());
+        }
+        let uk = uk.unwrap_or_default();
+        let known = terms.iter().find(|t| low(&t.uk) == low(uk)).map(|t| t.en.clone()).or_else(|| self.learned_threads(f, r, &self.target_of(f, r)).into_iter().find(|l| low(&l.uk) == low(uk)).map(|l| l.en));
+        (known.unwrap_or_default(), uk.trim().to_string())
+    }
+
     /// Додає термін із редактора й розповідає про наслідки: скільки рядків мають слово й скільки з них перекладено інакше.
     pub fn add_term_from_editor(&mut self, en: &str, uk: &str) -> String {
         let (en, uk) = (en.trim(), uk.trim());
@@ -1724,7 +1780,7 @@ impl AppState {
             c.rev = self.rev;
         }
         if !c.by_term.contains_key(&t.en) {
-            let term = Term { en: t.en.clone(), uk: t.uk.clone(), alt: t.alt.clone(), qa: t.qa };
+            let term = Term { en: t.en.clone(), uk: t.uk.clone(), alt: t.alt.clone(), qa: t.qa, ban: t.ban.clone() };
             let u = c.index.as_ref().map(|(ix, pos)| transly_core::termusage::term_usage_at(ix, |at| pos.get(at).and_then(|&(f, r)| self.entry(f, r)).map(|e| e.target.as_str()), &term));
             if let Some(u) = u {
                 c.by_term.insert(t.en.clone(), UsageCounts { rows: u.rows.len(), main: u.main, alt: u.alt, other: u.other, none: u.none });
@@ -1826,6 +1882,9 @@ impl AppState {
         let p = prepare_text(&self.source_of(f, r));
         let mut out = Vec::new();
         for (i, t) in self.terms().iter().enumerate() {
+            if self.is_term_skipped(f, r, &t.en) {
+                continue;
+            }
             for (a, b) in term_ranges_in(&p, &t.en) {
                 out.push((a, b, i));
             }
@@ -1841,6 +1900,7 @@ impl AppState {
         if !text.is_empty() {
             v.extend(self.host.qa_issues(UnitLike::from(u).kind.as_deref(), &u.source, text));
         }
+        self.drop_skipped_terms(f, r, &mut v);
         v
     }
 
@@ -1952,6 +2012,7 @@ impl AppState {
         let Some(u) = self.unit(f, r) else { return Vec::new() };
         let mut all = check(&UnitLike::from(u), &e.target, qa);
         all.extend(self.host.qa_issues(UnitLike::from(u).kind.as_deref(), &u.source, &e.target));
+        self.drop_skipped_terms(f, r, &mut all);
         all.into_iter().map(|i| (i.message, i.severity == transly_core::qa::Severity::Bad)).collect()
     }
 
@@ -4839,7 +4900,7 @@ mod tests {
         assert_eq!(s.usage_line(&t), "1 рядок · 1 інакше");
         s.edit(0, 0, "Герой");
         assert_eq!(s.usage_line(&t), "1 рядок · усюди як у записі");
-        let none = transly_core::glossary::GlossaryTerm { en: "dragon".into(), uk: "дракон".into(), alt: None, qa: None, mt: 0, note: None, gender: None, kind: None };
+        let none = transly_core::glossary::GlossaryTerm { en: "dragon".into(), uk: "дракон".into(), alt: None, qa: None, mt: 0, note: None, gender: None, kind: None, ban: None };
         assert_eq!(s.usage_line(&none), "ще ніде не вживається");
         let _ = std::fs::remove_dir_all(&base);
     }

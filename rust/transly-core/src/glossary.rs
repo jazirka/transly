@@ -38,6 +38,9 @@ pub struct Term {
     /// false = лише підказка.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qa: Option<bool>,
+    /// Заборонені переклади слова: QA підсвічує їх у перекладі (лише Rust-версія; старий застосунок поле ігнорує).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ban: Option<Vec<String>>,
 }
 
 /// Запис глосарія. Імпортовані словники мають `qa: false`: допомагають, але не дають попереджень QA.
@@ -56,6 +59,8 @@ pub struct GlossaryTerm {
     pub gender: Option<TermGender>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ban: Option<Vec<String>>,
 }
 
 fn is_cyrillic(w: &str) -> bool {
@@ -512,7 +517,7 @@ pub fn parse_terms(text: &str) -> (Vec<Term>, usize) {
         let en = parts.first().map(|s| js::trim(s)).unwrap_or("");
         let uk = parts.get(1).map(|s| js::trim(s)).unwrap_or("");
         if !en.is_empty() && !uk.is_empty() {
-            terms.push(Term { en: en.to_string(), uk: uk.to_string(), alt: None, qa: None });
+            terms.push(Term { en: en.to_string(), uk: uk.to_string(), alt: None, qa: None, ban: None });
         } else {
             rejected += 1;
         }

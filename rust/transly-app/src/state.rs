@@ -1608,6 +1608,42 @@ impl AppState {
         self.project.as_ref().map(|p| p.terms.iter().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect()).unwrap_or_default()
     }
 
+    /// Скільки рядків гри мають слово (за правилами глосарія) і скільки з них вже перекладено інакше, ніж `uk`.
+    pub fn term_effect(&self, en: &str, uk: &str) -> (usize, usize) {
+        let el = en.trim().to_lowercase();
+        if el.is_empty() {
+            return (0, 0);
+        }
+        let (mut all, mut diff) = (0, 0);
+        for (f, v) in self.views.iter().enumerate() {
+            for (r, u) in v.units.iter().enumerate() {
+                if !u.source.to_lowercase().contains(&el) || term_ranges_in(&prepare_text(&u.source), en).is_empty() {
+                    continue;
+                }
+                all += 1;
+                let t = self.entry(f, r).map(|e| e.target.clone()).unwrap_or_default();
+                if !t.trim().is_empty() && term_ranges_in(&prepare_text(&t), uk).is_empty() {
+                    diff += 1;
+                }
+            }
+        }
+        (all, diff)
+    }
+
+    /// Додає термін із редактора й розповідає про наслідки: скільки рядків мають слово й скільки з них перекладено інакше.
+    pub fn add_term_from_editor(&mut self, en: &str, uk: &str) -> String {
+        let (en, uk) = (en.trim(), uk.trim());
+        let had = self.terms().iter().any(|t| t.en.trim().to_lowercase() == en.to_lowercase());
+        let msg = self.add_term(en, uk);
+        if msg == "Такий термін уже є" || msg == "Потрібні обидва слова" {
+            return msg;
+        }
+        let (all, diff) = self.term_effect(en, uk);
+        let head = if had { "Термін змінено" } else { "Додано термін" };
+        let tail = if diff > 0 { format!(", у {diff} із них перекладено інакше (Інструменти → Оновити за глосарієм)") } else { String::new() };
+        format!("{head}. «{en} → {uk}»: у проєкті {} із цим словом{tail}", transly_core::plural::plural(all as i64, ["рядок", "рядки", "рядків"]))
+    }
+
     /// Записи глосарія з усіма полями (категорія, примітка, рід, час зміни).
     pub fn glossary_terms(&self) -> Vec<transly_core::glossary::GlossaryTerm> {
         self.project.as_ref().map(|p| p.terms.iter().filter_map(|t| serde_json::from_value(t.clone()).ok()).collect()).unwrap_or_default()

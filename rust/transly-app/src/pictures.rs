@@ -524,7 +524,7 @@ impl IconView {
 impl App {
     /// Прочитаний текст (оригінал у «Редагуванні» й «Сценах»): коди `\i[N]` показуються піктограмами гри; коли вказівник
     /// над текстом, видно сам код (щоб його можна було виділити й скопіювати). Повертає відповідь підпису, його розкладку й чи показано піктограми.
-    pub(crate) fn icon_label(&mut self, ui: &mut egui::Ui, id: egui::Id, text: &str, marks: &[(usize, usize, usize)], size: f32, line_height: Option<f32>) -> (egui::Response, std::sync::Arc<egui::Galley>, bool) {
+    pub(crate) fn icon_label(&mut self, ui: &mut egui::Ui, id: egui::Id, text: &str, marks: &[(usize, usize, usize)], (size, line_height): (f32, Option<f32>), selectable: bool) -> (egui::Response, std::sync::Arc<egui::Galley>, bool) {
         let raw = ui.ctx().memory(|m| m.data.get_temp::<bool>(id)).unwrap_or(false);
         let font = FontId::proportional(size);
         let space_w = ui.fonts(|f| f.glyph_width(&font, '\u{a0}'));
@@ -533,7 +533,7 @@ impl App {
         let mut job = source_job_sized(&view.text, &shown_marks, size, line_height);
         job.wrap.max_width = ui.available_width();
         let galley = ui.fonts(|f| f.layout_job(job.clone()));
-        let lr = ui.label(job);
+        let lr = ui.add(egui::Label::new(job).selectable(selectable));
         paint_icon_slots(ui.painter(), &galley, lr.rect.min, &view.slots);
         let hover = ui.rect_contains_pointer(lr.rect.expand(2.0));
         ui.ctx().memory_mut(|m| m.data.insert_temp(id, hover));

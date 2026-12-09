@@ -9,6 +9,7 @@ mod glossary_panel;
 mod dialog;
 mod icons;
 mod stshell;
+mod terms_ui;
 mod layout;
 mod lexscreen;
 mod links_dialog;
@@ -201,6 +202,12 @@ struct App {
     typo_edit: Option<transly_core::qarules::Typo>,
     /// Меню правого кліка на рядках: де показати, у якому файлі й для яких рядків (виділених чи одного).
     row_menu: Option<(egui::Pos2, usize, Vec<usize>)>,
+    /// Виділене слово в оригіналі «Редагування»: (файл, рядок, початок, кінець у символах).
+    src_sel: Option<(usize, usize, usize, usize)>,
+    /// Виділене в полі перекладу: (файл, рядок, текст).
+    tr_sel: Option<(usize, usize, String)>,
+    term_menu: Option<(egui::Pos2, String, String)>,
+    term_pop: Option<terms_ui::TermPop>,
     /// Чернетка в редагуванні: рядок, якому належить текст у полі, що було завантажено, що було минулого кадру й коли текст останній раз міняли.
     dr: Option<(usize, usize)>,
     dr_loaded: String,
@@ -475,7 +482,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, term_pop: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1394,6 +1401,9 @@ impl App {
         }
         self.track_draft(ctx);
         self.row_menu_ui(ctx);
+        self.term_keys(ctx);
+        self.term_menu_ui(ctx);
+        self.term_pop_ui(ctx);
     }
 
     /// Клавіші: Ctrl+Enter — надіслати й перейти далі, Ctrl+S — зберегти, F2 — «Фокус», стрілки вгору/вниз — між рядками (поки не набирається текст).
@@ -7881,6 +7891,65 @@ mod ui_tests {
         assert!(table.starts_with("1\t") && table.contains("\tHero\tГерой\n") && table.lines().count() == 2, "{table}");
         let ai = st.rows_export(0, &rows, 4);
         assert!(ai.starts_with("Перевір пунктуацію") && ai.contains("1. [EN] Hero\n   [UK] Герой") && ai.contains("2. [EN] Brave\n   [UK] —"), "{ai}");
+    }
+
+    /// Терміни в редакторі: слово під вказівником знаходиться, Ctrl+G відкриває вікно з виділенням, Enter додає запис і розповідає про наслідки.
+    #[test]
+    fn a_selected_word_becomes_a_glossary_term_from_the_editor() {
+        use crate::terms_ui::word_around;
+        assert_eq!(word_around("The Death mask shatters", 6), Some((4, 9)));
+        assert_eq!(word_around("The Death mask", 3), Some((0, 3)), "вказівник на пропуску після слова бере це слово");
+        assert_eq!(word_around("a  b", 2), None);
+        assert_eq!(word_around("don't -x- stop", 3), Some((0, 5)));
+        let data = game("termadd");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        // права кнопка на слові оригіналу виділяє його й показує меню
+        let at = egui::pos2(500.0, 155.0); // слово «Hero» у картці оригіналу
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+        h.run();
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+        h.run();
+        h.run();
+        assert!(h.query_by_label_contains("Додати термін «Hero»").is_some(), "меню: {:?}", h.state().term_menu);
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("29-term-menu.png")).unwrap();
+        }
+        // Esc закриває меню; Ctrl+G відкриває вікно, слово береться з виділення
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+        h.run();
+        assert!(h.state().term_menu.is_none());
+        press(&mut h, egui::Modifiers::CTRL, egui::Key::G);
+        h.run();
+        let pop = h.state().term_pop.clone().expect("вікно терміна");
+        assert_eq!(pop.en, "Hero");
+        h.state_mut().term_pop.as_mut().unwrap().uk = "Лицар".into();
+        h.run();
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            h.render().unwrap().save(dir.join("29-term-pop.png")).unwrap();
+        }
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
+        h.run();
+        h.run();
+        assert!(h.state().term_pop.is_none());
+        assert!(h.state().message.starts_with("Додано термін. «Hero → Лицар»: у проєкті 1 рядок із цим словом"), "{}", h.state().message);
+        assert!(h.state().st.terms().iter().any(|t| t.en == "Hero" && t.uk == "Лицар"));
+        assert!(!h.state().st.source_marks(0, 0).is_empty(), "слово одразу підкреслене");
+        // тепер слово вже є в глосарії: меню пропонує змінити чи видалити, а не додати вдруге
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+        h.run();
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+        h.run();
+        h.run();
+        assert!(h.query_by_label_contains("Змінити термін «Hero»").is_some() && h.query_by_label_contains("Видалити термін «Hero»").is_some());
     }
 
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.

@@ -257,7 +257,7 @@ fn char_of_u16(text: &str, u: usize) -> usize {
 }
 
 /// Відрізки рядків галереї, що покривають символи `[a, b)` (номери символів): `(x0, x1, верх, низ)` відносно галереї.
-fn galley_spans(galley: &egui::Galley, a: usize, b: usize) -> Vec<(f32, f32, f32, f32)> {
+pub(crate) fn galley_spans(galley: &egui::Galley, a: usize, b: usize) -> Vec<(f32, f32, f32, f32)> {
     let (mut out, mut idx) = (Vec::new(), 0usize);
     for row in &galley.rows {
         let n = row.glyphs.len();
@@ -1913,7 +1913,7 @@ impl App {
                 ui.set_width(ui.available_width());
                 let marks = self.st.source_marks(f, line.row);
                 let src = line.source.clone();
-                self.icon_label(ui, ui.id().with(("scene-src", line.row)), &src, &marks, 14.0, None);
+                self.icon_label(ui, ui.id().with(("scene-src", line.row)), &src, &marks, (14.0, None), true);
             });
             let mut buf = match &self.scene_draft {
                 Some((dr, t)) if *dr == line.row => t.clone(),
@@ -3268,9 +3268,10 @@ impl App {
                     ui.set_width(ui.available_width());
                     let src_text = self.st.source_of(f, r);
                     let marks = self.st.source_marks(f, r);
-                    let (lr, galley, icons) = self.icon_label(ui, ui.id().with(("src-label", r)), &src_text, &marks, 15.0, Some(22.5));
+                    let (lr, galley, icons) = self.icon_label(ui, ui.id().with(("src-label", r)), &src_text, &marks, (15.0, Some(22.5)), false);
                     // підкреслення вивчених пар рахуються за позиціями в тексті з кодами: з піктограмами замість кодів їх не малюємо
                     if !icons {
+                        self.source_select(ui, lr.rect, &galley, &src_text, f, r);
                         src_at = Some((lr.rect.min, galley));
                     }
                 });
@@ -3331,7 +3332,29 @@ impl App {
                     } else {
                         dst_at = Some((teo.galley_pos, teo.galley.clone()));
                     }
+                    // виділене в перекладі запам’ятовується: з ним працюють Ctrl+G і меню «Додати термін»
+                    let sel = teo.cursor_range.filter(|c| c.primary.ccursor.index != c.secondary.ccursor.index).map(|c| {
+                        let (a, b) = (c.primary.ccursor.index.min(c.secondary.ccursor.index), c.primary.ccursor.index.max(c.secondary.ccursor.index));
+                        self.draft.chars().skip(a).take(b - a).collect::<String>()
+                    });
+                    if teo.response.has_focus() || sel.is_some() {
+                        self.tr_sel = sel.filter(|s| !s.trim().is_empty()).map(|s| (f, r, s));
+                    }
                     let te = teo.response;
+                    if te.secondary_clicked() {
+                        if self.tr_sel.as_ref().is_none_or(|(tf, tr, _)| (*tf, *tr) != (f, r)) {
+                            // без виділення — слово під вказівником
+                            if let (Some(p), Some((gp, g))) = (te.interact_pointer_pos(), dst_at.as_ref()) {
+                                let i = g.cursor_from_pos(p - *gp).ccursor.index;
+                                if let Some((a, b)) = crate::terms_ui::word_around(&self.draft, i) {
+                                    self.tr_sel = Some((f, r, self.draft.chars().skip(a).take(b - a).collect()));
+                                }
+                            }
+                        }
+                        if let Some(p) = te.interact_pointer_pos() {
+                            self.open_term_menu(p);
+                        }
+                    }
                     te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Переклад"));
                     let focused = te.has_focus();
                     ui.ctx().memory_mut(|m| m.data.insert_temp(tr_id, te.hovered() || focused));

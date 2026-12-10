@@ -8486,6 +8486,50 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// У «Редагуванні» рядки вибираються і в списку ліворуч: Ctrl+клік додає, Shift+клік бере діапазон, звичайний клік знімає вибір; угорі «N вибрано» з «Дії», права кнопка дає меню дій.
+    #[test]
+    fn rows_can_be_picked_in_the_edit_mode_list_too() {
+        let base = std::env::temp_dir().join(format!("transly-ui-listpick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=8).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let click = |h: &mut Harness<'static, App>, name: &str, mods: egui::Modifiers| {
+            let b = h.get_by_label_contains(name).bounding_box().unwrap();
+            let p = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+            for pressed in [true, false] {
+                h.input_mut().modifiers = mods;
+                h.input_mut().events.push(egui::Event::PointerMoved(p));
+                h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: mods });
+                h.run_steps(3);
+            }
+            h.input_mut().modifiers = Default::default();
+        };
+        click(&mut h, "Hero 3 —", egui::Modifiers::CTRL);
+        click(&mut h, "Hero 5 —", egui::Modifiers::CTRL);
+        assert_eq!(h.state().checked.1.len(), 2, "Ctrl+клік додав два рядки");
+        assert_eq!(h.state().st.row, Some(0), "поточний рядок не змінився");
+        h.get_by_label("Дії з вибраними рядками");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("34-list-pick.png")).unwrap();
+        }
+        click(&mut h, "Hero 7 —", egui::Modifiers::SHIFT);
+        assert_eq!(h.state().checked.1.len(), 3, "Shift+клік: від останнього вибраного (5) до 7");
+        click(&mut h, "Hero 2 —", Default::default());
+        assert!(h.state().checked.1.is_empty(), "звичайний клік зняв вибір");
+        assert_eq!(h.state().st.row, Some(1), "і відкрив рядок");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.
     #[test]
     fn rows_are_selected_with_the_keyboard() {

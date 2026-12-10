@@ -2911,6 +2911,78 @@ impl App {
         self.locate_list(ui, fade_out.inner_rect, active_seen, 3, "Повернутися до активної сцени");
     }
 
+    /// Смужка над списком «Рядки», коли вибрано кілька рядків: кількість, «Дії» (те саме меню, що й правою кнопкою) і «✕» (зняти вибір).
+    fn list_bulk_bar(&mut self, ui: &mut egui::Ui, bar: Rect, f: usize) {
+        ui.painter().rect_filled(bar, CornerRadius::ZERO, over_color(PANEL, accent(), 0.16));
+        ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0_f32, accent_ring()));
+        let n = self.checked.1.len();
+        let t = ui.painter().layout_no_wrap(format!("{n} вибрано"), ipw(12.5, 600), accent_text());
+        ui.painter().galley(pos2(bar.left() + 12.0, bar.center().y - t.size().y / 2.0), t.clone(), accent_text());
+        let g = ui.painter().layout_no_wrap("Дії".to_string(), ip(12.0), TEXT);
+        let acts = Rect::from_min_size(pos2(bar.left() + 12.0 + t.size().x + 10.0, bar.center().y - 12.0), vec2(g.size().x + 20.0, 24.0));
+        let ar = ui.interact(acts, ui.id().with("list-bulk-acts"), Sense::click());
+        ar.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Дії з вибраними рядками"));
+        ui.painter().rect_filled(acts, CornerRadius::same(8), if ar.hovered() { BTN_HOVER } else { BTN });
+        ui.painter().galley(pos2(acts.left() + 10.0, acts.center().y - g.size().y / 2.0), g, TEXT);
+        if ar.on_hover_text("Копіювати, надіслати, вичитати вибрані рядки (те саме меню відкриває права кнопка)").clicked() {
+            self.row_menu_term = None;
+            self.row_menu = Some((acts.left_bottom() + vec2(0.0, 4.0), f, self.checked.1.iter().copied().collect()));
+        }
+        let x = Rect::from_min_size(pos2(bar.right() - 10.0 - 24.0, bar.center().y - 12.0), vec2(24.0, 24.0));
+        let xr = ui.interact(x, ui.id().with("list-bulk-clear"), Sense::click());
+        xr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Скасувати вибір рядків"));
+        if xr.hovered() {
+            ui.painter().rect_filled(x, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.07));
+        }
+        icons::paint(ui, Rect::from_center_size(x.center(), vec2(12.0, 12.0)), "close", accent_text());
+        if xr.on_hover_text("Скасувати вибір").clicked() {
+            self.checked.1.clear();
+        }
+    }
+
+    /// Клік по картці рядка в списку «Рядки»: звичайний — відкриває рядок (і знімає вибір), Ctrl додає чи знімає рядок із вибору, Shift бере діапазон від попереднього
+    /// вибраного (чи поточного) рядка; права кнопка відкриває меню дій над вибраними рядками (чи над цим одним).
+    fn list_row_click(&mut self, ui: &egui::Ui, f: usize, r: usize, resp: &egui::Response) {
+        if self.checked.0 != f {
+            self.checked = (f, Default::default());
+            self.sel_last = None;
+        }
+        let pos = self.st.visible_pos(f, r);
+        if resp.secondary_clicked() && !self.any_dialog() {
+            let rows: Vec<usize> = if self.checked.1.contains(&r) { self.checked.1.iter().copied().collect() } else { vec![r] };
+            self.row_menu_term = None;
+            self.row_menu = Some((ui.input(|i| i.pointer.latest_pos()).unwrap_or(resp.rect.center()), f, rows));
+        }
+        if !resp.clicked() {
+            return;
+        }
+        let m = ui.input(|i| i.modifiers);
+        if m.ctrl || m.command {
+            if !self.checked.1.remove(&r) {
+                self.checked.1.insert(r);
+            }
+            self.sel_last = pos;
+        } else if m.shift {
+            let anchor = self.sel_last.or_else(|| self.st.row.and_then(|c| self.st.visible_pos(f, c))).or(pos);
+            if let (Some(a), Some(b)) = (anchor, pos) {
+                self.checked.1 = (a.min(b)..=a.max(b)).filter_map(|k| self.st.visible_at(f, k)).collect();
+                self.sel_last = Some(a);
+            }
+        } else {
+            self.checked.1.clear();
+            self.sel_last = pos;
+            self.st.row = Some(r);
+        }
+    }
+
+    /// Вибраний у списку рядок: заливка кольору теми й смужка зліва (як у таблиці).
+    fn paint_list_checked(&self, ui: &egui::Ui, f: usize, r: usize, card: Rect) {
+        if self.checked.0 == f && self.checked.1.contains(&r) {
+            ui.painter().rect_filled(card, CornerRadius::same(8), over_color(BG, accent(), 0.16));
+            ui.painter().rect_filled(Rect::from_min_size(card.left_top() + vec2(0.0, 5.0), vec2(3.0, card.height() - 10.0)), CornerRadius::same(2), accent());
+        }
+    }
+
     /// Повна картка рядка «Рядки»: крапка стану, номер, вид, ключ, оригінал, переклад, позначка групи.
     #[allow(clippy::too_many_arguments)]
     fn paint_row_card(&mut self, ui: &mut egui::Ui, f: usize, r: usize, rect: Rect, card: Rect, resp: &egui::Response, gi: Option<state::SameGroup>, child: bool, bad_rows: &std::collections::HashSet<usize>, group_toggle: &mut Option<usize>) {
@@ -2932,6 +3004,7 @@ impl App {
         } else if resp.hovered() {
             ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
         }
+        self.paint_list_checked(ui, f, r, card);
         let seen = |_y: f32| true;
         let tx = card.left() + 30.0;
         let top = card.top() + 7.0 + 8.4;
@@ -2965,9 +3038,7 @@ impl App {
                 *group_toggle = Some(r);
             }
         }
-        if resp.clicked() {
-            self.st.row = Some(r);
-        }
+        self.list_row_click(ui, f, r, resp);
     }
 
     /// Чи рядок `r` — останній у розгорнутій групі (за місцем серед видимих).
@@ -2994,6 +3065,7 @@ impl App {
         if resp.hovered() {
             ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
         }
+        self.paint_list_checked(ui, f, r, card);
         paint_state(ui, pos2(card.left() + 14.0, card.center().y), st, bad_rows.contains(&r));
         let tx = card.left() + 30.0;
         let ng = ui.painter().layout_no_wrap(format!("{}", r + 1), ip(11.0), MUTE);
@@ -3010,9 +3082,7 @@ impl App {
                 *group_toggle = Some(r);
             }
         }
-        if resp.clicked() {
-            self.st.row = Some(r);
-        }
+        self.list_row_click(ui, f, r, resp);
     }
 
     /// Рядки-картки: висота 66,8 + проміжок 2; крапка стану, номер, вид (жирно, колір теми), ключ праворуч, оригінал, переклад.
@@ -3020,7 +3090,13 @@ impl App {
         let total = self.st.visible_len(f);
         let row_h = 68.8;
         let bad_rows = self.st.file_bad_rows(f);
-        let area = ui.available_rect_before_wrap();
+        let full = ui.available_rect_before_wrap();
+        // є вибрані рядки: угорі списку смужка «N вибрано · Дії · ✕», список починається під нею
+        let has_sel = self.checked.0 == f && !self.checked.1.is_empty();
+        let area = if has_sel { Rect::from_min_max(pos2(full.left(), full.top() + 32.0), full.max) } else { full };
+        if has_sel {
+            self.list_bulk_bar(ui, Rect::from_min_size(full.min, vec2(full.width(), 32.0)), f);
+        }
         let cur_pos = self.st.row.and_then(|r| (0..total).find(|i| self.st.visible_at(f, *i) == Some(r)));
         // перемикач сторінок не накриває список: під ним окрема смужка
         let pages = total.div_ceil(50).max(1);

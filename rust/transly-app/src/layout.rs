@@ -2375,7 +2375,12 @@ impl App {
                 let c = pos2(hdr.left() + xs[0] + num_w / 2.0, hdr.center().y);
                 let resp = ui.interact(Rect::from_center_size(c, vec2(22.0, 22.0)), ui.id().with("selall"), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, all_on, "Вибрати всі видимі рядки"));
-                paint_check(ui, c, all_on, resp.hovered());
+                // варіант 3 власника: прапорців нема, «№» у шапці вибирає чи знімає всі видимі рядки (як Ctrl+A), у кожному рядку вибір — кліком по номеру
+                if resp.hovered() {
+                    ui.painter().rect_filled(Rect::from_center_size(c, vec2(26.0, 20.0)), CornerRadius::same(crate::theme::R2), GHOST_HOVER);
+                }
+                ui.painter().text(c, Align2::CENTER_CENTER, "№", ip(12.0), if all_on { accent_text() } else if resp.hovered() { TEXT } else { MUTE });
+                resp.clone().on_hover_text(if all_on { "Зняти вибір з усіх рядків" } else { "Вибрати всі видимі рядки (Ctrl+A)" });
                 if resp.clicked() {
                     if all_on {
                         self.checked.1.clear();
@@ -2560,14 +2565,21 @@ impl App {
                         }
                         self.row_menu = Some((p, f, rows));
                     }
+                    // рядок «під вказівником», навіть коли вказівник над клітинкою номера (вона окремий елемент поверх рядка)
+                    let row_hot = resp.hovered() || (ui.rect_contains_pointer(rect) && !self.any_dialog());
                     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, match &ghost { Some(g) => format!("{src} — підказка: {}", g.text), None => format!("{src} — {tgt}") }));
                     let body = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - 1.0));
                     if sel {
                         ui.painter().rect_filled(body, CornerRadius::ZERO, self.chosen(Pane::Centre).0);
-                    } else if resp.hovered() {
+                    } else if row_hot {
                         ui.painter().rect_filled(body, CornerRadius::ZERO, ROW_HOVER);
                     } else if i % 2 == 0 {
                         ui.painter().rect_filled(body, CornerRadius::ZERO, ZEBRA);
+                    }
+                    // вибрані рядки: заливка кольору теми й смужка зліва
+                    if self.checked.1.contains(&r) {
+                        ui.painter().rect_filled(body, CornerRadius::ZERO, over_color(BG, accent(), 0.14));
+                        ui.painter().rect_filled(Rect::from_min_size(body.left_top(), vec2(3.0, body.height())), CornerRadius::ZERO, accent());
                     }
                     ui.painter().hline(rect.x_range(), rect.bottom() - 1.0, Stroke::new(1.0_f32, LINE_SOFT));
                     for k in sep_cols.iter().copied() {
@@ -2580,7 +2592,7 @@ impl App {
                     let ck_c = pos2(rect.left() + xs[0] + num_w / 2.0, rect.top() + 13.0);
                     let is_checked = self.checked.1.contains(&r);
                     // вся клітинка номера — і прапорець, і початок протягування (клацання без руху перемикає рядок)
-                    let ck_resp = (resp.hovered() || sel || is_checked || !self.checked.1.is_empty()).then(|| ui.interact(col(0, num_w), ui.id().with(("rowck", r)), Sense::click()));
+                    let ck_resp = Some(ui.interact(col(0, num_w), ui.id().with(("rowck", r)), Sense::click()));
                     // у файлах із картинками світлина рядка сама є прапорцем (як аватар у поштових клієнтах): квадратна мініатюра в кольоровій рамці, при наведенні чи виборі в її куті стоїть
                     // квадратний прапорець, а клітинка ловить клацання й протягування так само, як клітинка з номером (рядок без картинки лишає номер)
                     let ctx2 = ui.ctx().clone();
@@ -2595,8 +2607,10 @@ impl App {
                             }
                             let tr = Rect::from_center_size(pos2(rect.left() + xs[0] + num_w / 2.0, rect.top() + 17.5), vec2(26.0, 26.0));
                             pictures::paint_table_thumb(ui, tr, t, App::pic_kind_color(p));
-                            paint_check(ui, tr.left_top() + vec2(5.0, 5.0), is_checked, cr.hovered());
                             pictures::paint_row_number(ui, tr, r + 1);
+                            if is_checked || cr.hovered() {
+                                ui.painter().rect_stroke(tr.expand(2.0), CornerRadius::same(crate::theme::R1 + 2), Stroke::new(2.0_f32, if is_checked { accent() } else { accent().gamma_multiply(0.5) }), StrokeKind::Outside);
+                            }
                         }
                         (None, Some((p, t))) => {
                             let tr = Rect::from_center_size(pos2(rect.left() + xs[0] + num_w / 2.0, rect.top() + 17.5), vec2(26.0, 26.0));
@@ -2605,7 +2619,12 @@ impl App {
                         }
                         (Some(cr), None) => {
                             cr.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, is_checked, format!("Вибрати рядок {}", r + 1)));
-                            paint_check(ui, ck_c, is_checked, cr.hovered());
+                            // номер, що є кнопкою вибору: при наведенні — плашка, вибраний — колір теми й жирніший
+                            if cr.hovered() && !is_checked {
+                                ui.painter().rect_filled(Rect::from_center_size(ck_c + vec2(0.0, 3.5), vec2(30.0, 22.0)), CornerRadius::same(crate::theme::R2), GHOST_HOVER);
+                            }
+                            let (font, color) = if is_checked { (ipw(12.5, 700), accent_text()) } else if cr.hovered() { (mp(12.0), TEXT) } else { (mp(12.0), DIM) };
+                            ui.painter().text(ck_c + vec2(0.0, 3.5), Align2::CENTER_CENTER, format!("{}", r + 1), font, color);
                         }
                         (None, None) => {
                             ui.painter().text(ck_c, Align2::CENTER_CENTER, format!("{}", r + 1), mp(12.0), DIM);
@@ -2718,7 +2737,7 @@ impl App {
                         ui.painter().text(pos2(rect.left() + xs[6] + len_w - 10.0, rect.top() + 14.0), Align2::RIGHT_CENTER, ltxt, mp(12.0), if dev > 40 { BAD } else if dev > 15 { WARN } else { MUTE });
                     }
                     // «⋯» у кінці складеного рядка (при наведенні): ручні винятки — заблокувати, від'єднати, перевизначити, повернути
-                    if (resp.hovered() || sel) && self.st.lex_row_composed(f, r) {
+                    if (row_hot || sel) && self.st.lex_row_composed(f, r) {
                         let c = pos2(if len_w > 0.0 { rect.left() + xs[6] + 16.0 } else { rect.right() - 16.0 }, rect.top() + 14.0);
                         let br = Rect::from_center_size(c, vec2(22.0, 22.0));
                         let mb = ui.interact(br, ui.id().with(("lexmenu", r)), Sense::click());

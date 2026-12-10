@@ -8555,6 +8555,63 @@ mod ui_tests {
         assert!(h.query_all_by_label_contains("His acts can very well").count() >= 1);
     }
 
+    /// «До активного рядка» показує саме активний рядок, навіть далекий (раніше у щільному списку зсув рахувався за висотою повних карток і промахувався).
+    #[test]
+    fn the_locate_button_scrolls_to_the_active_row_even_far_away() {
+        let base = std::env::temp_dir().join(format!("transly-ui-locfar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=120).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        for compact in [true, false] {
+            let mut app = App::default();
+            app.st.open_game(&data).unwrap();
+            app.compact_rows = compact;
+            app.focus = true;
+            app.st.row = Some(79);
+            app.rows_scroll_to = Some(true);
+            let mut h = harness(app);
+            h.run_steps(3);
+            // гортаємо геть від активного рядка
+            for _ in 0..6 {
+                h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(150.0, 400.0)));
+                h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, 900.0), modifiers: Default::default() });
+                h.run_steps(2);
+            }
+            assert!(h.query_by_label_contains("Hero 80 —").is_none(), "активний рядок поза екраном (compact={compact})");
+            h.get_by_label("Повернутися до активного рядка").click();
+            h.run_steps(4);
+            let b = h.query_by_label_contains("Hero 80 —").unwrap_or_else(|| panic!("активний рядок знову на екрані (compact={compact})")).bounding_box().unwrap();
+            assert!(b.y0 > 60.0 && b.y1 < 760.0, "рядок усередині списку: {b:?}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Біля показника сторінки кнопка «до активного рядка» є завжди (навіть коли активний рядок на екрані).
+    #[test]
+    fn the_locate_button_always_sits_beside_the_page_indicator() {
+        let base = std::env::temp_dir().join(format!("transly-ui-pager-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=120).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.get_by_label("Повернутися до активного рядка");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("36-pager.png")).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.
     #[test]
     fn rows_are_selected_with_the_keyboard() {

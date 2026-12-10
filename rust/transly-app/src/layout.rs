@@ -139,10 +139,11 @@ pub(crate) fn locate_button(ui: &mut egui::Ui, area: Rect, dx: f32, off: bool, a
     let r = Rect::from_center_size(c, vec2(31.0, 31.0));
     let resp = ui.interact(r, ui.id().with(("locate", id)), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-    let ring = if off { theme::over(BG, accent(), 0.60) } else { LINE };
-    ui.painter().circle_filled(c, 15.5, if resp.hovered() { over_color(BG, Color32::WHITE, 0.08) } else { BG });
+    // така сама заливка й рамка, як у показника сторінки поруч (тоді кнопка не здається вимкненою), значок світлий; коли активний рядок поза екраном — колір теми
+    let ring = if off { theme::over(BG, accent(), 0.70) } else { LINE };
+    ui.painter().circle_filled(c, 15.5, if resp.hovered() { over_color(BG, Color32::WHITE, 0.10) } else { BG });
     ui.painter().circle_stroke(c, 15.5, Stroke::new(1.0_f32, ring));
-    icons::paint(ui, Rect::from_center_size(c, vec2(15.0, 15.0)), "locate", if resp.hovered() { TEXT } else if off { accent_text() } else { MUTE });
+    icons::paint(ui, Rect::from_center_size(c, vec2(16.0, 16.0)), "locate", if off { accent_text() } else { TEXT });
     resp.on_hover_text(label).clicked()
 }
 
@@ -3105,11 +3106,8 @@ impl App {
         let list_rect = area;
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]).drag_to_scroll(false);
-        if let (Some(p), Some(want)) = (cur_pos, self.rows_scroll_to.take()) {
-            if want {
-                scroll = scroll.vertical_scroll_offset((p as f32 * row_h - 3.0 * row_h).max(0.0));
-            }
-        }
+        // запит «показати активний рядок» знімається один раз; зсув рахується за тим, як влаштований список (щільний чи повні картки)
+        let want_scroll = self.rows_scroll_to.take().unwrap_or(false);
         let mut group_toggle: Option<usize> = None;
         let compact = self.compact_rows;
         const C_H: f32 = 44.0;
@@ -3117,9 +3115,14 @@ impl App {
         let extra = SEL_H - C_H;
         // щільний список: вибраний рядок — повна картка (68,8), решта — по 44 (два тексти, крапка, номер)
         let y_of = |i: usize| i as f32 * C_H + if cur_pos.is_some_and(|c| i > c) { extra } else { 0.0 };
+        // активний рядок виходить приблизно на середину видимої частини
+        let lead_rows = ((self.page_rows as f32) / 2.0 - 0.5).max(1.0);
+        if let (true, Some(p), false) = (want_scroll, cur_pos, compact) {
+            scroll = scroll.vertical_scroll_offset((p as f32 * row_h - lead_rows * row_h).max(0.0));
+        }
         let fade_out = if compact {
-            let scroll = match (cur_pos, self.rows_scroll_to.take()) {
-                (Some(p), Some(true)) => scroll.vertical_scroll_offset((y_of(p) - 3.0 * C_H).max(0.0)),
+            let scroll = match (cur_pos, want_scroll) {
+                (Some(p), true) => scroll.vertical_scroll_offset((y_of(p) - lead_rows * C_H).max(0.0)),
                 _ => scroll,
             };
             scroll.show_viewport(&mut lui, |ui, vp| {

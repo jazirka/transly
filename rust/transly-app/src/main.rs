@@ -5250,6 +5250,39 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Рядок з кодами `\>\I[N]\}YELLOW MAGE\{\<`: після піктограми літери не губляться («Y» зникала), знімок для перевірки.
+    #[test]
+    fn letters_after_an_icon_code_are_not_lost_in_the_table() {
+        let base = std::env::temp_dir().join(format!("transly-icon-letters-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(root.join("img").join("system")).unwrap();
+        let name = "\\>\\I[74] \\}YELLOW MAGE\\{\\< \"...\"";
+        std::fs::write(data.join("Actors.json"), serde_json::json!([null, {"id": 1, "name": name, "nickname": "", "profile": "", "note": ""}]).to_string()).unwrap();
+        image::RgbaImage::from_pixel(512, 192, image::Rgba([200, 30, 30, 255])).save(root.join("img").join("system").join("IconSet.png")).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        app.st.file = Some(0);
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let (text, slots) = {
+            let ctx = h.ctx.clone();
+            let w = ctx.fonts(|f| f.glyph_width(&ip(12.5), '\u{a0}'));
+            h.state_mut().with_icon_slots(&ctx, r#"\>\I[74] \}YELLOW MAGE\{\< "...""#, w)
+        };
+        assert_eq!(slots.len(), 1);
+        assert!(text.contains("YELLOW MAGE"), "літери на місці: {text:?}");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("37-icon-letters.png")).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Великі картинки в таблиці й плитках зменшуються (економія пам'яті: повна 1920×1080 — це ≈8 МБ двічі), а великий перегляд бере повний розмір.
     #[test]
     fn big_pictures_are_shrunk_for_tiles_and_full_size_only_in_the_viewer() {

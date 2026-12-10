@@ -1177,25 +1177,40 @@ impl App {
                     // піктограма-коло 28 (біле 8 %), колір за видом дії
                     let kind = transly_core::historyview::activity_kind(&h.rec.what);
                     use transly_core::historyview::ActivityKind as K;
+                    // колір кола — колір стану, до якого привела дія (як крапки станів у таблиці): правка — чернетка, надіслано, вичитано; повернення — нейтральне
                     let (name, tint) = match kind {
-                        K::Send => ("send", accent()),
-                        K::Approve => ("check", accent()),
+                        K::Send => ("send", INFO),
+                        K::Approve => ("check", OK),
                         K::Restore | K::Back => ("restore", MUTE),
-                        K::Edit => ("pencil", MUTE),
+                        K::Edit => ("pencil", WARN),
                     };
                     let c = pos2(row.left() + 14.0, top + 14.0);
-                    ui.painter().circle_filled(c, 14.0, Color32::from_white_alpha(20));
+                    ui.painter().circle_filled(c, 14.0, if matches!(kind, K::Restore | K::Back) { Color32::from_white_alpha(20) } else { over_color(BG, tint, 0.16) });
                     icons::paint(ui, Rect::from_center_size(c, vec2(14.0, 14.0)), name, tint);
                     // «хто» (насичений) і «що» (приглушений), тег поточної версії
                     let x0 = row.left() + 38.0;
                     let who = if h.rec.who.is_empty() { "Хтось" } else { h.rec.who.as_str() };
+                    // праворуч стоїть час (чи кнопки при наведенні): заголовок не заходить на їхнє місце, а довгий скорочується «…» (повний текст у підказці)
+                    let when_text = (h.rec.at != 0).then(|| chrono::DateTime::from_timestamp_millis(h.rec.at).map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default());
+                    let time_w = when_text.as_ref().map_or(0.0, |t| ui.painter().layout_no_wrap(t.clone(), ip(13.0), DIM).size().x);
+                    let tools_n = usize::from(h.can_restore) + usize::from(h.can_restore_before) + usize::from(!h.rec.text.is_empty() && !h.is_current);
+                    let reserve = if resp.hovered() { tools_n as f32 * 24.0 } else { time_w } + 8.0;
                     let mut hj = egui::text::LayoutJob::default();
-                    hj.wrap.max_width = f32::INFINITY;
+                    hj.wrap.max_width = (row.right() - x0 - reserve).max(40.0);
+                    hj.wrap.max_rows = 1;
+                    hj.wrap.break_anywhere = true;
+                    hj.wrap.overflow_character = Some('…');
                     let hf = |color: Color32| egui::TextFormat { font_id: ip(13.0), color, line_height: Some(17.5), ..Default::default() };
                     hj.append(who, 0.0, egui::TextFormat { font_id: ipw(13.0, 600), ..hf(TEXT) });
+                    let full_head = format!("{who} {}{}", h.rec.what, if h.is_current { " зараз у полі" } else { "" });
                     hj.append(&format!(" {}{}", h.rec.what, if h.is_current { " зараз у полі" } else { "" }), 0.0, hf(MUTE));
                     let hg = ui.fonts(|f| f.layout_job(hj));
+                    let truncated = hg.rows.len() > 1 || hg.elided;
+                    let head_rect = Rect::from_min_size(pos2(x0, top), hg.size());
                     ui.painter().galley(pos2(x0, top), hg, MUTE);
+                    if truncated {
+                        ui.interact(head_rect, ui.id().with(("hist-head", i)), Sense::hover()).on_hover_text(full_head);
+                    }
                     if resp.hovered() {
                         // кнопки 22×22 (r6) на місці часу: відновити цю версію, повернути те, що було до неї
                         let mut rx = row.right();

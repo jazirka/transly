@@ -4814,14 +4814,16 @@ impl AppState {
                 AfterBuild::Nothing => Ok(built),
                 AfterBuild::Play | AfterBuild::Jump(_) => {
                     let exe = self.game_exe().ok_or("Спершу оберіть програму гри")?;
-                    let from_scene = if let AfterBuild::Jump(src) = &job.then {
-                        apply_jump(&self.roots, &dir.to_string_lossy(), src)?;
-                        " зі сцени"
-                    } else {
-                        ""
+                    // старт зі сцени потребує тестового плагіна в js/plugins.js; не вийшов — гру все одно запускаємо (переклад уже в ній), а причину кажемо
+                    let (from_scene, note) = match &job.then {
+                        AfterBuild::Jump(src) => match apply_jump(&self.roots, &dir.to_string_lossy(), src) {
+                            Ok(()) => (" зі сцени", String::new()),
+                            Err(e) => ("", format!(" Зі сцени стартувати не вдалося: {e}")),
+                        },
+                        _ => ("", String::new()),
                     };
                     launch(&self.roots, &exe)?;
-                    Ok(format!("Гру запущено{from_scene}. {built}"))
+                    Ok(format!("Гру запущено{from_scene}. {built}.{note}"))
                 }
             }
         })();

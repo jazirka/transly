@@ -386,17 +386,22 @@ pub fn data_folder(dir: &Path) -> Option<PathBuf> {
     [dir.to_path_buf(), dir.join("data"), dir.join("www").join("data")].into_iter().find(|c| c.join("System.json").is_file())
 }
 
-/// The game's `js` folder sits next to `data`. Only a real RPG Maker layout is accepted: `data/System.json` and `js/plugins.js`.
+/// The game's `js` folder sits next to `data` (MV/MZ), or inside the game folder when `data` is that folder, or in `www` (packaged MV).
+/// The first place that really has `js/plugins.js` wins; nothing found gives a message that says where it looked.
 fn jump_paths(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     let Some(data) = data_folder(dir) else {
         return Err(format!("У цій теці не знайдено data/System.json: {}", dir.display()));
     };
-    let js = data.parent().ok_or("Некоректний шлях")?.join("js");
-    let list = js.join("plugins.js");
-    if !list.is_file() {
-        return Err(format!("Це не папка даних RPG Maker MV/MZ: поруч немає js/plugins.js ({})", list.display()));
+    let parent = data.parent().map(Path::to_path_buf);
+    let mut bases: Vec<PathBuf> = Vec::new();
+    for b in [parent.clone(), Some(data.clone()), parent.as_ref().and_then(|p| p.parent().map(Path::to_path_buf))].into_iter().flatten() {
+        bases.push(b.clone());
+        bases.push(b.join("www"));
     }
-    Ok((list, js.join("plugins").join(format!("{JUMP_PLUGIN}.js"))))
+    let Some(js) = bases.into_iter().map(|b| b.join("js")).find(|j| j.join("plugins.js").is_file()) else {
+        return Err(format!("Не знайшов js/plugins.js біля теки даних ({}): старт зі сцени працює лише для ігор RPG Maker MV/MZ", data.display()));
+    };
+    Ok((js.join("plugins.js"), js.join("plugins").join(format!("{JUMP_PLUGIN}.js"))))
 }
 
 pub fn apply_jump_files(data: &Path, source: &str) -> Result<(), String> {
@@ -1031,6 +1036,29 @@ mod tests {
             let e = apply_jump_files(&base, "x").unwrap_err();
             assert!(e.contains("plugins.js"), "{e}");
         }
+    }
+
+    /// Тека даних лежить прямо в теці гри (System.json поруч із js) або js стоїть у www: js/plugins.js знаходиться; без нього помилка каже, що шукали.
+    #[test]
+    fn the_js_folder_is_found_next_to_unusual_data_layouts() {
+        for (name, data_rel, js_rel) in [("data-in-root", "", "js"), ("www-beside-data", "data", "www/js"), ("data-inside-www", "www/data", "www/js")] {
+            let base = std::env::temp_dir().join(format!("transly-test-jsfind-{name}"));
+            let _ = fs::remove_dir_all(&base);
+            fs::create_dir_all(base.join(data_rel)).unwrap();
+            fs::create_dir_all(base.join(js_rel).join("plugins")).unwrap();
+            fs::write(base.join(data_rel).join("System.json"), "{}").unwrap();
+            fs::write(base.join(js_rel).join("plugins.js"), MV_PLUGINS).unwrap();
+            apply_jump_files(&base, "// plugin").unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(fs::read_to_string(base.join(js_rel).join("plugins.js")).unwrap().contains("TranslyJump"), "{name}");
+            let _ = fs::remove_dir_all(&base);
+        }
+        let base = std::env::temp_dir().join("transly-test-jsfind-none");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("System.json"), "{}").unwrap();
+        let e = apply_jump_files(&base, "x").unwrap_err();
+        assert!(e.contains("js/plugins.js") && e.contains("MV/MZ"), "{e}");
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

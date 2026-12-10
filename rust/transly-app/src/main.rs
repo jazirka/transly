@@ -3588,7 +3588,9 @@ impl App {
             return;
         }
         let result = Self::update_result_file();
-        match transly_platform::selfupdate::spawn_replace(&path, true, result.as_deref()) {
+        // у тестах файл, що працює, ніколи не підмінюється (на Windows помічник справді запустився б)
+        let spawned = if cfg!(test) { Err("Автоматичне оновлення працює лише у Windows (у тестах заміну файлу не запускаємо)".to_string()) } else { transly_platform::selfupdate::spawn_replace(&path, true, result.as_deref()) };
+        match spawned {
             Ok(()) => {
                 self.upd.installing = true;
                 self.upd.status = "Застосунок перезапускається з новою версією…".into();
@@ -3652,7 +3654,7 @@ impl App {
 
     /// При закритті застосунку завантажена нова версія встановлюється тихо (без перезапуску), якщо перекладач не оновився сам.
     fn update_on_exit(&mut self) {
-        if self.upd.installing || !self.update_downloaded() {
+        if cfg!(test) || self.upd.installing || !self.update_downloaded() {
             return;
         }
         if let Some((path, _)) = self.upd.ready.clone() {

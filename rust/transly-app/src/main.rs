@@ -115,6 +115,42 @@ fn toast_life(text: &str, kind: u8, undoable: bool) -> f32 {
     (base + extra + if undoable { 2.0 } else { 0.0 }).min(15.0)
 }
 
+/// Логотип застосунку (`.topbar .logo`): квадрат 20×20 із заокругленням 8 і діагональним градієнтом від суцільного кольору теми до акценту,
+/// всередині біла літера «T» (mono 11, вага 600). Стоїть першим у верхній панелі, ліворуч від меню, як у вебі й у IntelliJ.
+fn app_logo(ui: &mut egui::Ui) {
+    let (r, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "Transly"));
+    let (c0, c1) = (theme::accent_solid(), theme::accent());
+    let rad = crate::theme::R2 as f32;
+    // контур із заокругленими кутами; кожна вершина фарбується за положенням уздовж діагоналі 135°
+    let mut pts: Vec<egui::Pos2> = Vec::new();
+    for (cx, cy, a0) in [(r.right() - rad, r.top() + rad, -90.0_f32), (r.right() - rad, r.bottom() - rad, 0.0), (r.left() + rad, r.bottom() - rad, 90.0), (r.left() + rad, r.top() + rad, 180.0)] {
+        for k in 0..=6 {
+            let a = (a0 + 90.0 * k as f32 / 6.0).to_radians();
+            pts.push(pos2(cx + rad * a.cos(), cy + rad * a.sin()));
+        }
+    }
+    let color_at = |p: egui::Pos2| {
+        let t = (((p.x - r.left()) + (p.y - r.top())) / (r.width() + r.height())).clamp(0.0, 1.0);
+        Color32::from_rgb(
+            (c0.r() as f32 + (c1.r() as f32 - c0.r() as f32) * t) as u8,
+            (c0.g() as f32 + (c1.g() as f32 - c0.g() as f32) * t) as u8,
+            (c0.b() as f32 + (c1.b() as f32 - c0.b() as f32) * t) as u8,
+        )
+    };
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(r.center(), color_at(r.center()));
+    for p in &pts {
+        mesh.colored_vertex(*p, color_at(*p));
+    }
+    let n = pts.len() as u32;
+    for i in 0..n {
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, "T", mp(11.0), Color32::WHITE);
+}
+
 /// Крапка «є нова версія» на кнопці меню; під час оновлення (`pulse`) пульсує.
 fn update_dot(ui: &egui::Ui, c: egui::Pos2, pulse: bool) {
     let k = if pulse {
@@ -262,6 +298,8 @@ struct App {
     /// Вікно «Тексти плагінів»: вибрані назви команд.
     plug_win: Option<std::collections::BTreeSet<String>>,
     upd: UpdUi,
+    /// Перекладач попросив перезапуститись для оновлення (виконується на початку наступного кадру).
+    update_install_now: bool,
     /// Вікно реле-синхронізації: правка адреси, пароля й періоду.
     /// Чернетка налаштувань реле у вікні «Налаштування» (сторінка «Власний сервер»).
     relay_draft: Option<state::RelayCfg>,
@@ -362,23 +400,38 @@ struct App {
 /// Відповіді потоків оновлення.
 enum UpdMsg {
     Checked(Result<transly_platform::selfupdate::Latest, String>),
-    Downloaded(Result<std::path::PathBuf, String>),
+    Downloaded(Result<(std::path::PathBuf, String), String>),
 }
 
-/// Стан вікна «Оновлення».
+/// Як часто застосунок сам питає, чи є нова збірка.
+const UPDATE_EVERY: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// Стан оновлення. Порядок дій: перевірка (при старті й кожні 30 хв) → нова збірка сама завантажується у фоні → «Перезапустити й оновити»
+/// (або вона встановиться, коли ви закриєте застосунок) → після запуску видно, чи вдалося.
 struct UpdUi {
     repo: String,
     status: String,
     latest: Option<transly_platform::selfupdate::Latest>,
     rx: Option<std::sync::mpsc::Receiver<UpdMsg>>,
-    /// Перевірка при старті вже була; поточна відповідь тиха (без повідомлення, коли нового нема).
-    auto_done: bool,
+    /// Остання перевірка (раз за сеанс при старті, далі кожні `UPDATE_EVERY`).
+    last_check: Option<std::time::Instant>,
+    /// Поточна відповідь тиха (без повідомлення, коли нового нема).
     silent: bool,
+    /// Завантажений файл нової збірки й її номер: готовий до встановлення.
+    ready: Option<(std::path::PathBuf, String)>,
+    /// Перекладач уже натиснув «Оновити», а файл ще завантажується: перезапуститись одразу, як завантажиться.
+    want_install: bool,
+    /// Номер збірки, про яку вже сказано «завантажено» (щоб не повторювати).
+    told: Option<String>,
+    /// Установлення почалось: при виході вдруге помічника не запускаємо.
+    installing: bool,
+    /// Підсумок попередньої заміни файлу вже прочитано.
+    reported: bool,
 }
 
 impl Default for UpdUi {
     fn default() -> Self {
-        UpdUi { repo: transly_platform::selfupdate::update_repo().into(), status: String::new(), latest: None, rx: None, auto_done: false, silent: false }
+        UpdUi { repo: transly_platform::selfupdate::update_repo().into(), status: String::new(), latest: None, rx: None, last_check: None, silent: false, ready: None, want_install: false, told: None, installing: false, reported: false }
     }
 }
 
@@ -486,7 +539,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1181,6 +1234,7 @@ impl eframe::App for App {
             let _ = self.st.save_project();
         }
         perf_log(&format!("вихід: збереження {} мс", t.elapsed().as_millis()));
+        self.update_on_exit();
         if let (Some((w, h)), Some(p)) = (self.win_geom.0, window_geom_file()) {
             let _ = std::fs::create_dir_all(p.parent().unwrap_or(std::path::Path::new(".")));
             let _ = std::fs::write(p, format!("{} {} {}", w.round(), h.round(), u8::from(self.win_geom.1)));
@@ -1640,6 +1694,9 @@ impl App {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let can = self.st.is_open();
+                ui.add_space(4.0);
+                app_logo(ui);
+                ui.add_space(2.0);
                 // бургер ≡ розгортає рядок розділів «Файл · Перехід · Вигляд · Інструменти» на місці проєкту й гілки (варіант 9 власника); бургер, проєкт і гілка на цей час зникають
                 // варіант У6: про нову версію говорить крапка біля бургера й біля «Файл» (під час оновлення пульсує); сам пункт — у «Файл»
                 let upd_dot = self.update_ready().then(|| self.upd.rx.is_some());
@@ -1757,7 +1814,14 @@ impl App {
         menu_style(ui);
         if self.update_ready() {
             let busy = self.upd.rx.is_some();
-            if mi(ui, if busy { "Оновлюю застосунок…" } else { "Оновити застосунок до нової версії" }, !busy).on_hover_text("Завантажити нову збірку, замінити файл і запустити застосунок знову (проєкт буде збережено)").clicked() {
+            let (label, tip) = if self.update_downloaded() {
+                ("Перезапустити й оновити", "Нова версія вже завантажена: проєкт буде збережено, застосунок закриється й сам запуститься оновленим")
+            } else if busy {
+                ("Оновлюю застосунок…", "Нова версія завантажується; щойно вона буде готова, застосунок перезапуститься")
+            } else {
+                ("Оновити застосунок до нової версії", "Завантажити нову збірку, замінити файл і запустити застосунок знову (проєкт буде збережено)")
+            };
+            if mi(ui, label, !busy || self.update_downloaded()).on_hover_text(tip).clicked() {
                 self.update_download();
                 ui.close_menu();
             }
@@ -3201,7 +3265,7 @@ impl App {
         let (ext_rows, ext_gloss, ext_cmds) = (self.st.host.rows(), self.st.host.glossaries(), self.st.host.commands());
         let mut ext = ExtOut::default();
         let upd_status = self.upd.status.clone();
-        let (upd_ready, upd_busy) = (self.update_ready(), self.upd.rx.is_some());
+        let (upd_ready, upd_busy, upd_downloaded) = (self.update_ready(), self.upd.rx.is_some(), self.update_downloaded());
         let version = {
             let id = transly_platform::selfupdate::build_id();
             if id == "dev" { "локальна".to_string() } else { id.chars().take(7).collect() }
@@ -3247,10 +3311,12 @@ impl App {
                 "update" => {
                     stshell::hint(ui, &format!("Версія збірки: {version}"));
                     if upd_ready {
-                        // знайдена нова збірка: тут же її й можна встановити (раніше кнопка лише перевіряла, а встановлення ховалось у меню «Файл»)
-                        stshell::note(ui, "check", OK, "Є нова версія. Проєкт буде збережено, а застосунок перезапуститься вже оновленим.");
+                        // знайдена нова збірка: вона завантажується сама, тут же її й можна встановити
+                        let line = if upd_downloaded { "Нова версія завантажена. Проєкт буде збережено, а застосунок перезапуститься вже оновленим. Якщо не оновитися зараз, вона встановиться, коли ви закриєте застосунок." } else if upd_busy { "Нова версія завантажується…" } else { "Є нова версія. Проєкт буде збережено, а застосунок перезапуститься вже оновленим." };
+                        stshell::note(ui, "check", OK, line);
                         stshell::acts(ui, |ui| {
-                            if ui.add_enabled(!upd_busy, egui::Button::new(RichText::new(if upd_busy { "Оновлюю…" } else { "Оновити застосунок" }).color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
+                            let label = if upd_downloaded { "Перезапустити й оновити" } else if upd_busy { "Оновлюю…" } else { "Оновити застосунок" };
+                            if ui.add_enabled(!upd_busy || upd_downloaded, egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
                                 go = Some("update-install");
                             }
                             if ui.add_enabled(!upd_busy, egui::Button::new("Перевірити ще раз").min_size(vec2(0.0, 28.0))).clicked() {
@@ -3263,6 +3329,7 @@ impl App {
                                 go = Some("update");
                             }
                         });
+                        stshell::hint(ui, "Застосунок сам перевіряє оновлення при запуску й раз на півгодини, а нову збірку завантажує у фоні.");
                     }
                     if !upd_status.is_empty() && !upd_ready {
                         stshell::hint(ui, &upd_status);
@@ -3420,14 +3487,37 @@ impl App {
         }
     }
 
-    /// Тиха перевірка оновлень при старті (раз за сеанс, не для локальної збірки): знайшла нове — лише повідомлення.
+    /// Файл, де помічник залишає підсумок заміни застосунку.
+    fn update_result_file() -> Option<std::path::PathBuf> {
+        state::local_file("update-result.txt")
+    }
+
+    /// Тиха перевірка оновлень: при старті й далі кожні півгодини (не для локальної збірки). Знайдену збірку завантажує сама.
     fn update_auto(&mut self) {
-        if self.upd.auto_done || transly_platform::selfupdate::build_id() == "dev" {
+        if transly_platform::selfupdate::build_id() == "dev" || self.upd.rx.is_some() {
             return;
         }
-        self.upd.auto_done = true;
-        self.upd.silent = true;
-        self.update_check();
+        if self.upd.last_check.is_none_or(|t| t.elapsed() >= UPDATE_EVERY) {
+            self.upd.last_check = Some(std::time::Instant::now());
+            self.upd.silent = true;
+            self.update_check();
+        }
+    }
+
+    /// Після запуску: що вийшло з заміною файлу, яку почала попередня версія.
+    fn update_report(&mut self) {
+        if cfg!(test) {
+            return;
+        }
+        let Some(file) = Self::update_result_file() else { return };
+        match transly_platform::selfupdate::take_update_result(&file) {
+            Some(Ok(())) => {
+                let id = transly_platform::selfupdate::build_id();
+                self.message = if id == "dev" { "Застосунок оновлено".into() } else { format!("Застосунок оновлено до версії {}", id.chars().take(7).collect::<String>()) };
+            }
+            Some(Err(why)) => self.message = format!("Оновлення не встановилося: {why}. Працює попередня версія; спробуйте ще раз із меню «Файл»"),
+            None => {}
+        }
     }
 
     fn update_check(&mut self) {
@@ -3443,22 +3533,80 @@ impl App {
         self.upd.rx = Some(rx);
     }
 
-    fn update_download(&mut self) {
-        let Some(asset) = self.upd.latest.as_ref().and_then(|l| l.asset.clone()) else { return };
-        if self.upd.rx.is_some() {
+    /// Нова збірка вже лежить на диску й чекає на перезапуск.
+    fn update_downloaded(&self) -> bool {
+        match (&self.upd.ready, self.upd.latest.as_ref()) {
+            (Some((p, sha)), Some(l)) => p.is_file() && *sha == l.release.sha,
+            _ => false,
+        }
+    }
+
+    /// Завантаження нової збірки у фоні (саме після перевірки, без участі перекладача).
+    fn update_fetch(&mut self) {
+        let Some(l) = self.upd.latest.as_ref() else { return };
+        let Some(asset) = l.asset.clone() else { return };
+        if self.upd.rx.is_some() || self.update_downloaded() {
+            return;
+        }
+        if let Err(e) = transly_platform::selfupdate::can_replace_exe() {
+            self.upd.status = e.clone();
+            if !self.upd.silent {
+                self.message = e;
+            }
+            self.upd.want_install = false;
             return;
         }
         self.upd.status = "Завантажую оновлення…".into();
+        let sha = l.release.sha.clone();
         let dir = std::env::temp_dir().join("transly-native-update");
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(UpdMsg::Downloaded(transly_platform::selfupdate::download_new(&asset, "", &dir)));
+            let _ = tx.send(UpdMsg::Downloaded(transly_platform::selfupdate::download_new(&asset, "", &dir).map(|p| (p, sha))));
         });
         self.upd.rx = Some(rx);
     }
 
-    /// Забирає відповіді потоків оновлення; після завантаження запускає заміну файлу й просить закритися.
+    /// «Перезапустити й оновити» (чи «Оновити застосунок»): файл уже завантажено — встановлюємо одразу; ні — завантажуємо й тоді встановлюємо.
+    fn update_download(&mut self) {
+        if self.update_downloaded() {
+            self.update_install_now = true;
+            return;
+        }
+        self.upd.want_install = true;
+        self.message = "Завантажую оновлення: щойно воно буде готове, застосунок перезапуститься сам".into();
+        self.update_fetch();
+    }
+
+    /// Зберігає проєкт, віддає заміну файлу помічникові й закриває застосунок (помічник запустить його знову).
+    fn update_install(&mut self, ctx: &egui::Context) {
+        let Some((path, _)) = self.upd.ready.clone() else { return };
+        self.flush_draft();
+        // проєкт, який не вдалося зберегти, не губимо: оновлення чекає
+        if let Err(e) = if self.st.is_open() { self.st.save_project() } else { Ok(String::new()) } {
+            self.message = format!("Оновлення не почато: проєкт не вдалося зберегти ({e})");
+            self.upd.want_install = false;
+            return;
+        }
+        let result = Self::update_result_file();
+        match transly_platform::selfupdate::spawn_replace(&path, true, result.as_deref()) {
+            Ok(()) => {
+                self.upd.installing = true;
+                self.upd.status = "Застосунок перезапускається з новою версією…".into();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Err(e) => {
+                self.upd.status = e.clone();
+                self.message = e;
+                self.upd.want_install = false;
+            }
+        }
+    }
+
+    /// Забирає відповіді потоків оновлення.
     fn update_poll(&mut self, ctx: &egui::Context) {
+        if std::mem::take(&mut self.update_install_now) {
+            self.update_install(ctx);
+        }
         let Some(msg) = self.upd.rx.as_ref().and_then(|r| r.try_recv().ok()) else { return };
         self.upd.rx = None;
         match msg {
@@ -3469,44 +3617,61 @@ impl App {
                 }
             }
             UpdMsg::Checked(Ok(l)) => {
-                let newer = l.newer;
-                self.upd.status = if newer { "Є нова версія.".into() } else { "У вас остання версія.".into() };
-                if newer && self.upd.silent {
-                    self.message = "Є нова версія: натисніть «Оновити» праворуч внизу".into();
-                } else if !self.upd.silent {
+                let newer = l.newer && l.asset.is_some();
+                self.upd.status = if newer { "Є нова версія.".into() } else if l.newer { "Нова версія є, але без файлу для завантаження.".into() } else { "У вас остання версія.".into() };
+                if !self.upd.silent {
                     self.message = self.upd.status.clone();
                 }
                 self.upd.latest = Some(l);
+                if newer {
+                    // нова збірка завантажується сама: перекладач нічого не чекає, коли вирішить оновитися
+                    self.update_fetch();
+                }
             }
             UpdMsg::Downloaded(Err(e)) => {
                 self.upd.status = e.clone();
-                self.message = e;
+                self.upd.want_install = false;
+                if !self.upd.silent {
+                    self.message = format!("Не вдалося завантажити оновлення: {e}");
+                }
             }
-            UpdMsg::Downloaded(Ok(path)) => {
-                // зберегти проєкт, запустити помічника (він підмінить файл після закриття) і закритися
-                let _ = self.st.save_project();
-                match transly_platform::selfupdate::spawn_replace(&path, true) {
-                    Ok(()) => {
-                        self.upd.status = "Оновлення встановиться, коли застосунок закриється; він запуститься знову.".into();
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    Err(e) => {
-                        self.upd.status = e.clone();
-                        self.message = e;
-                    }
+            UpdMsg::Downloaded(Ok((path, sha))) => {
+                self.upd.ready = Some((path, sha.clone()));
+                self.upd.status = "Нова версія завантажена".into();
+                if self.upd.want_install {
+                    self.upd.want_install = false;
+                    self.update_install(ctx);
+                } else if self.upd.told.as_deref() != Some(sha.as_str()) {
+                    self.upd.told = Some(sha);
+                    self.message = "Нова версія завантажена. Щоб оновитися, виберіть у меню «Файл» пункт «Перезапустити й оновити» (або просто закрийте застосунок: вона встановиться сама)".into();
                 }
             }
         }
         self.upd.silent = false;
     }
 
-    /// Фонова частина оновлень: відповіді перевірки й завантаження та перевірка при старті. Окремого вікна «Оновлення» немає:
-    /// про нову збірку каже крапка біля меню, а встановлення — пункт «Оновити застосунок» у меню «Файл».
+    /// При закритті застосунку завантажена нова версія встановлюється тихо (без перезапуску), якщо перекладач не оновився сам.
+    fn update_on_exit(&mut self) {
+        if self.upd.installing || !self.update_downloaded() {
+            return;
+        }
+        if let Some((path, _)) = self.upd.ready.clone() {
+            let _ = transly_platform::selfupdate::spawn_replace(&path, false, Self::update_result_file().as_deref());
+        }
+    }
+
+    /// Фонова частина оновлень: відповіді перевірки й завантаження, перевірка при старті й раз на півгодини. Окремого вікна «Оновлення» немає:
+    /// про нову збірку каже крапка біля меню, а перезапуск — пункт «Перезапустити й оновити» у меню «Файл» (і сторінка «Оновлення» в налаштуваннях).
     fn update_window(&mut self, ctx: &egui::Context) {
         self.update_poll(ctx);
+        if !std::mem::replace(&mut self.upd.reported, true) {
+            self.update_report();
+        }
         self.update_auto();
         if self.upd.rx.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
+        } else if transly_platform::selfupdate::build_id() != "dev" {
+            ctx.request_repaint_after(std::time::Duration::from_secs(60));
         }
     }
 
@@ -4899,6 +5064,41 @@ mod ui_tests {
         h.get_by_label("Оновити застосунок до нової версії");
         assert!(h.query_by_label("Токен (лише для приватного)").is_none() && h.query_by_label("Репозиторій зі збірками").is_none());
         assert!(h.query_by_label("Оновлення").is_none(), "окремого вікна «Оновлення» нема");
+    }
+
+    /// Коли нова збірка вже завантажена, у меню «Файл» пункт називається «Перезапустити й оновити» і не чекає ні завантаження; якщо заміну файлу почати не вдалося
+    /// (поза Windows), причина видна в повідомленні, а застосунок не закривається й не вважає, що оновлюється.
+    #[test]
+    fn a_downloaded_build_is_installed_with_one_restart_and_a_failure_is_visible() {
+        use transly_core::update::{ReleaseAsset, ReleaseInfo};
+        let file = std::env::temp_dir().join(format!("transly-upd-ready-{}.exe", std::process::id()));
+        std::fs::write(&file, b"MZ").unwrap();
+        let mut app = App::default();
+        let release = ReleaseInfo { sha: "abcdef1".into(), published: "2026-11-26T10:00:00Z".into(), assets: vec![ReleaseAsset { name: "Transly-native.exe".into(), url: "https://api.github.com/x".into(), size: 2.0, digest: None }] };
+        app.upd.latest = Some(transly_platform::selfupdate::Latest { asset: Some(("Transly-native.exe".into(), "https://api.github.com/x".into(), 2)), release, newer: true });
+        app.upd.ready = Some((file.clone(), "abcdef1".into()));
+        assert!(app.update_downloaded());
+        let mut h = harness(app);
+        h.run();
+        h.get_by_label("Головне меню").click();
+        h.run();
+        let p = center_of(&h, "Меню Файл");
+        press_at(&mut h, p);
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Оновити застосунок до нової версії").is_none(), "завантажувати вдруге нічого");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("31-update-menu.png")).unwrap();
+        }
+        h.get_by_label("Перезапустити й оновити").click();
+        h.run_steps(4);
+        assert!(!h.state().upd.installing, "заміну не почато");
+        assert!(h.state().message.contains("лише у Windows") || h.state().message.contains("Windows"), "причину видно: {}", h.state().message);
+        // збірка, що не збігається з завантаженою, не вважається готовою
+        h.state_mut().upd.ready = Some((file.clone(), "other".into()));
+        assert!(!h.state().update_downloaded());
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

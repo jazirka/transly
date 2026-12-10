@@ -68,21 +68,51 @@ pub fn download_new(asset: &(String, String, u64), token: &str, dir: &Path) -> R
     Ok(dest)
 }
 
-/// Що робить помічник після закриття застосунку: чекає на нього, підміняє `.exe` новим, за потреби запускає знову, прибирає.
-pub fn replace_script(pid: u32, new_exe: &Path, exe: &Path, relaunch: bool) -> String {
+/// Що робить помічник після закриття застосунку: чекає на нього, підміняє `.exe` новим (до 20 с спроб), записує підсумок у `result`
+/// («ok» або «fail: причина»; застосунок прочитає його при наступному запуску й скаже перекладачеві), за потреби запускає застосунок знову.
+pub fn replace_script(pid: u32, new_exe: &Path, exe: &Path, relaunch: bool, result: Option<&Path>) -> String {
     let again = if relaunch { format!("; Start-Process -FilePath {}", ps_quote(&exe.to_string_lossy())) } else { String::new() };
+    let report = match result {
+        Some(r) => format!(
+            "; if ($ok) {{ Set-Content -LiteralPath {r} -Value 'ok' -Encoding UTF8 }} else {{ Set-Content -LiteralPath {r} -Value ('fail: ' + $err) -Encoding UTF8 }}",
+            r = ps_quote(&r.to_string_lossy())
+        ),
+        None => String::new(),
+    };
     format!(
-        "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; $ok = $false; for ($i = 0; $i -lt 40 -and -not $ok; $i++) {{ try {{ Copy-Item -LiteralPath {new} -Destination {old} -Force -ErrorAction Stop; $ok = $true }} catch {{ Start-Sleep -Milliseconds 500 }} }}; if ($ok) {{ Remove-Item -LiteralPath {new} -Force -ErrorAction SilentlyContinue }}{again}",
+        "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; $ok = $false; $err = ''; for ($i = 0; $i -lt 40 -and -not $ok; $i++) {{ try {{ Copy-Item -LiteralPath {new} -Destination {old} -Force -ErrorAction Stop; $ok = $true }} catch {{ $err = $_.Exception.Message; Start-Sleep -Milliseconds 500 }} }}; if ($ok) {{ Remove-Item -LiteralPath {new} -Force -ErrorAction SilentlyContinue }}{report}{again}",
         new = ps_quote(&new_exe.to_string_lossy()),
         old = ps_quote(&exe.to_string_lossy()),
     )
 }
 
+/// Підсумок заміни файлу з попереднього запуску: прочитаний файл `result` видаляється. `Ok(())` — оновлено; `Err(причина)` — не вдалося.
+pub fn take_update_result(result: &Path) -> Option<Result<(), String>> {
+    let text = std::fs::read_to_string(result).ok()?;
+    let _ = std::fs::remove_file(result);
+    let t = text.trim_start_matches('\u{feff}').trim();
+    if t == "ok" {
+        Some(Ok(()))
+    } else {
+        Some(Err(t.strip_prefix("fail:").unwrap_or(t).trim().to_string()))
+    }
+}
+
+/// Чи можна замінити працюючий файл: у його теці має вдаватися створити файл (у «Program Files» без прав адміністратора — ні).
+pub fn can_replace_exe() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = exe.parent().ok_or("Не знайшов теку застосунку")?;
+    let probe = dir.join(".transly-write-test");
+    std::fs::write(&probe, b"x").map_err(|_| format!("Тека застосунку закрита для запису ({}): перенесіть Transly-native.exe, наприклад, у «Документи» й запустіть звідти", dir.display()))?;
+    let _ = std::fs::remove_file(&probe);
+    Ok(())
+}
+
 #[cfg(windows)]
-pub fn spawn_replace(new_exe: &Path, relaunch: bool) -> Result<(), String> {
+pub fn spawn_replace(new_exe: &Path, relaunch: bool, result: Option<&Path>) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let script = replace_script(std::process::id(), new_exe, &exe, relaunch);
+    let script = replace_script(std::process::id(), new_exe, &exe, relaunch, result);
     std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command", &script])
         .creation_flags(0x0800_0000 | 0x0000_0200)
@@ -92,7 +122,7 @@ pub fn spawn_replace(new_exe: &Path, relaunch: bool) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-pub fn spawn_replace(_new_exe: &Path, _relaunch: bool) -> Result<(), String> {
+pub fn spawn_replace(_new_exe: &Path, _relaunch: bool, _result: Option<&Path>) -> Result<(), String> {
     Err("Автоматичне оновлення працює лише у Windows: завантажте файл зі сторінки релізу".into())
 }
 
@@ -117,12 +147,24 @@ mod tests {
     }
 
     #[test]
-    fn the_helper_waits_swaps_the_file_and_starts_the_app_again() {
-        let s = replace_script(42, Path::new("C:\\u\\new.exe"), Path::new("C:\\a\\it's.exe"), true);
+    fn the_helper_waits_swaps_the_file_reports_and_starts_the_app_again() {
+        let s = replace_script(42, Path::new("C:\\u\\new.exe"), Path::new("C:\\a\\it's.exe"), true, Some(Path::new("C:\\d\\r.txt")));
         assert!(s.starts_with("Wait-Process -Id 42"));
         assert!(s.contains("Copy-Item -LiteralPath 'C:\\u\\new.exe' -Destination 'C:\\a\\it''s.exe' -Force"), "{s}");
+        assert!(s.contains("Set-Content -LiteralPath 'C:\\d\\r.txt' -Value 'ok'") && s.contains("'fail: ' + $err"), "підсумок записується в обох випадках: {s}");
         assert!(s.ends_with("Start-Process -FilePath 'C:\\a\\it''s.exe'"));
-        assert!(!replace_script(1, Path::new("n"), Path::new("o"), false).contains("Start-Process"));
+        let quiet = replace_script(1, Path::new("n"), Path::new("o"), false, None);
+        assert!(!quiet.contains("Start-Process") && !quiet.contains("Set-Content"));
+    }
+
+    #[test]
+    fn the_result_of_the_last_replacement_is_read_once() {
+        let f = std::env::temp_dir().join(format!("transly-upd-result-{}", std::process::id()));
+        std::fs::write(&f, "\u{feff}ok\r\n").unwrap();
+        assert_eq!(take_update_result(&f), Some(Ok(())));
+        assert!(take_update_result(&f).is_none(), "файл прочитано й видалено");
+        std::fs::write(&f, "fail: Access to the path is denied").unwrap();
+        assert_eq!(take_update_result(&f), Some(Err("Access to the path is denied".into())));
     }
 
     #[test]

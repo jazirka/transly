@@ -824,6 +824,16 @@ pub struct Ghost {
     pub from: GhostFrom,
 }
 
+/// Чи переклад-еталон годиться як підказка для рядка з тим самим оригіналом: у ньому є всі коди оригіналу (`\c[2]`…) і його довжина
+/// не відрізняється від оригіналу в рази (для коротких оригіналів довжина не перевіряється).
+pub(crate) fn twin_sane(source: &str, target: &str) -> bool {
+    if !transly_core::controlcodes::missing_codes(source, target).is_empty() {
+        return false;
+    }
+    let (s, t) = (transly_core::controlcodes::display_length(source), transly_core::controlcodes::display_length(target));
+    s < 12 || ((t as f32) >= s as f32 * 0.45 && (t as f32) <= s as f32 * 3.0)
+}
+
 impl Ghost {
     /// Довіра до підказки, відсотки: повтор 100, пам'ять за збігом, переклад зі слів за найслабшим словом.
     pub fn trust(&self) -> i64 {
@@ -3075,6 +3085,10 @@ impl AppState {
                         continue;
                     }
                     let rr = &view.rows[*rf];
+                    // еталон групи, що явно недописаний (без кодів оригіналу чи в рази коротший), не розмножується як підказка з довірою 100 %
+                    if !twin_sane(&u.source, &rr.target) {
+                        continue;
+                    }
                     let row = self.views.iter().find(|x| x.name == rr.file).and_then(|x| x.units.iter().position(|y| y.key == rr.key)).map_or(0, |i| i + 1);
                     out.insert(r, Ghost { text: rr.target.clone(), from: GhostFrom::Twin { file: rr.file.clone(), key: rr.key.clone(), row } });
                 }
@@ -4847,6 +4861,17 @@ mod tests {
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Hero","nickname":"","profile":"Brave","note":""}]"#).unwrap();
         data
+    }
+
+    /// Недописаний еталон групи (без кодів оригіналу чи в рази коротший) не стає підказкою з довірою 100 %; повноцінний — стає.
+    #[test]
+    fn a_broken_group_reference_is_not_offered_as_a_hint() {
+        let src = "Use a \\c[2]Match\\c[0] to light the candle?";
+        assert!(!twin_sane(src, "Скористатися"), "один слівце замість речення, без кодів");
+        assert!(!twin_sane(src, "Скористайтеся сірником, щоб запалити свічку?"), "кодів оригіналу нема");
+        assert!(!twin_sane("The old man walks slowly down the road", "Йде"), "в рази коротший");
+        assert!(twin_sane(src, "Скористайтеся \\c[2]сірником\\c[0], щоб запалити свічку?"));
+        assert!(twin_sane("Yes", "Так"), "короткі оригінали не перевіряються за довжиною");
     }
 
     /// Недавні ігри: нова спереду, повторів нема, зниклі теки відпадають, не більше восьми.

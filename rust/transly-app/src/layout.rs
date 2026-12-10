@@ -2316,6 +2316,19 @@ impl App {
         fin.left() - 8.0
     }
 
+    /// Ширина колонки «Мовець»: найдовше ім'я з файлу (100…220), щоб імена на кшталт «BREMEN LIEUTENANT» не обрізались; рахується раз на файл.
+    fn who_width(&mut self, ui: &egui::Ui, f: usize) -> f32 {
+        let n = self.st.row_count(f);
+        if self.who_w_cache.0 == f && self.who_w_cache.1 == n {
+            return self.who_w_cache.2;
+        }
+        let names: std::collections::HashSet<String> = (0..n).map(|r| self.st.speaker_of_row(f, r)).filter(|s| !s.is_empty()).collect();
+        let widest = names.iter().take(500).map(|s| ui.painter().layout_no_wrap(s.clone(), ip(12.5), VIOLET).size().x).fold(0.0_f32, f32::max);
+        let w = (widest + 18.0).clamp(100.0, 220.0);
+        self.who_w_cache = (f, n, w);
+        w
+    }
+
     /// Таблиця: шапка 26, рядки 34 із зеброю, колонки №, стан, ключ, [мовець], оригінал, переклад, кількість знаків. Переклад правиться в клітинці.
     fn grid(&mut self, ui: &mut egui::Ui, f: usize) {
         egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 0, bottom: 6 }).show(ui, |ui| {
@@ -2324,7 +2337,7 @@ impl App {
             // таблиця зсунута до лівого краю полотна; 12 px звільнених полів (було по 6 з боків) — в останню колонку «К-сть зн.»: ширини клітинок з інтерактивною частиною не змінились
             let pics_col = self.st.file_has_pics(f);
             // ключі й кількість знаків за замовчуванням сховано (Вигляд → «Показувати ключі» / «Показувати кількість знаків»): текст оригіналу й перекладу отримує всю ширину
-            let (num_w, st_w, key_w, who_w, len_w) = (34.0_f32, 22.0_f32, if self.show_keys { 112.0_f32 } else { 0.0 }, if who { 100.0 } else { 0.0 }, if self.show_counts { 74.0_f32 + 12.0 } else { 0.0 });
+            let (num_w, st_w, key_w, who_w, len_w) = (34.0_f32, 22.0_f32, if self.show_keys { 112.0_f32 } else { 0.0 }, if who { self.who_width(ui, f) } else { 0.0 }, if self.show_counts { 74.0_f32 + 12.0 } else { 0.0 });
             let flex = w - num_w - st_w - key_w - who_w - len_w;
             let (src_w, tr_w) = (flex * 0.474, flex * 0.526);
             let xs = {
@@ -2641,7 +2654,12 @@ impl App {
                     }
                     if who {
                         let name = self.st.speaker_of_row(f, r);
-                        ui.painter().clip_in(col(3, who_w)).text(pos2(rect.left() + xs[3] + 8.0, mid), Align2::LEFT_CENTER, name, ip(12.5), VIOLET);
+                        // ім'я, що все одно не влізло (довше за 220), скорочується «…»; повне — в підказці
+                        let shown = fit_font(ui, &name, who_w - 16.0, ip(12.5));
+                        if shown != name {
+                            ui.interact(col(3, who_w), ui.id().with(("who-tip", r)), Sense::hover()).on_hover_text(name.clone());
+                        }
+                        ui.painter().clip_in(col(3, who_w)).text(pos2(rect.left() + xs[3] + 8.0, mid), Align2::LEFT_CENTER, shown, ip(12.5), VIOLET);
                     }
                     {
                         let sp = ui.painter().clip_in(col(4, src_w));

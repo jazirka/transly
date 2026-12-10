@@ -1967,9 +1967,13 @@ impl App {
                 }
                 let clip = Rect::from_min_max(pos2(x, rect.top()), pos2(rect.right() - 8.0, rect.bottom()));
                 let p = ui.painter().clip_in(clip);
-                p.text(pos2(x, rect.top() + 14.0), Align2::LEFT_CENTER, title.replace('\n', " "), ip(13.0), TEXT);
+                // підпис «файл · ключ» стоїть праворуч у першому рядку: назва скорочується «…» до нього, а не заходить під нього; другий рядок має всю ширину
+                let place_w = if place.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(place.to_string(), mp(11.0), DIM).size().x + 16.0 };
+                let shown_title = fit_font(ui, &title.replace('\n', " "), (clip.width() - place_w - 6.0).max(40.0), ip(13.0));
+                p.text(pos2(x, rect.top() + 14.0), Align2::LEFT_CENTER, shown_title, ip(13.0), TEXT);
                 if !sub.is_empty() {
-                    p.text(pos2(x, rect.top() + 30.0), Align2::LEFT_CENTER, sub.replace('\n', " "), ip(12.0), MUTE);
+                    let shown_sub = fit_font(ui, &sub.replace('\n', " "), clip.width() - 6.0, ip(12.0));
+                    p.text(pos2(x, rect.top() + 30.0), Align2::LEFT_CENTER, shown_sub, ip(12.0), MUTE);
                 }
                 if !place.is_empty() {
                     ui.painter().text(pos2(rect.right() - 10.0, rect.top() + 14.0), Align2::RIGHT_CENTER, place, mp(11.0), DIM);
@@ -8528,6 +8532,27 @@ mod ui_tests {
         assert!(h.state().checked.1.is_empty(), "звичайний клік зняв вибір");
         assert_eq!(h.state().st.row, Some(1), "і відкрив рядок");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// У палітрі пошуку (Ctrl+K) довгий текст рядка не заходить під підпис «файл · ключ» праворуч: він скорочується «…» (знімок для перевірки).
+    #[test]
+    fn long_rows_in_the_search_palette_do_not_run_under_their_place_label() {
+        let base = std::env::temp_dir().join(format!("transly-ui-palette-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let long = "His acts can very well be described as vile and monstrous, but only future history will tell what he really did";
+        std::fs::write(data.join("Actors.json"), format!(r#"[null,{{"id":1,"name":"{long}","nickname":"Vile [torso]","profile":"","note":""}}]"#)).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.search_win = Some(("vile".to_string(), 0));
+        let mut h = harness(app);
+        h.run_steps(3);
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("35-palette.png")).unwrap();
+        }
+        assert!(h.query_all_by_label_contains("His acts can very well").count() >= 1);
     }
 
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.

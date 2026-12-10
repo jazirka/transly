@@ -8140,6 +8140,33 @@ mod ui_tests {
         assert!(ai.starts_with("Перевір пунктуацію") && ai.contains("1. [EN] Hero\n   [UK] Герой") && ai.contains("2. [EN] Brave\n   [UK] —"), "{ai}");
     }
 
+    /// Виділення слова в оригіналі напівпрозоре: літери під ним лишаються видимими (колір підсвітки має альфу, а не суцільну заливку).
+    #[test]
+    fn the_source_selection_does_not_hide_the_letters() {
+        let data = game("selalpha");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        app.focus = true;
+        app.src_sel = Some((0, 0, 0, 4));
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        let img = h.render().unwrap();
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            img.save(dir.join("33-src-selection.png")).unwrap();
+        }
+        // у картці оригіналу (x 489..525, y 144..167) під напівпрозорою підсвіткою лишається текст: пікселів різних відтінків багато (суцільна заливка дала б один)
+        let mut colors = std::collections::HashSet::new();
+        for x in 489..525u32 {
+            for y in 144..167u32 {
+                colors.insert(img.get_pixel(x, y).0);
+            }
+        }
+        assert!(colors.len() > 6, "текст під виділенням видно: {} відтінків", colors.len());
+    }
+
     /// Терміни в редакторі: слово під вказівником знаходиться, Ctrl+G відкриває вікно з виділенням, Enter додає запис і розповідає про наслідки.
     #[test]
     fn a_selected_word_becomes_a_glossary_term_from_the_editor() {

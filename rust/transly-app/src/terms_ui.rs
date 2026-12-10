@@ -251,16 +251,39 @@ impl App {
             return;
         };
         let i = at(p);
-        if resp.drag_started_by(egui::PointerButton::Primary) {
-            ui.ctx().memory_mut(|m| m.data.insert_temp(anchor_id, i));
-            self.src_sel = Some((f, r, i, i));
+        let len = text.chars().count();
+        // курсор-«I» над текстом: видно, що його можна виділяти
+        if resp.hovered() || resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+        }
+        let shift = ui.input(|inp| inp.modifiers.shift);
+        if resp.triple_clicked() {
+            // три кліки — весь текст
+            self.src_sel = Some((f, r, 0, len));
+        } else if resp.double_clicked() {
+            // два кліки — слово
+            self.src_sel = word_around(text, i).map(|(a, b)| (f, r, a, b));
+        } else if resp.drag_started_by(egui::PointerButton::Primary) {
+            // протягування з Shift продовжує наявне виділення від його початку
+            let base = self.src_sel.filter(|s| shift && (s.0, s.1) == (f, r)).map_or(i, |s| s.2);
+            ui.ctx().memory_mut(|m| m.data.insert_temp(anchor_id, base));
+            self.src_sel = Some((f, r, base.min(i), base.max(i)));
         } else if resp.dragged_by(egui::PointerButton::Primary) {
             let a = ui.ctx().memory(|m| m.data.get_temp::<usize>(anchor_id)).unwrap_or(i);
             self.src_sel = Some((f, r, a.min(i), a.max(i)));
-        } else if resp.double_clicked() {
-            self.src_sel = word_around(text, i).map(|(a, b)| (f, r, a, b));
         } else if resp.clicked() {
-            self.src_sel = None;
+            // Shift+клік розтягує виділення до місця кліку; звичайний клік знімає виділення
+            match self.src_sel.filter(|s| shift && (s.0, s.1) == (f, r) && s.2 < s.3) {
+                Some((_, _, a, b)) => {
+                    let (lo, hi) = if i < a { (i, b) } else { (a, i.max(b.min(i))) };
+                    self.src_sel = Some((f, r, lo, hi));
+                }
+                None => self.src_sel = None,
+            }
+        }
+        // Ctrl+A над оригіналом виділяє весь текст
+        if resp.hovered() && ui.input_mut(|inp| inp.consume_key(egui::Modifiers::COMMAND, egui::Key::A)) {
+            self.src_sel = Some((f, r, 0, len));
         }
         if resp.secondary_clicked() {
             let inside = self.src_sel.is_some_and(|(sf, sr, a, b)| (sf, sr) == (f, r) && a < b && (a..b).contains(&i));
@@ -285,7 +308,9 @@ impl App {
             return;
         }
         for (x0, x1, t, bt) in layout::galley_spans(galley, a, b) {
-            ui.painter().rect_filled(Rect::from_min_max(rect.min + vec2(x0, t), rect.min + vec2(x1, bt)), 0.0, theme::over(BG, accent(), 0.35));
+            // напівпрозора підсвітка: малюється поверх уже намальованого тексту, тож літери крізь неї видно
+            let a = accent();
+            ui.painter().rect_filled(Rect::from_min_max(rect.min + vec2(x0, t), rect.min + vec2(x1, bt)), 2.0, Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), 70));
         }
     }
 

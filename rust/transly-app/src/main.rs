@@ -8281,7 +8281,7 @@ mod ui_tests {
         // тепер слово вже є в глосарії: меню пропонує змінити чи видалити, а не додати вдруге
         h.input_mut().events.push(egui::Event::PointerMoved(at));
         h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
-        h.run();
+        h.run_steps(3);
         h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
         h.run_steps(6);
         assert!(h.query_by_label_contains("Змінити термін «Hero»").is_some() && h.query_by_label_contains("Видалити термін «Hero»").is_some());

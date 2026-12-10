@@ -118,7 +118,12 @@ impl App {
         if terms.is_empty() {
             crate::layout::empty_note(&mut lui, "Записів ще нема.\nДодайте перший унизу.");
         }
-        let fade = egui::ScrollArea::vertical().id_salt("lex-terms").auto_shrink([false; 2]).show_rows(&mut lui, 30.0, shown.len(), |ui, range| {
+        let sel_pos = self.lex_sel.as_deref().and_then(|k| shown.iter().position(|t| t.en.to_lowercase() == k));
+        let mut area = egui::ScrollArea::vertical().id_salt("lex-terms").auto_shrink([false; 2]);
+        if let (Some(p), Some(4)) = (sel_pos, self.locate.take_if(|l| *l == 4)) {
+            area = area.vertical_scroll_offset((p as f32 * 30.0 - (list.height() - 30.0) / 2.0).max(0.0));
+        }
+        let fade = area.show_rows(&mut lui, 30.0, shown.len(), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for i in range {
                 let t = shown[i];
@@ -143,6 +148,12 @@ impl App {
             }
         });
         crate::layout::scroll_fade(&fade, &lui, BG);
+        if let Some(p) = sel_pos {
+            if crate::layout::locate_button(&mut lui, list, 0.0, crate::layout::out_of_view(&fade, p as f32 * 30.0, (p + 1) as f32 * 30.0), false, "lex", "Повернутися до вибраного запису") {
+                self.locate = Some(4);
+                lui.ctx().request_repaint();
+            }
+        }
         if let Some(k) = pick {
             self.lex_sel = Some(k.clone());
             self.lex_edit = terms.iter().find(|t| t.en.to_lowercase() == k).map(|t| t.uk.clone()).unwrap_or_default();

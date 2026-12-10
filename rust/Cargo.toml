@@ -2,6 +2,10 @@
 resolver = "2"
 members = ["proto-egui", "proto-slint", "transly-core", "transly-platform", "transly-app"]
 
+# egui-winit із виправленням: Ctrl+Alt (AltGr у Windows) більше не відкидає введений символ (див. vendor/egui-winit/src/lib.rs, TRANSLY-PATCH)
+[patch.crates-io]
+egui-winit = { path = "vendor/egui-winit" }
+
 [profile.release]
 opt-level = 3
 lto = "thin"

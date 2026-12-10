@@ -83,3 +83,9 @@ fn the_choice_is_part_of_the_signature_and_unknown_values_fall_back() {
     assert_ne!(a.sig, qa_of(None).sig);
     assert_eq!(qa_of(Some(&json!({ "quotes": "??", "dash": 5 }))).typo.quotes, "«»");
 }
+
+#[test]
+fn the_ukrainian_ge_is_not_a_foreign_letter() {
+    assert!(!hits("uk-foreign-letters", json!({}), "Ґанок, ґудзик, Ґалаґан"), "ґ й Ґ — українські літери, правило про чужі літери їх не чіпає");
+    assert!(hits("uk-foreign-letters", json!({}), "Ыы эхо"), "а російські ы, э — чіпає");
+}

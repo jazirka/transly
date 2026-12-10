@@ -31,7 +31,8 @@ type TermSyncWin = (transly_core::termsync::TermChange, Vec<(transly_core::terms
 
 /// В українській розкладці «ґ» стоїть на клавіші «\\» (Shift дає «Ґ»). Якщо система передала натискання цієї клавіші без тексту
 /// (на деяких комп'ютерах так і буває: літера не з латиниці, а вікно без системної рамки), вставляємо літеру самі. Коли текст прийшов,
-/// нічого не додаємо, щоб не вийшло «ґґ»; з Ctrl/Alt/Cmd (швидкі клавіші й AltGr) теж не чіпаємо.
+/// нічого не додаємо, щоб не вийшло «ґґ»; з Ctrl/Alt/Cmd не чіпаємо. «Ctrl+Alt+г» (AltGr) працює як звичайне введення Windows:
+/// текст від системи тепер доходить (див. `vendor/egui-winit`), клавішу «G» ми не підміняємо.
 fn add_missing_ge(events: &mut Vec<egui::Event>) {
     let has_text = events.iter().any(|e| matches!(e, egui::Event::Text(_)));
     if has_text {
@@ -41,11 +42,9 @@ fn add_missing_ge(events: &mut Vec<egui::Event>) {
     for e in events.iter() {
         if let egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers } = e {
             let is = |k: egui::Key| *key == k || *physical_key == Some(k);
-            // «\» без модифікаторів (стандартна українська розкладка) чи Ctrl+Alt+G (AltGr+G в «розширеній»: Windows передає AltGr як Ctrl+Alt,
-            // а егуі відкидає текст, коли натиснуто Ctrl)
+            // «\» без модифікаторів (стандартна українська розкладка)
             let plain_backslash = is(egui::Key::Backslash) && !modifiers.ctrl && !modifiers.alt && !modifiers.command && !modifiers.mac_cmd;
-            let altgr_g = is(egui::Key::G) && modifiers.ctrl && modifiers.alt;
-            if plain_backslash || altgr_g {
+            if plain_backslash {
                 extra.push(egui::Event::Text(if modifiers.shift { "Ґ" } else { "ґ" }.into()));
             }
         }
@@ -211,6 +210,8 @@ struct App {
     row_menu_term: Option<(String, String)>,
     term_pop: Option<terms_ui::TermPop>,
     term_card: Option<terms_ui::TermCard>,
+    /// Запит «до активного» для списку: 2 — файли, 3 — сцени, 4 — записи глосарія (наступний кадр прокручує список до активного елемента).
+    locate: Option<u8>,
     /// Чернетка в редагуванні: рядок, якому належить текст у полі, що було завантажено, що було минулого кадру й коли текст останній раз міняли.
     dr: Option<(usize, usize)>,
     dr_loaded: String,
@@ -485,7 +486,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -7770,14 +7771,14 @@ mod ui_tests {
         let mut ev = vec![key(egui::Modifiers::CTRL)];
         add_missing_ge(&mut ev);
         assert_eq!(ev.len(), 1, "швидка клавіша не вводить літер");
-        // AltGr+G (Windows: Ctrl+Alt) дає «ґ», коли текст не прийшов
+        // Ctrl+Alt+G — не «ґ»: клавішу G не підміняємо (ґ набирається Ctrl+Alt+г, текст дає система)
         let altgr = |shift: bool| egui::Event::Key { key: egui::Key::G, physical_key: Some(egui::Key::G), pressed: true, repeat: false, modifiers: egui::Modifiers { ctrl: true, alt: true, shift, ..Default::default() } };
         let mut ev = vec![altgr(false)];
         add_missing_ge(&mut ev);
-        assert!(matches!(ev.last(), Some(egui::Event::Text(t)) if t == "ґ"));
-        let mut ev = vec![altgr(true)];
-        add_missing_ge(&mut ev);
-        assert!(matches!(ev.last(), Some(egui::Event::Text(t)) if t == "Ґ"));
+        assert_eq!(ev.len(), 1, "Ctrl+Alt+G нічого не вводить");
+        // текст від системи при Ctrl+Alt (AltGr) не відкидається: виправлений egui-winit лежить у vendor/
+        let winit = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/egui-winit/src/lib.rs")).unwrap();
+        assert!(winit.contains("TRANSLY-PATCH") && winit.contains("(m.ctrl && !m.alt)"), "виправлення AltGr на місці");
         // звичайне Ctrl+G літери не вводить
         let mut ev = vec![egui::Event::Key { key: egui::Key::G, physical_key: Some(egui::Key::G), pressed: true, repeat: false, modifiers: egui::Modifiers::CTRL }];
         add_missing_ge(&mut ev);
@@ -8142,6 +8143,70 @@ mod ui_tests {
         }
         assert!(h.state().message.starts_with("Збірка: записано 1 файлів"), "{}", h.state().message);
         assert!(!h.state().st.building());
+    }
+
+    /// Коли активний рядок прогорнуто за екран, внизу списку з'являється кнопка «Повернутися до активного рядка»; клік повертає його в поле зору, і кнопка зникає.
+    #[test]
+    fn a_button_brings_the_active_row_back_into_view() {
+        let base = std::env::temp_dir().join(format!("transly-ui-locate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=40).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Повернутися до активного рядка").is_none(), "активний рядок на екрані: кнопки нема");
+        // гортаємо список колесом, доки перший рядок не піде за екран
+        let at = egui::pos2(150.0, 400.0);
+        for _ in 0..6 {
+            h.input_mut().events.push(egui::Event::PointerMoved(at));
+            h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -600.0), modifiers: Default::default() });
+            h.run();
+        }
+        h.run();
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("30-locate.png")).unwrap();
+        }
+        h.get_by_label("Повернутися до активного рядка").click();
+        h.run_steps(4);
+        assert!(h.query_by_label("Повернутися до активного рядка").is_none(), "активний рядок знову видно");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// У таблиці та сама кнопка: з'являється внизу, коли активний рядок прогорнуто за екран, і повертає до нього.
+    #[test]
+    fn the_table_has_the_same_button_to_return_to_the_active_row() {
+        let base = std::env::temp_dir().join(format!("transly-ui-locate-grid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=60).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Повернутися до активного рядка").is_none());
+        let at = egui::pos2(800.0, 400.0);
+        for _ in 0..6 {
+            h.input_mut().events.push(egui::Event::PointerMoved(at));
+            h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -600.0), modifiers: Default::default() });
+            h.run_steps(2);
+        }
+        h.run_steps(3);
+        h.get_by_label("Повернутися до активного рядка").click();
+        h.run_steps(4);
+        assert!(h.query_by_label("Повернутися до активного рядка").is_none(), "рядок знову видно");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.

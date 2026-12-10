@@ -129,6 +129,29 @@ pub(crate) fn scroll_fade<R>(_out: &egui::scroll_area::ScrollAreaOutput<R>, _ui:
     // «димку» на краях списків прибрано: рядок, що виходить за край, просто заходить за нього (обрізається по вікну списку, див. `PainterExt::clip_in`)
 }
 
+/// Кнопка «до активного»: коло 31 біля показника сторінки (`dx` від центру списку) чи внизу по центру. Видно, коли активний елемент поза
+/// екраном (`off`) чи коли `always` (поруч із показником сторінки вона є завжди). Повертає, чи натиснуто.
+pub(crate) fn locate_button(ui: &mut egui::Ui, area: Rect, dx: f32, off: bool, always: bool, id: &str, label: &str) -> bool {
+    if !(off || always) {
+        return false;
+    }
+    let c = pos2(area.center().x + dx, area.bottom() - 20.0);
+    let r = Rect::from_center_size(c, vec2(31.0, 31.0));
+    let resp = ui.interact(r, ui.id().with(("locate", id)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let ring = if off { theme::over(BG, accent(), 0.60) } else { LINE };
+    ui.painter().circle_filled(c, 15.5, if resp.hovered() { over_color(BG, Color32::WHITE, 0.08) } else { BG });
+    ui.painter().circle_stroke(c, 15.5, Stroke::new(1.0_f32, ring));
+    icons::paint(ui, Rect::from_center_size(c, vec2(15.0, 15.0)), "locate", if resp.hovered() { TEXT } else if off { accent_text() } else { MUTE });
+    resp.on_hover_text(label).clicked()
+}
+
+/// Чи активний елемент (його відрізок `lo..hi` у координатах вмісту) поза видимою частиною списку.
+pub(crate) fn out_of_view<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, lo: f32, hi: f32) -> bool {
+    let top = out.state.offset.y;
+    hi < top || lo > top + out.inner_rect.height()
+}
+
 /// Значок рядка бічного списку (22×16, mono 12): однаковий для файлів і сцен. `None` у `label` — трикутник «▶» сцени.
 pub(crate) fn list_badge(ui: &egui::Ui, left: f32, mid_y: f32, label: Option<&str>, bg: Color32, fg: Color32) {
     let badge = Rect::from_min_size(pos2(left, mid_y - 8.0), vec2(22.0, 16.0));
@@ -481,6 +504,8 @@ fn card_in(ui: &mut egui::Ui, rect: Rect, add: impl FnOnce(&mut egui::Ui)) {
         ui.set_min_height(rect.height() - 2.0);
         ui.set_max_height(rect.height() - 2.0);
         ui.spacing_mut().item_spacing.y = 0.0;
+        // у лівих картках смуга гортання з'являється, лише коли вказівник над списком чи його гортають (у спокої її нема)
+        ui.spacing_mut().scroll.dormant_handle_opacity = 0.0;
         add(ui);
     });
 }
@@ -733,12 +758,13 @@ impl App {
         let hide_r = Rect::from_center_size(pos2(h.right() - 20.0, h.center().y), vec2(24.0, 24.0));
         let hide = ui.interact(hide_r, ui.id().with(format!("lh-hide{win}")), Sense::click()).on_hover_text("Сховати колонку");
         hide.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Сховати колонку"));
-        // значки «⋮» і «—» завжди на місці (дія, якої не видно, не існує для того, хто не навів), але тихіші, поки вказівник не над карткою
-        let quiet = MUTE.gamma_multiply(0.5);
+        // значки «⋮» і «—» видно, лише коли вказівник над карткою (чи відкрито пошук або меню); у спокої заголовок чистий. Місце за ними лишається (клацати можна й наосліп)
         if hide.hovered() {
             ui.painter().rect_filled(hide_r, CornerRadius::same(8), GHOST_HOVER);
         }
-        icons::paint(ui, Rect::from_center_size(hide_r.center(), vec2(14.0, 14.0)), "minus", if hide.hovered() { TEXT } else if show { MUTE } else { quiet });
+        if show {
+            icons::paint(ui, Rect::from_center_size(hide_r.center(), vec2(14.0, 14.0)), "minus", if hide.hovered() { TEXT } else { MUTE });
+        }
         let hide_clicked = hide.clicked();
         let mut left_edge = h.right() - 32.0;
         if searchable {
@@ -750,7 +776,9 @@ impl App {
                     ui.painter().rect_filled(r, CornerRadius::same(8), GHOST_HOVER);
                 }
                 // «⋮» і «—» малюються одним способом (значки зі штрихів) і тим самим кольором, тож виглядають однаково
-                icons::paint(ui, Rect::from_center_size(c, vec2(14.0, 14.0)), "dots", if resp.hovered() { TEXT } else if show { MUTE } else { quiet });
+                if show {
+                    icons::paint(ui, Rect::from_center_size(c, vec2(14.0, 14.0)), "dots", if resp.hovered() { TEXT } else { MUTE });
+                }
                 if !q_empty {
                     ui.painter().circle_filled(pos2(r.right() - 3.0, r.top() + 5.0), 3.0, accent());
                 }
@@ -867,6 +895,8 @@ impl App {
             empty_note(ui, "Нічого не знайдено");
             return;
         }
+        let mut active_seen: Option<bool> = None;
+        let want_locate = self.locate == Some(2);
         let fade_out = egui::ScrollArea::vertical().id_salt("treescroll").auto_shrink([false; 2]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(12.0);
@@ -908,6 +938,12 @@ impl App {
                     let stem = name.trim_end_matches(".json").to_string();
                     let probe = Rect::from_min_size(ui.cursor().min, vec2(w + 2.0 * inset, 24.0));
                     let (rect, resp) = ui.allocate_exact_size(vec2(w + 2.0 * inset, 24.0), sense_if_whole(ui, probe));
+                    if self.st.file == Some(i) {
+                        active_seen = Some(ui.clip_rect().contains_rect(rect));
+                        if want_locate {
+                            ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                        }
+                    }
                     if !whole_in(ui, rect) {
                         continue;
                     }
@@ -983,6 +1019,18 @@ impl App {
             }
         });
         scroll_fade(&fade_out, ui, BG);
+        self.locate_list(ui, fade_out.inner_rect, active_seen, 2, "Повернутися до активного файлу");
+    }
+
+    /// Кнопка «до активного» для списків, чий активний елемент знаходять під час малювання: `seen` — чи його видно (`None`, коли активного нема).
+    fn locate_list(&mut self, ui: &mut egui::Ui, area: Rect, seen: Option<bool>, id: u8, label: &str) {
+        if self.locate == Some(id) {
+            self.locate = None;
+        }
+        if seen == Some(false) && locate_button(ui, area, 0.0, true, false, &format!("list{id}"), label) {
+            self.locate = Some(id);
+            ui.ctx().request_repaint();
+        }
     }
 
     // ------------------------------------------------------------------ права колонка
@@ -2667,6 +2715,13 @@ impl App {
             if remeasured {
                 ui.ctx().request_repaint();
             }
+            // «до активного рядка»: внизу по центру таблиці, коли активний рядок поза екраном
+            if let Some(p) = self.st.row.and_then(|r| self.st.visible_pos(f, r)).filter(|p| *p < total) {
+                let off = out_of_view(&area_out, pre[p], pre[p + 1]);
+                if locate_button(ui, area_out.inner_rect, 0.0, off, false, "grid", "Повернутися до активного рядка") {
+                    self.grid_scroll = Some((pre[p] + pre[p + 1]) / 2.0 - area_out.inner_rect.height() / 2.0);
+                }
+            }
             // (накопичені висоти потрібні ще протягуванню нижче)
             // протягування по номерах: рядки від опорного до того, що під вказівником, виділено (разом із тим, що було, коли тримали Ctrl чи Shift); біля краю таблиця листається сама
             if let Some(mut d) = self.drag_sel.take() {
@@ -2748,12 +2803,20 @@ impl App {
         let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 33.8), Sense::hover());
         ui.painter().text(pos2(hr.left() + 8.0, hr.top() + 8.0 + 8.4), Align2::LEFT_CENTER, sum, ip(12.0), MUTE);
         ui.painter().hline(hr.x_range(), hr.bottom() - 0.5, Stroke::new(1.0_f32, LINE));
+        let mut active_seen: Option<bool> = None;
+        let want_locate = self.locate == Some(3);
         let fade_out = egui::ScrollArea::vertical().id_salt("scenelist").auto_shrink([false; 2]).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(6.0);
             for (title, first, n) in list {
                 let probe = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 24.0));
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), sense_if_whole(ui, probe));
+                if cur.as_deref() == Some(title.as_str()) {
+                    active_seen = Some(ui.clip_rect().contains_rect(rect));
+                    if want_locate {
+                        ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                    }
+                }
                 if !whole_in(ui, rect) {
                     continue;
                 }
@@ -2793,6 +2856,7 @@ impl App {
             }
         });
         scroll_fade(&fade_out, ui, BG);
+        self.locate_list(ui, fade_out.inner_rect, active_seen, 3, "Повернутися до активної сцени");
     }
 
     /// Повна картка рядка «Рядки»: крапка стану, номер, вид, ключ, оригінал, переклад, позначка групи.
@@ -2999,6 +3063,15 @@ impl App {
         ui.allocate_rect(area, Sense::hover());
         if let Some(h) = group_toggle {
             self.st.toggle_group(f, h);
+        }
+        // «до активного рядка»: біля показника сторінки (він є, коли сторінок більше за одну), інакше з'являється внизу, коли активний рядок поза екраном
+        if let Some(p) = cur_pos {
+            let (lo, hi) = if compact { (y_of(p), y_of(p) + SEL_H) } else { (p as f32 * row_h, (p + 1) as f32 * row_h) };
+            let off = out_of_view(&fade_out, lo, hi);
+            let dx = if pages > 1 { 61.0 + 8.0 + 15.5 } else { 0.0 };
+            if locate_button(ui, area, dx, off, pages > 1, "rows", "Повернутися до активного рядка") {
+                self.rows_scroll_to = Some(true);
+            }
         }
         // сторінки по 50 рядків: «‹ 13 / 14 ›»
         if pages <= 1 {

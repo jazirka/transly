@@ -5283,6 +5283,32 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Термін глосарія підкреслений і в перекладі тим самим кольором, що в оригіналі; наведення на слово оригіналу малює нитку до відповідника (знімок).
+    #[test]
+    fn a_glossary_term_is_linked_to_its_word_in_the_translation() {
+        let base = std::env::temp_dir().join(format!("transly-ui-termlink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Enemies.json"), serde_json::json!([null, {"id": 1, "name": "Soldier [left leg]", "note": ""}]).to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.add_term("Soldier", "Піхотинець");
+        app.st.row = Some(0);
+        app.focus = true;
+        app.draft = "Піхотинець [ліва нога]".into();
+        app.draft_for = Some((0, 0));
+        let mut h = harness(app);
+        h.run_steps(3);
+        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(500.0, 155.0)));
+        h.run_steps(8);
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("38-term-link.png")).unwrap();
+        }
+        assert_eq!(h.state().draft, "Піхотинець [ліва нога]");
+    }
+
     /// Великі картинки в таблиці й плитках зменшуються (економія пам'яті: повна 1920×1080 — це ≈8 МБ двічі), а великий перегляд бере повний розмір.
     #[test]
     fn big_pictures_are_shrunk_for_tiles_and_full_size_only_in_the_viewer() {

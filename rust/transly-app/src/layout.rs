@@ -3686,6 +3686,7 @@ impl App {
                     ui.painter().galley(pos2(tag.left() + 7.0, tag.center().y - g.size().y / 2.0), g, accent_text());
                 }
                 // терміни глосарія в оригіналі (зелене підкреслення): наведення показує переклад із глосарія
+                let mut hot_term: Option<String> = None;
                 if let Some((sp, sg)) = &src_at {
                     let src_text = self.st.source_of(f, r);
                     let terms = self.st.terms();
@@ -3699,7 +3700,34 @@ impl App {
                         }
                     }
                     if let Some((en, rc)) = hovered_term {
+                        hot_term = Some(en.clone());
                         self.hover_term(ui.ctx(), &en, f, r, rc);
+                    }
+                }
+                // той самий термін у перекладі: підкреслений тим самим кольором, що й в оригіналі; наведення на слово будь-де малює нитку між ними
+                if let (Some((sp, sg)), Some((dp, dg))) = (&src_at, &dst_at) {
+                    let src_text = self.st.source_of(f, r);
+                    let terms = self.st.terms();
+                    for (k, (a, b, ti)) in self.st.source_marks(f, r).into_iter().enumerate() {
+                        let Some(t) = terms.get(ti) else { continue };
+                        let alt = t.alt.clone().unwrap_or_default();
+                        let color = TERM_COLORS[ti % TERM_COLORS.len()];
+                        let src_rects = word_rects(&src_text, sg, *sp, (a, b));
+                        let dst_rects: Vec<Rect> = transly_core::termmatch::term_ranges_in_target(&self.draft, &t.uk, &alt).into_iter().flat_map(|rg| word_rects(&self.draft, dg, *dp, rg)).collect();
+                        for rc in &dst_rects {
+                            ui.painter().hline(rc.x_range(), rc.bottom() - 1.0, Stroke::new(1.5_f32, color));
+                        }
+                        let mut hot_dst = false;
+                        for (j, rc) in dst_rects.iter().enumerate() {
+                            let resp = ui.interact(*rc, ui.id().with(("term-dst", k, j)), Sense::hover());
+                            hot_dst |= resp.hovered();
+                            resp.on_hover_text(format!("Глосарій: {} → {}", t.en, t.uk));
+                        }
+                        if hot_dst || hot_term.as_deref() == Some(t.en.as_str()) {
+                            if let (Some(sa), Some(da)) = (src_rects.first(), dst_rects.first()) {
+                                dotted_thread(ui.painter(), *sa, *da, color);
+                            }
+                        }
                     }
                 }
                 // вивчені пари (з автословника): тонка крапкова лінія під словом в оригіналі й під його відповідником у перекладі; наведення показує нитку між ними

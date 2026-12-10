@@ -351,7 +351,8 @@ impl App {
         }
         let (all, diff) = card.effect.unwrap_or_default();
         let mut act = 0u8;
-        let area = egui::Area::new(egui::Id::new("term-card")).order(egui::Order::Tooltip).fixed_pos(card.anchor.left_bottom() + vec2(-6.0, 2.0)).constrain(true).show(ctx, |ui| {
+        // картка стоїть НАД словом (її низ біля верху слова): знизу лежить поле перекладу, і відповідник терміна в ньому має лишатися видним
+        let area = egui::Area::new(egui::Id::new("term-card")).order(egui::Order::Tooltip).pivot(Align2::LEFT_BOTTOM).fixed_pos(card.anchor.left_top() + vec2(-6.0, -4.0)).constrain(true).show(ctx, |ui| {
             // невидимий місток між словом і карткою, щоб картка не зникала по дорозі до неї
             egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.0_f32, EDGE)).corner_radius(CornerRadius::same(R3)).shadow(ctx.style().visuals.popup_shadow).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
                 ui.set_width(300.0);
@@ -376,7 +377,8 @@ impl App {
                 });
             });
         });
-        let inside = area.response.contains_pointer() || area.response.rect.expand2(vec2(0.0, 6.0)).contains(ctx.input(|i| i.pointer.latest_pos()).unwrap_or_default()) && ctx.input(|i| i.pointer.latest_pos()).is_some_and(|p| p.y < area.response.rect.top() + 6.0 && card.anchor.x_range().contains(p.x));
+        // вказівник «у картці», поки він на ній, на слові чи на проміжку між ними
+        let inside = ctx.input(|i| i.pointer.latest_pos()).is_some_and(|p| area.response.rect.union(card.anchor).expand(2.0).contains(p));
         if act != 0 || (!hovered_word && !inside && now - card.last > 0.25) {
             self.term_card = None;
         } else {

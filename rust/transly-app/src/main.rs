@@ -5395,6 +5395,36 @@ mod ui_tests {
         }
     }
 
+    /// У картці опису предмета під оригіналом видно продовження з примітки; кнопка веде до його рядка (знімок).
+    #[test]
+    fn the_description_row_shows_its_continuation_from_the_note() {
+        let base = std::env::temp_dir().join(format!("transly-ui-notecont-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let tale = "A regular 8mm film reel. The label has writing: \"Slow Exposure/\nSubject 17\". Someone has written the following on top of the label:";
+        let rows: Vec<serde_json::Value> = (1..=3).map(|i| serde_json::json!({"id": i, "description": tale, "name": format!("Film reel {i}"), "note": "\n\"What does fast exposure look like?\"\n\n\n<Picture: icon_film_reel>"})).collect();
+        let mut all = vec![serde_json::Value::Null];
+        all.extend(rows);
+        std::fs::write(data.join("Items.json"), serde_json::Value::Array(all).to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.key_of(0, *r) == "[3].description").unwrap();
+        let (pos, text, _) = app.st.note_continuation(0, r).expect("продовження знайдено");
+        assert_eq!(text, "\"What does fast exposure look like?\"");
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(3);
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("41-note-continuation.png")).unwrap();
+        }
+        h.get_by_label("Перекласти цей рядок").click();
+        h.run_steps(3);
+        assert_eq!(h.state().st.row, Some(pos), "кнопка веде до рядка продовження");
+    }
+
     /// Великі картинки в таблиці й плитках зменшуються (економія пам'яті: повна 1920×1080 — це ≈8 МБ двічі), а великий перегляд бере повний розмір.
     #[test]
     fn big_pictures_are_shrunk_for_tiles_and_full_size_only_in_the_viewer() {

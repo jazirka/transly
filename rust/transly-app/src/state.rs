@@ -1371,6 +1371,15 @@ impl AppState {
         self.project.as_ref()?.files.get(&v.name)?.get(&v.units.get(r)?.key)
     }
 
+    /// Для рядка опису предмета (`[N].description`): продовження опису з примітки (`[N].note`) у тому ж файлі: (номер рядка, оригінал, переклад).
+    pub fn note_continuation(&self, f: usize, r: usize) -> Option<(usize, String, String)> {
+        let v = self.views.get(f)?;
+        let id = v.units.get(r)?.key.strip_suffix(".description")?.to_string();
+        let key = format!("{id}.note");
+        let pos = v.units.iter().position(|u| u.key == key)?;
+        Some((pos, v.units[pos].source.clone(), self.target_of(f, pos)))
+    }
+
     pub fn source_of(&self, f: usize, r: usize) -> String {
         self.views.get(f).and_then(|v| v.units.get(r)).map_or(String::new(), |u| u.source.clone())
     }

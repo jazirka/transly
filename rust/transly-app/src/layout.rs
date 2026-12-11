@@ -3500,6 +3500,25 @@ impl App {
                         src_at = Some((lr.rect.min, galley));
                     }
                 });
+                // продовження опису з примітки: гра дописує його до опису, тож воно видно тут, а правиться окремим рядком
+                if let Some((pos, text, tr)) = self.st.note_continuation(f, r) {
+                    ui.add_space(8.0);
+                    let g = spaced(ui, "Далі в грі · продовження з примітки", 11.0, MUTE, 0.04);
+                    ui.label(egui::WidgetText::Galley(g));
+                    ui.add_space(3.0);
+                    egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new(&text).font(ip(14.0)).color(SRC_TEXT));
+                        if !tr.trim().is_empty() {
+                            ui.add_space(2.0);
+                            ui.label(RichText::new(&tr).italics().font(ip(14.0)).color(MUTE));
+                        }
+                        ui.add_space(4.0);
+                        if plain_button(ui, if tr.trim().is_empty() { "Перекласти цей рядок" } else { "Відкрити рядок продовження" }).clicked() {
+                            self.st.row = Some(pos);
+                        }
+                    });
+                }
                 for (lang, text) in self.st.references_of(f, r) {
                     ui.add_space(10.0);
                     // скільки знаків вжито в довідковому перекладі: з нею порівнюють довжину власного (інші мови мають свої обмеження рядка)

@@ -384,6 +384,77 @@ fn find_project_file(dir: &Path) -> PathBuf {
 }
 
 /// Файл у теці даних програми (`%LOCALAPPDATA%/Transly`); у тестах її немає.
+/// Оригінали рядків, які вже мають переклад (за файлами): зміни саме в них у файлі гри пояснюються нашою збіркою. Коли хоч для одного перекладеного
+/// рядка оригінал невідомий, у множині стоїть позначка `\0`: тоді нічого не вважаємо «новим оригіналом».
+fn translated_sources(p: &SavedProject) -> std::collections::HashMap<String, std::collections::HashSet<String>> {
+    let snap: Option<indexmap::IndexMap<String, Vec<Unit>>> = p.snapshot.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
+    let mut out: std::collections::HashMap<String, std::collections::HashSet<String>> = Default::default();
+    for (file, ents) in &p.files {
+        let old: std::collections::HashMap<&str, &str> = snap.as_ref().and_then(|s| s.get(file)).map(|us| us.iter().map(|u| (u.key.as_str(), u.source.as_str())).collect()).unwrap_or_default();
+        let set = out.entry(file.clone()).or_default();
+        for (key, e) in ents {
+            if transly_core::js::trim(&e.target).is_empty() {
+                continue;
+            }
+            match e.src.as_deref().or_else(|| old.get(key.as_str()).copied()) {
+                Some(s) => {
+                    set.insert(s.to_string());
+                }
+                None => {
+                    set.insert("\0".to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+fn string_leaves(v: &serde_json::Value, path: &mut String, out: &mut std::collections::HashMap<String, String>) {
+    match v {
+        serde_json::Value::String(s) => {
+            out.insert(path.clone(), s.clone());
+        }
+        serde_json::Value::Array(a) => {
+            for (i, x) in a.iter().enumerate() {
+                let n = path.len();
+                path.push_str(&format!("[{i}]"));
+                string_leaves(x, path, out);
+                path.truncate(n);
+            }
+        }
+        serde_json::Value::Object(m) => {
+            for (k, x) in m {
+                let n = path.len();
+                path.push('.');
+                path.push_str(k);
+                string_leaves(x, path, out);
+                path.truncate(n);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Файл гри новіший за резервну копію оригіналу? Так, коли в ньому змінилися (чи з'явилися) рядки, яких наш переклад не торкався: нашу збірку
+/// такі зміни не пояснюють, значить, гру оновили. Запису про те, що ми писали в цей файл, може не бути (стара збірка іншої програми), тому
+/// судимо за самими рядками. `explained` — оригінали рядків, що мають переклад: їхня заміна в файлі — наша.
+pub(crate) fn live_is_newer(saved: &str, live: &str, explained: Option<&std::collections::HashSet<String>>) -> bool {
+    if explained.is_some_and(|e| e.contains("\0")) {
+        return false;
+    }
+    let (Ok(a), Ok(b)) = (serde_json::from_str::<serde_json::Value>(saved), serde_json::from_str::<serde_json::Value>(live)) else { return false };
+    let (mut ma, mut mb) = (std::collections::HashMap::new(), std::collections::HashMap::new());
+    string_leaves(&a, &mut String::new(), &mut ma);
+    string_leaves(&b, &mut String::new(), &mut mb);
+    if ma.len() != mb.len() {
+        return true;
+    }
+    ma.iter().any(|(path, old)| match mb.get(path) {
+        None => true,
+        Some(new) => new != old && !explained.is_some_and(|e| e.contains(old)),
+    })
+}
+
 fn game_files_of(raw: &[(String, String)]) -> Vec<GameFile> {
     raw.iter().map(|(n, t)| if n.to_lowercase().ends_with(".json") { GameFile { name: n.clone(), json: serde_json::from_str(t).unwrap_or(serde_json::Value::Null), text: None } } else { GameFile { name: n.clone(), json: serde_json::Value::Null, text: Some(t.clone()) } }).collect()
 }
@@ -983,7 +1054,7 @@ impl AppState {
     /// Відкриває папку гри: читає її файли й будує рядки. Повертає число файлів із текстом.
     /// Читає теку гри по одному файлу: у пам'яті лишаються лише рядки й сирий текст файлу (для збірки), а розібраний JSON
     /// (у кілька разів більший за текст) відкидається одразу. Вбудовані формати читає ядро, решта — обробники плагінів.
-    fn load_dir(&self, dir: &Path, pick: PickOptions) -> Result<LoadedDir, String> {
+    fn load_dir(&self, dir: &Path, explained: &std::collections::HashMap<String, std::collections::HashSet<String>>, pick: PickOptions) -> Result<LoadedDir, String> {
         register_picked(&self.roots, &self.picked, dir);
         let d = dir.to_string_lossy().to_string();
         let exts: Vec<String> = self.host.reg.extensions();
@@ -1024,8 +1095,17 @@ impl AppState {
         items.sort_by(|a, b| transly_core::collate::locale_compare(&a.0, &b.0));
         let mut raw: Vec<(String, String)> = Vec::new();
         for (name, path, orig) in &items {
-            // файл гри міг уже містити переклад (збірка пише в нього): оригінал береться з резервної копії поруч
-            raw.push((name.clone(), read_text(&self.roots, orig.as_deref().unwrap_or(path))?));
+            // файл гри міг уже містити переклад (збірка пише в нього): оригінал береться з резервної копії поруч, але якщо гра
+            // оновилась і змінила рядки, яких наш переклад не торкався, то новий оригінал — сам файл гри
+            let text = match orig {
+                Some(o) => {
+                    let saved = read_text(&self.roots, o)?;
+                    let live = read_text(&self.roots, path)?;
+                    if saved != live && name.to_lowercase().ends_with(".json") && live_is_newer(&saved, &live, explained.get(name)) { live } else { saved }
+                }
+                None => read_text(&self.roots, path)?,
+            };
+            raw.push((name.clone(), text));
         }
         let opts = pick(&raw);
         let views = self.build_views(&raw, &opts);
@@ -1145,7 +1225,8 @@ impl AppState {
         // як у старому застосунку (без цього тексти GabText тощо не потрапили б у таблицю)
         let mut auto: Option<Vec<String>> = None;
         let settings = project.settings.clone();
-        let (files, mut views) = self.load_dir(dir, &mut |raw| {
+        let explained = translated_sources(&project);
+        let (files, mut views) = self.load_dir(dir, &explained, &mut |raw| {
             let (opts, likely) = plugin_options(&settings, raw);
             auto = likely;
             opts
@@ -3880,7 +3961,7 @@ impl AppState {
             return Err("Вкажіть код мови, наприклад ru або pl".into());
         }
         let opts = self.extract_options();
-        let (_, ref_views) = self.load_dir(dir, &mut |_| opts.clone())?;
+        let (_, ref_views) = self.load_dir(dir, &Default::default(), &mut |_| opts.clone())?;
         let mut texts: indexmap::IndexMap<String, transly_core::reference::Reference> = indexmap::IndexMap::new();
         let mut n = 0;
         for v in &self.views {
@@ -6039,6 +6120,40 @@ menu.quit=Quit game
         assert!(!s.building());
         assert!(std::fs::read_to_string(data.join("Actors.json")).unwrap().contains("Герой"));
         assert!(s.last_build().is_some(), "час останньої збірки записано");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Гру оновили, а резервна копія оригіналу лишилась старою (запису про нашу збірку нема): новий текст, якого наш переклад не торкався, береться з файлу гри,
+    /// а переклад, який збірка вже записала, і далі пояснює різницю, тож оригіналом лишається копія.
+    #[test]
+    fn a_game_update_beats_a_stale_backup_but_our_own_build_does_not() {
+        let base = std::env::temp_dir().join(format!("transly-app-stale-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items = |desc: &str| serde_json::json!([null, {"id": 1, "name": "Film reel", "description": desc, "iconIndex": 0, "note": ""}, {"id": 2, "name": "Key", "description": "Opens a door.", "iconIndex": 0, "note": ""}]).to_string();
+        let v1 = "A regular 8mm film reel.\nThe label has writing.";
+        std::fs::write(data.join("Items.json"), items(v1)).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let key_row = (0..s.row_count(0)).find(|r| s.source_of(0, *r) == "Key").unwrap();
+        s.submit(0, key_row, "Ключ").unwrap();
+        s.build_with(&s.build_defaults()).unwrap();
+        s.save_project().unwrap();
+        // перша перевірка: наша власна збірка в файлі гри, копія оригіналу поруч: оригіналом лишається копія (ключ не став «Ключ»)
+        let mut s2 = AppState::default();
+        s2.open_game(&data).unwrap();
+        let kr = (0..s2.row_count(0)).find(|r| s2.target_of(0, *r) == "Ключ").expect("переклад на місці");
+        assert_eq!(s2.source_of(0, kr), "Key", "наша збірка не стає оригіналом");
+        // гру оновили: у файлі інший опис (третій рядок), а запис про нашу збірку загубився (стара програма чи ручне копіювання)
+        let v2 = "A regular 8mm film reel.\nThe label has writing.\n\"What does fast exposure look like?\"";
+        std::fs::write(data.join("Items.json"), items(v2)).unwrap();
+        let written = data.with_file_name("data.transly-written");
+        let _ = std::fs::remove_file(&written);
+        let mut s3 = AppState::default();
+        s3.open_game(&data).unwrap();
+        let desc = (0..s3.row_count(0)).map(|r| s3.source_of(0, r)).find(|t| t.starts_with("A regular")).expect("рядок опису");
+        assert!(desc.ends_with("look like?\""), "новий опис із файлу гри: {desc}");
         let _ = std::fs::remove_dir_all(&base);
     }
 

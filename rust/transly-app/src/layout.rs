@@ -372,13 +372,24 @@ pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) 
     }
 }
 
-/// Пунктирна рамка зі скругленими кутами (для примар): контур розбито на точки й пущено штрихами.
-/// Пунктирний розділювач (колір `EDGE`, довгі штрихи з широкими проміжками) на всю ширину (продовження опису в картках оригіналу й перекладу).
-pub(crate) fn dashed_divider(ui: &mut egui::Ui) {
+/// Пунктирний розділювач продовження опису (колір `EDGE`): починається й закінчується повним штрихом, проміжки однакові;
+/// `inset` — відступ від країв області (у картці оригіналу 0, у полі перекладу 14, щоб лінії збігалися).
+pub(crate) fn dashed_divider(ui: &mut egui::Ui, inset: f32) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().extend(egui::Shape::dashed_line(&[r.left_center(), r.right_center()], Stroke::new(1.0_f32, crate::theme::EDGE), 10.0, 7.0));
+    let (x0, x1) = ((r.left() + inset).round(), (r.right() - inset).round());
+    let (dash, gap) = (10.0_f32, 7.0_f32);
+    let len = (x1 - x0).max(dash);
+    let n = (((len + gap) / (dash + gap)).round() as usize).max(1);
+    let gap = if n > 1 { (len - n as f32 * dash) / (n - 1) as f32 } else { 0.0 };
+    let y = r.center().y.round();
+    let stroke = Stroke::new(1.0_f32, crate::theme::EDGE);
+    for i in 0..n {
+        let s = x0 + i as f32 * (dash + gap);
+        ui.painter().hline(s..=(s + dash), y, stroke);
+    }
 }
 
+/// Пунктирна рамка зі скругленими кутами (для примар): контур розбито на точки й пущено штрихами.
 pub(crate) fn dashed_round_rect(painter: &egui::Painter, rect: Rect, radius: f32, stroke: Stroke) {
     let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
     let mut pts: Vec<egui::Pos2> = Vec::new();
@@ -3509,7 +3520,7 @@ impl App {
                     // переклад продовження правиться в полі перекладу, так само під пунктиром
                     if let Some((_, cont, _)) = self.st.note_continuation(f, r) {
                         ui.add_space(8.0);
-                        dashed_divider(ui);
+                        dashed_divider(ui, 0.0);
                         ui.add_space(8.0);
                         let wrap = ui.available_width();
                         let job = source_job_sized(&cont, &[], 15.0, Some(22.5));
@@ -3625,7 +3636,7 @@ impl App {
                             b.3 = tgt;
                         }
                         ui.add_space(0.0);
-                        dashed_divider(ui);
+                        dashed_divider(ui, 14.0);
                         let mut cur = self.cont_buf.as_mut().map(|b| std::mem::take(&mut b.3)).unwrap_or_default();
                         let ce = egui::TextEdit::multiline(&mut cur)
                             .id(ui.id().with(("cont-tr", f, pos)))

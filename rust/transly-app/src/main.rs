@@ -6317,9 +6317,9 @@ mod ui_tests {
         assert!(h.state().focus && h.state().pane == Pane::Centre);
     }
 
-    /// Числа з веб-версії (computed style `#b-save`, `.saveb`): кнопка надсилання в редакторі 36×36.
+    /// Нижня панель поля перекладу — єдина система (варіант Б): усі кнопки висотою 32, кнопка надсилання без повторів — 40×32.
     #[test]
-    fn the_send_button_in_the_editor_is_36_by_36_like_the_web_one() {
+    fn the_send_button_in_the_editor_is_40_by_32_in_the_unified_bottom_bar() {
         let data = game("sendsize");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
@@ -6331,7 +6331,7 @@ mod ui_tests {
         h.state_mut().draft_for = Some((0, 0));
         h.run();
         let r = h.get_all_by_label("Надіслати").last().unwrap().bounding_box().unwrap();
-        assert_eq!(((r.x1 - r.x0).round(), (r.y1 - r.y0).round()), (36.0, 36.0), "{r:?}");
+        assert_eq!(((r.x1 - r.x0).round(), (r.y1 - r.y0).round()), (40.0, 32.0), "{r:?}");
     }
 
     /// Кнопка «Коментувати» в полі обговорення — 36×36 (веб `.cm-bar .saveb`); палітра авторів — шість кольорів `colorOf` з `discuss.ts`.

@@ -1770,6 +1770,22 @@ impl App {
                         bell_badge(ui, bell.rect, count, bad);
                     }
                     pop_right(ui, &bell, "inboxpop", 340.0, |ui| self.inbox_menu(ui));
+                    // є нова версія: кнопка стоїть у верхній панелі, поки не оновитесь (її не треба шукати в меню). Завантажена — клік перезапускає й оновлює
+                    if self.update_ready() {
+                        let ready = self.update_downloaded();
+                        let label = if ready { "Оновити" } else { "Завантажую оновлення…" };
+                        let g = ui.painter().layout_no_wrap(label.to_string(), ipw(12.5, 600), Color32::WHITE);
+                        let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 36.0, 26.0), Sense::click());
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ready, if ready { "Оновити застосунок: перезапуск" } else { "Завантажую оновлення" }));
+                        let fill = if !ready { over_color(PANEL, accent_solid(), 0.55) } else if resp.hovered() { accent_hover() } else { accent_solid() };
+                        ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
+                        icons::paint(ui, Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), vec2(14.0, 14.0)), "restore", Color32::WHITE);
+                        ui.painter().galley(pos2(rect.left() + 28.0, rect.center().y - g.size().y / 2.0), g, Color32::WHITE);
+                        let resp = resp.on_hover_text(if ready { "Нова версія вже завантажена: проєкт буде збережено, застосунок перезапуститься оновленим" } else { "Нова версія завантажується у фоні" });
+                        if ready && resp.clicked() {
+                            self.update_download();
+                        }
+                    }
                     ui.add_enabled_ui(can, |ui| {
                         if icons::button(ui, "play", "Запустити (виконати вибране зліва)", false, OK).clicked() {
                             self.run_selected();
@@ -5106,6 +5122,29 @@ mod ui_tests {
         // збірка, що не збігається з завантаженою, не вважається готовою
         h.state_mut().upd.ready = Some((file.clone(), "other".into()));
         assert!(!h.state().update_downloaded());
+        let _ = std::fs::remove_file(&file);
+    }
+
+    /// Знайдена нова збірка видна в самій верхній панелі: поки завантажується — «Завантажую оновлення…», коли готова — кнопка «Оновити» (без пошуку в меню).
+    #[test]
+    fn a_new_build_shows_a_button_in_the_top_bar() {
+        use transly_core::update::{ReleaseAsset, ReleaseInfo};
+        let file = std::env::temp_dir().join(format!("transly-upd-pill-{}.exe", std::process::id()));
+        std::fs::write(&file, b"MZ").unwrap();
+        let mut app = App::default();
+        assert!(!app.update_ready());
+        let release = ReleaseInfo { sha: "abcdef1".into(), published: "2026-11-26T10:00:00Z".into(), assets: vec![ReleaseAsset { name: "Transly-native.exe".into(), url: "https://api.github.com/x".into(), size: 2.0, digest: None }] };
+        app.upd.latest = Some(transly_platform::selfupdate::Latest { asset: Some(("Transly-native.exe".into(), "https://api.github.com/x".into(), 2)), release, newer: true });
+        let mut h = harness(app);
+        h.run_steps(3);
+        h.get_by_label("Завантажую оновлення");
+        h.state_mut().upd.ready = Some((file.clone(), "abcdef1".into()));
+        h.run_steps(3);
+        h.get_by_label("Оновити застосунок: перезапуск");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("40-update-pill.png")).unwrap();
+        }
         let _ = std::fs::remove_file(&file);
     }
 

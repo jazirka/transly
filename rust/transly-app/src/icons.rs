@@ -28,6 +28,7 @@ fn body(name: &str) -> (&'static str, bool) {
         "link" => ("<path d='M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1'/>", false),
         "trash" => ("<path d='M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4'/>", false),
         "send" => ("<path d='M14 2L7 9M14 2l-4.5 12-2.5-5-5-2.5z'/>", false),
+        "open" => ("<path d='M6 3h7v7M13 3L5 11'/>", false),
         "locate" => ("<circle cx='8' cy='8' r='3'/><path d='M8 1.5v2.8M8 11.7v2.8M1.5 8h2.8M11.7 8h2.8'/>", false),
         "dots" => ("<path d='M8 3.5h.01M8 8h.01M8 12.5h.01'/>", false),
         "minus" => ("<path d='M3 8h10'/>", false),

@@ -5420,7 +5420,7 @@ mod ui_tests {
             std::fs::create_dir_all(&dir).unwrap();
             h.render().unwrap().save(dir.join("41-note-continuation.png")).unwrap();
         }
-        h.get_by_label("Перекласти цей рядок").click();
+        h.get_by_label("Відкрити продовження опису окремим рядком").click();
         h.run_steps(3);
         assert_eq!(h.state().st.row, Some(pos), "кнопка веде до рядка продовження");
     }

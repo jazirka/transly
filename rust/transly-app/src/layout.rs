@@ -3499,26 +3499,39 @@ impl App {
                         self.source_select(ui, lr.rect, &galley, &src_text, f, r);
                         src_at = Some((lr.rect.min, galley));
                     }
-                });
-                // продовження опису з примітки: гра дописує його до опису, тож воно видно тут, а правиться окремим рядком
-                if let Some((pos, text, tr)) = self.st.note_continuation(f, r) {
-                    ui.add_space(8.0);
-                    let g = spaced(ui, "Далі в грі · продовження з примітки", 11.0, MUTE, 0.04);
-                    ui.label(egui::WidgetText::Galley(g));
-                    ui.add_space(3.0);
-                    egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new(&text).font(ip(14.0)).color(SRC_TEXT));
-                        if !tr.trim().is_empty() {
-                            ui.add_space(2.0);
-                            ui.label(RichText::new(&tr).italics().font(ip(14.0)).color(MUTE));
+                    // продовження опису з примітки: гра дописує його до опису, тому воно в тій самій рамці під пунктирною лінією, зі смужкою зліва;
+                    // іконка в куті відкриває його окремим рядком для перекладу
+                    if let Some((pos, cont, tr)) = self.st.note_continuation(f, r) {
+                        ui.add_space(7.0);
+                        let y = ui.cursor().top();
+                        let full = ui.available_width();
+                        let x0 = ui.cursor().left();
+                        ui.painter().extend(egui::Shape::dashed_line(&[pos2(x0, y), pos2(x0 + full, y)], Stroke::new(1.0_f32, EDGE), 4.0, 3.0));
+                        ui.add_space(8.0);
+                        let wrap = full - 12.0 - 30.0;
+                        let mut job = source_job_sized(&cont, &[], 15.0, Some(22.5));
+                        job.wrap.max_width = wrap;
+                        let g = ui.fonts(|f| f.layout_job(job));
+                        let tg = (!tr.trim().is_empty()).then(|| ui.painter().layout(tr.clone(), ip(14.0), MUTE, wrap));
+                        let h = g.size().y + tg.as_ref().map_or(0.0, |t| 4.0 + t.size().y);
+                        let (rect, _) = ui.allocate_exact_size(vec2(full, h.max(24.0)), Sense::hover());
+                        ui.painter().rect_filled(Rect::from_min_size(rect.left_top(), vec2(2.0, rect.height())), CornerRadius::same(1), accent());
+                        ui.painter().galley(rect.left_top() + vec2(12.0, 0.0), g.clone(), SRC_TEXT);
+                        if let Some(t) = tg {
+                            ui.painter().galley(rect.left_top() + vec2(12.0, g.size().y + 4.0), t, MUTE);
                         }
-                        ui.add_space(4.0);
-                        if plain_button(ui, if tr.trim().is_empty() { "Перекласти цей рядок" } else { "Відкрити рядок продовження" }).clicked() {
+                        let ib = Rect::from_min_size(pos2(rect.right() - 24.0, rect.top()), vec2(24.0, 24.0));
+                        let ir = ui.interact(ib, ui.id().with(("cont-open", r)), Sense::click());
+                        ir.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Відкрити продовження опису окремим рядком"));
+                        if ir.hovered() {
+                            ui.painter().rect_filled(ib, CornerRadius::same(crate::theme::R2), GHOST_HOVER);
+                        }
+                        icons::paint(ui, Rect::from_center_size(ib.center(), vec2(13.0, 13.0)), "open", if ir.hovered() { TEXT } else { MUTE });
+                        if ir.on_hover_text("Продовження з примітки: відкрити як окремий рядок для перекладу").clicked() {
                             self.st.row = Some(pos);
                         }
-                    });
-                }
+                    }
+                });
                 for (lang, text) in self.st.references_of(f, r) {
                     ui.add_space(10.0);
                     // скільки знаків вжито в довідковому перекладі: з нею порівнюють довжину власного (інші мови мають свої обмеження рядка)

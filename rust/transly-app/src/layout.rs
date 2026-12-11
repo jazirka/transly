@@ -3695,30 +3695,6 @@ impl App {
                             self.flush_cont();
                         }
                     }
-                    // повтори розійшлися з цим рядком: тонка стрічка з головною дією (коли все збігається, нічого зайвого не показується)
-                    if let Some(info) = rep.as_ref().filter(|i| (i.fills + i.updates > 0) && !self.draft.trim().is_empty() && ghost.is_none()) {
-                        let todo = info.fills + info.updates;
-                        let mut parts = Vec::new();
-                        if info.fills > 0 {
-                            parts.push(format!("{} без перекладу", info.fills));
-                        }
-                        if info.updates > 0 {
-                            parts.push(format!("{} зі старим перекладом", info.updates));
-                        }
-                        egui::Frame::new().fill(theme::over(BG, WARN, 0.10)).inner_margin(egui::Margin::symmetric(14, 5)).show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                let (ir, _) = ui.allocate_exact_size(vec2(22.0, 28.0), Sense::hover());
-                                icons::paint(ui, Rect::from_center_size(pos2(ir.left() + 7.0, ir.center().y), vec2(14.0, 14.0)), "warn", WARN);
-                                ui.label(RichText::new(format!("Повтори: {}", parts.join(" · "))).size(crate::theme::snap(12.5)).color(TEXT));
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if plain_button(ui, &format!("Поширити на {todo}")).on_hover_text("Скопіювати переклад цього рядка в порожні й старіші повтори (чернетки, можна скасувати)").clicked() {
-                                        rep_fill = Some(false);
-                                    }
-                                });
-                            });
-                        });
-                    }
                     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.0), Sense::hover());
                     let ring = theme::over(BG, accent(), 0.60);
                     let bar_fill = if ghost.is_some() { theme::over(BG, accent(), 0.12) } else { PANEL };
@@ -3793,11 +3769,19 @@ impl App {
                     }
                     icons::paint(ui, Rect::from_center_size(sr.center(), vec2(17.0, 17.0)), "send", if lit { Color32::WHITE } else { TEXT });
                     sresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Надіслати"));
-                    if sresp.on_hover_text("Надіслати на вичитку (Ctrl+Enter)").clicked() {
-                        self.message = match self.st.submit(f, r, &self.draft) {
-                            Ok(()) => "Надіслано".into(),
+                    if sresp.on_hover_text(if rep.as_ref().is_some_and(|i| i.fills + i.updates > 0) && self.st.link_mode() != transly_core::links::LinkMode::Off { "Надіслати на вичитку й поширити переклад на повтори (Ctrl+Enter)" } else { "Надіслати на вичитку (Ctrl+Enter)" }).clicked() {
+                        self.message = match self.st.submit_and_spread(f, r, &self.draft) {
+                            Ok(0) => "Надіслано".into(),
+                            Ok(n) => format!("Надіслано · повтори оновлено: {n}"),
                             Err(e) => e,
                         };
+                    }
+                    // бейдж «+N»: надсилання одразу поширить переклад на повтори, яким він потрібен
+                    if let Some(todo) = rep.as_ref().map(|i| i.fills + i.updates).filter(|n| *n > 0 && ghost.is_none() && self.st.link_mode() != transly_core::links::LinkMode::Off) {
+                        let bg = ui.painter().layout_no_wrap(format!("+{todo}"), ipw(10.0, 700), Color32::from_rgb(0x1b, 0x1c, 0x1f));
+                        let br = Rect::from_center_size(pos2(sr.right() - 1.0, sr.top() + 1.0), vec2(bg.size().x + 10.0, 15.0));
+                        ui.painter().rect_filled(br, CornerRadius::same(8), WARN);
+                        ui.painter().galley(pos2(br.center().x - bg.size().x / 2.0, br.center().y - bg.size().y / 2.0), bg, Color32::from_rgb(0x1b, 0x1c, 0x1f));
                     }
                     focused || cont_focus
                 });

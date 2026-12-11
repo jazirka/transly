@@ -49,6 +49,8 @@ pub struct SettingsView {
     pub tolerance_pct: f64,
     pub block_errors: bool,
     pub propagate: bool,
+    /// Головним рядком повторів автоматично стає перший перекладений, а потім — вичитаний.
+    pub auto_main: bool,
     /// Однакові рядки: `ask` (спитати), `auto` (копіювати самі), `off`.
     pub link_mode: String,
     pub line_limit: f64,
@@ -73,8 +75,8 @@ pub struct SettingsView {
 impl SettingsView {
     /// Чи відрізняються налаштування, що правляться в «Налаштуваннях проєкту» (усе, крім «Ваше ім'я»).
     pub fn project_differs(&self, o: &SettingsView) -> bool {
-        (&self.name_from, &self.title, &self.icon_text, self.hue, self.tolerance_pct.to_bits(), self.block_errors, &self.link_mode, &self.source_lang, &self.target_lang, self.line_limit.to_bits())
-            != (&o.name_from, &o.title, &o.icon_text, o.hue, o.tolerance_pct.to_bits(), o.block_errors, &o.link_mode, &o.source_lang, &o.target_lang, o.line_limit.to_bits())
+        (&self.name_from, &self.title, &self.icon_text, self.hue, self.tolerance_pct.to_bits(), self.block_errors, &self.link_mode, self.auto_main, &self.source_lang, &self.target_lang, self.line_limit.to_bits())
+            != (&o.name_from, &o.title, &o.icon_text, o.hue, o.tolerance_pct.to_bits(), o.block_errors, &o.link_mode, o.auto_main, &o.source_lang, &o.target_lang, o.line_limit.to_bits())
             || (&self.gh_repo, &self.gh_branch, &self.gh_dir, self.gh_originals) != (&o.gh_repo, &o.gh_branch, &o.gh_dir, o.gh_originals)
     }
 
@@ -1451,8 +1453,60 @@ impl AppState {
         self.session_edits += 1;
     }
 
+    /// Чи ввімкнено автоматичний вибір головного рядка повторів (за замовчуванням так).
+    pub fn auto_main_on(&self) -> bool {
+        self.project.as_ref().and_then(|p| p.settings.get("autoMain")).and_then(|v| v.as_bool()).unwrap_or(true)
+    }
+
+    /// У рядка є повтори, і жоден із них ще не надісланий (це перший переклад у групі).
+    fn no_sent_twin(&self, f: usize, r: usize) -> bool {
+        let (Some(p), Some(u)) = (self.project.as_ref(), self.unit(f, r)) else { return false };
+        let idx = self.links();
+        transly_core::links::link_view(p, &idx, &self.views[f].name, &u.key).is_some_and(|v| v.reference.is_none())
+    }
+
+    /// Автоматичний головний: перший надісланий рядок групи (`approved == false`) стає головним, а коли інший рядок вичитано
+    /// (`approved == true`) — він замінює головного, який ще не вичитаний. Відокремлені рядки не чіпає.
+    pub fn auto_main(&mut self, f: usize, r: usize, approved: bool) {
+        if !self.auto_main_on() {
+            return;
+        }
+        let Some(u) = self.unit(f, r).cloned() else { return };
+        let file = self.views[f].name.clone();
+        let Some(p) = self.project.as_ref() else { return };
+        let idx = self.links();
+        let Some(v) = transly_core::links::link_view(p, &idx, &file, &u.key) else { return };
+        if v.rows[v.self_i].state == transly_core::links::LinkState::Unlinked || v.rows[v.self_i].target.trim().is_empty() {
+            return;
+        }
+        let take = match v.main {
+            Some(m) if m == v.self_i => false,
+            Some(m) => approved && v.rows[m].status != transly_core::model::Status::Appr,
+            None => true,
+        };
+        if !take {
+            return;
+        }
+        let now = now_ms();
+        if let Some(p) = self.project.as_mut() {
+            transly_core::links::set_main(p, &file, &u.key, &u.source, now);
+            self.rev += 1;
+            self.dirty = true;
+        }
+    }
+
+    /// Надсилає рядок і, коли повторам є що отримати, одразу поширює на них переклад (одна дія «Скасувати»). Повертає, скільки повторів оновлено.
+    pub fn submit_and_spread(&mut self, f: usize, r: usize, text: &str) -> Result<usize, String> {
+        self.submit(f, r, text)?;
+        if self.link_mode() == transly_core::links::LinkMode::Off {
+            return Ok(0);
+        }
+        Ok(self.apply_links(f, r, false))
+    }
+
     /// Надсилає рядок на вичитку (з перевіркою QA за правилами ядра).
     pub fn submit(&mut self, f: usize, r: usize, text: &str) -> Result<(), String> {
+        let first = self.no_sent_twin(f, r);
         self.edit(f, r, text);
         let Some(u) = self.unit(f, r).cloned() else { return Err("Немає рядка".into()) };
         let name = self.views[f].name.clone();
@@ -1462,6 +1516,9 @@ impl AppState {
             SubmitResult::Ok(e) => {
                 let e = record_change(self.entry(f, r), &e, "надіслано", &e.target.clone(), &self.who(), now_ms(), None);
                 self.put(f, name, u.key.clone(), e);
+                if first {
+                    self.auto_main(f, r, false);
+                }
                 self.after_send_links(f, &u.key);
                 Ok(())
             }
@@ -1479,6 +1536,7 @@ impl AppState {
             SubmitResult::Ok(e) => {
                 let e = record_change(self.entry(f, r), &e, "вичитано", &e.target.clone(), &self.who(), now_ms(), None);
                 self.put(f, name, u.key, e);
+                self.auto_main(f, r, true);
                 Ok(())
             }
             SubmitResult::Err(m) => Err(m),
@@ -2311,6 +2369,7 @@ impl AppState {
             tolerance_pct: get("tolerancePct").and_then(|v| v.as_f64()).unwrap_or(25.0),
             block_errors: get("blockErrors").and_then(|v| v.as_bool()).unwrap_or(true),
             propagate: get("propagate").and_then(|v| v.as_bool()).unwrap_or(true),
+            auto_main: get("autoMain").and_then(|v| v.as_bool()).unwrap_or(true),
             link_mode: match transly_core::links::link_mode_of(Some(&p.settings)) {
                 transly_core::links::LinkMode::Ask => "ask",
                 transly_core::links::LinkMode::Auto => "auto",
@@ -2341,6 +2400,7 @@ impl AppState {
         p.settings.insert("blockErrors".into(), serde_json::json!(v.block_errors));
         p.settings.insert("propagate".into(), serde_json::json!(v.link_mode != "off"));
         p.settings.insert("linkMode".into(), serde_json::json!(v.link_mode));
+        p.settings.insert("autoMain".into(), serde_json::json!(v.auto_main));
         p.settings.insert("lineLimit".into(), serde_json::json!(v.line_limit));
         p.settings.insert("githubRepo".into(), serde_json::json!(v.gh_repo));
         p.settings.insert("githubBranch".into(), serde_json::json!(v.gh_branch));
@@ -2620,6 +2680,7 @@ impl AppState {
         let opts = SubmitOptions { qa: self.qa_options(), block_errors: self.settings_view().is_none_or(|v| v.block_errors) };
         let now = now_ms();
         let (mut changes, mut blocked) = (Vec::new(), 0usize);
+        let mut approved_at: Vec<(usize, usize)> = Vec::new();
         for (fi, v) in self.views.iter().enumerate() {
             if only.is_some_and(|o| o != fi) {
                 continue;
@@ -2636,7 +2697,10 @@ impl AppState {
                 }
                 let res = if approve { transly_core::workflow::approve_entry(Some(e), u, now, &opts) } else { submit(Some(e), u, Stage::Translate, now, &opts) };
                 match res {
-                    SubmitResult::Ok(next) => changes.push(transly_core::journal::RowChange { file: v.name.clone(), key: u.key.clone(), text: next.target.clone(), next, what: None }),
+                    SubmitResult::Ok(next) => {
+                        approved_at.push((fi, ri));
+                        changes.push(transly_core::journal::RowChange { file: v.name.clone(), key: u.key.clone(), text: next.target.clone(), next, what: None })
+                    }
                     SubmitResult::Err(_) => blocked += 1,
                 }
             }
@@ -2651,6 +2715,12 @@ impl AppState {
         self.note_undo(&id);
         self.rev += 1;
         self.dirty = true;
+        // вичитаний рядок повторів стає головним (на великих масових діях не чіпаємо: це по рядку й коштує індексу)
+        if approve && approved_at.len() <= 300 {
+            for (fi, ri) in approved_at {
+                self.auto_main(fi, ri, true);
+            }
+        }
         format!("{}: {n}{}", if approve { "Вичитано" } else { "Надіслано" }, if blocked > 0 { format!(", з помилками QA лишилось {blocked}") } else { String::new() })
     }
 

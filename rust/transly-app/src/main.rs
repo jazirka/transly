@@ -1568,10 +1568,10 @@ impl App {
         }
         if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter))) {
             if let Some((f, r)) = self.st.file.zip(self.st.row) {
-                self.message = match self.st.submit(f, r, &self.draft) {
-                    Ok(()) => {
+                self.message = match self.st.submit_and_spread(f, r, &self.draft) {
+                    Ok(n) => {
                         self.st.step_row(1);
-                        "Надіслано".into()
+                        if n == 0 { "Надіслано".into() } else { format!("Надіслано · повтори оновлено: {n}") }
                     }
                     Err(e) => e,
                 };
@@ -3146,6 +3146,7 @@ impl App {
                             }
                         });
                     });
+                    stshell::check(ui, &mut v.auto_main, "Головним повтором автоматично стає перший перекладений рядок, а далі — вичитаний");
                     stshell::hint(ui, "Порожні зв’язані рядки заповнюються одразу після надсилання чернетками з позначкою «авто» (цю дію можна відмінити в повідомленні). Вичитаний рядок і рядок, який ви змінили пізніше, не перезаписуються без вашого вибору.");
                 }
                 "qa" => {
@@ -7470,15 +7471,21 @@ mod ui_tests {
         h.run();
         h.run();
         assert!(h.query_by_label("Повтори: меню").is_some(), "капсула «Повтори» в нижній панелі поля");
-        assert!(h.query_by_label("Поширити на 2").is_some(), "повтори порожні: стрічка пропонує поширити переклад");
-        assert_eq!(h.state().st.link_flags(0, ri), Some((false, false)));
+        assert_eq!(h.state().st.link_flags(0, ri), Some((true, false)), "перший надісланий рядок став головним сам");
+        h.get_by_label("Повтори: меню").click();
+        h.run();
+        h.run();
+        h.get_by_label("Зняти головного").click();
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.link_flags(0, ri), Some((false, false)), "головного знято");
         h.get_by_label("Повтори: меню").click();
         h.run();
         h.run();
         h.get_by_label("Зробити головним").click();
         h.run();
         h.run();
-        assert_eq!(h.state().st.link_flags(0, ri), Some((true, false)), "рядок став головним");
+        assert_eq!(h.state().st.link_flags(0, ri), Some((true, false)), "рядок знову головний");
         assert!(h.query_by_label("Показати в таблиці").is_none(), "меню закрилось після вибору");
         h.get_by_label("Повтори: меню").click();
         h.run();
@@ -7489,6 +7496,46 @@ mod ui_tests {
         let st = h.state();
         assert_eq!(st.st.search, "Potion", "оригінал уписано в пошук");
         assert!(!st.focus, "відкрито таблицю");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Головний повтор: перший надісланий рядок стає головним сам, вичитаний інший заміняє невичитаного головного, а «Надіслати» одразу
+    /// поширює переклад на повтори.
+    #[test]
+    fn main_repeat_follows_the_first_sent_and_the_approved_row_and_send_spreads() {
+        let base = std::env::temp_dir().join(format!("transly-auto-main-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=4).map(|i| format!(r#"{{"id":{i},"name":"Potion","description":"d{i}","iconIndex":0,"note":""}}"#)).collect();
+        std::fs::write(data.join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let rows: Vec<usize> = (0..app.st.row_count(0)).filter(|r| app.st.source_of(0, *r) == "Potion").collect();
+        assert_eq!(rows.len(), 4);
+        app.st.submit(0, rows[0], "Зілля").unwrap();
+        assert_eq!(app.st.link_flags(0, rows[0]), Some((true, false)), "перший перекладений — головний");
+        app.st.submit(0, rows[1], "Напій").unwrap();
+        assert_eq!(app.st.link_flags(0, rows[1]), Some((false, false)), "другий надісланий головним не стає");
+        app.st.approve_row(0, rows[1]).unwrap();
+        assert_eq!(app.st.link_flags(0, rows[1]), Some((true, false)), "вичитаний рядок замінив невичитаного головного");
+        app.st.submit(0, rows[2], "Ліки").unwrap();
+        app.st.approve_row(0, rows[2]).unwrap();
+        assert_eq!(app.st.link_flags(0, rows[2]), Some((false, false)), "головний уже вичитаний — не міняється");
+        assert_eq!(app.st.link_flags(0, rows[1]), Some((true, false)));
+        // «Надіслати» поширює на порожні повтори
+        let mut app2 = App::default();
+        app2.st.open_game(&root).unwrap();
+        app2.st.row = Some(rows[3]);
+        app2.focus = true;
+        app2.st.edit(0, rows[3], "Еліксир");
+        let mut h = harness(app2);
+        h.run_steps(3);
+        h.get_by_label("Надіслати").click();
+        h.run_steps(3);
+        let st = &h.state().st;
+        assert!(rows[..3].iter().all(|r| st.target_of(0, *r) == "Еліксир"), "повтори отримали переклад");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -9056,7 +9103,7 @@ mod ui_tests {
         h.run();
         h.run();
         h.render().unwrap().save(out.join("c2-menu.png")).unwrap();
-        h.get_by_label("Зробити головним").click();
+        h.get_by_label("Зняти головного").click();
         h.run();
         h.run();
         h.render().unwrap().save(out.join("c2-main.png")).unwrap();

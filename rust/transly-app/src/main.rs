@@ -4675,13 +4675,57 @@ fn paint_qa_mark(ui: &egui::Ui, c: egui::Pos2, bad: bool) {
     ui.painter().text(c + vec2(0.0, 0.5), Align2::CENTER_CENTER, "!", ipw(10.5, 800), Color32::from_rgb(0x1b, 0x1c, 0x1f));
 }
 
-/// Значок стану рядка; `mark` — примітка QA замість значка стану: `Some(true)` помилка, `Some(false)` порада.
+/// Варіанти оформлення приміток QA для порівняння на справжньому інтерфейсі: `[список, смуга під полем, шапка рядка]`.
+/// Список: 0 коло «!» для всього, 1 червоний трикутник для помилки й жовте коло для поради, 2 статус-кружок із крапкою-бейджем,
+/// 3 статус-кружок і «!» праворуч, 4 лише помилки (поради в списку не видно). Смуга: 0 «Лишити так», 1 «Лишити так» і «Не питати»,
+/// 2 стисла в один рядок із ✕. Шапка: 0 лише статус, 1 статус і знак.
+pub(crate) static QA_VAR: [std::sync::atomic::AtomicU8; 3] = [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(1)];
+
+pub(crate) fn qa_var(i: usize) -> u8 {
+    QA_VAR[i].load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn paint_qa_triangle(ui: &egui::Ui, c: egui::Pos2) {
+    let tri = vec![pos2(c.x, c.y - 5.5), pos2(c.x + 5.5, c.y + 4.5), pos2(c.x - 5.5, c.y + 4.5)];
+    ui.painter().add(egui::Shape::convex_polygon(tri, BAD, Stroke::NONE));
+}
+
+/// Значок стану рядка; `mark` — примітка QA: `Some(true)` помилка, `Some(false)` порада (вигляд залежить від варіанта `QA_VAR[0]`).
 fn paint_state(ui: &egui::Ui, c: egui::Pos2, s: RowStatus, mark: Option<bool>) {
-    let p = ui.painter();
     if let Some(bad) = mark {
-        paint_qa_mark(ui, c, bad);
-        return;
+        match qa_var(0) {
+            1 => {
+                if bad { paint_qa_triangle(ui, c) } else { paint_qa_mark(ui, c, false) }
+                return;
+            }
+            2 => {
+                paint_state(ui, c, s, None);
+                let bc = c + vec2(6.0, -6.0);
+                ui.painter().circle_filled(bc, 5.5, BG);
+                ui.painter().circle_filled(bc, 4.0, if bad { BAD } else { WARN });
+                return;
+            }
+            3 => {
+                paint_state(ui, c, s, None);
+                paint_qa_mark(ui, pos2(ui.max_rect().right() - 56.0, c.y + 14.0), bad);
+                return;
+            }
+            4 => {
+                if bad {
+                    paint_qa_triangle(ui, c);
+                    return;
+                }
+                // порада в списку не показується: малюється лише статус
+                paint_state(ui, c, s, None);
+                return;
+            }
+            _ => {
+                paint_qa_mark(ui, c, bad);
+                return;
+            }
+        }
     }
+    let p = ui.painter();
     match s {
         RowStatus::Approved => {
             p.circle_filled(c, 6.0, OK);
@@ -8457,6 +8501,63 @@ mod ui_tests {
         h.state_mut().st.approve_row(0, r2).unwrap();
         assert!(h.state().st.file_bad_rows(0).get(&r2).is_none(), "порада вичитаного рядка не показується");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Знімки варіантів приміток QA на справжньому інтерфейсі: `TRANSLY_SHOTS=<тека> cargo test -p transly-app qa_variants_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn qa_variants_shots() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-qavar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"\\C[2]Soldier\\C[0]","description":"","iconIndex":0,"note":""},{"id":2,"name":"Army jumpsuit","description":"","iconIndex":0,"note":""},{"id":3,"name":"Medic","description":"","iconIndex":0,"note":""}]"#).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let rows: Vec<usize> = (0..app.st.row_count(0)).collect();
+        let find = |app: &App, s: &str| rows.iter().copied().find(|r| app.st.source_of(0, *r).contains(s)).unwrap();
+        let (re, ra, rc) = (find(&app, "Soldier"), find(&app, "Army"), find(&app, "Medic"));
+        app.st.edit(0, re, "Солдат");
+        app.st.submit(0, ra, "Військовий комбінезон").unwrap();
+        app.st.edit(0, rc, "Медик");
+        println!("помилка: {:?}, порада: {:?}", app.st.file_bad_rows(0).get(&re), app.st.file_bad_rows(0).get(&ra));
+        app.focus = true;
+        let mut h = harness(app);
+        let crop = |h: &mut egui_kittest::Harness<'_, App>, name: &str, x: u32, y: u32, w: u32, hh: u32| {
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, x, y, w, hh).to_image().save(out.join(format!("{name}.png"))).unwrap();
+        };
+        // список: A0..A4
+        for a in 0..=4u8 {
+            QA_VAR[0].store(a, Relaxed);
+            h.state_mut().st.row = Some(ra);
+            h.run_steps(4);
+            crop(&mut h, &format!("qa-A{a}"), 40, 76, 300, 150);
+        }
+        // смуга під полем: Б1..Б3 (порада), Б4 (помилка)
+        for b in 0..=2u8 {
+            QA_VAR[1].store(b, Relaxed);
+            h.state_mut().st.row = Some(ra);
+            h.run_steps(4);
+            crop(&mut h, &format!("qa-B{b}"), 460, 380, 740, 120);
+        }
+        h.state_mut().st.row = Some(re);
+        h.run_steps(4);
+        crop(&mut h, "qa-B3", 460, 380, 740, 140);
+        // шапка: В0, В1
+        QA_VAR[0].store(0, Relaxed);
+        for v in 0..=1u8 {
+            QA_VAR[2].store(v, Relaxed);
+            h.state_mut().st.row = Some(ra);
+            h.run_steps(4);
+            crop(&mut h, &format!("qa-V{v}"), 460, 85, 740, 40);
+        }
+        QA_VAR[0].store(0, Relaxed);
+        QA_VAR[1].store(0, Relaxed);
+        QA_VAR[2].store(1, Relaxed);
     }
 
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).

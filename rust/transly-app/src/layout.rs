@@ -3554,7 +3554,7 @@ impl App {
                 };
                 let lg = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), MUTE);
                 // примітка QA рядка: той самий знак «!», що в списку й під полем (червоний — помилка, жовтий — порада)
-                let qa_mark = self.st.file_bad_rows(f).get(&r).copied();
+                let qa_mark = self.st.file_bad_rows(f).get(&r).copied().filter(|_| crate::qa_var(2) == 1);
                 let pr = Rect::from_min_max(pos2(cr.right() - (lg.size().x + 36.0 + if qa_mark.is_some() { 22.0 } else { 0.0 }), cr.top()), cr.right_bottom());
                 // шлях і тип рядка стискаються, щоб не налізти на позначку стану праворуч (раніше довгий оригінал заходив під неї)
                 let kind = self.st.kind_label(f, r);

@@ -15,6 +15,9 @@ use std::sync::LazyLock;
 pub struct ExtractOptions {
     /// Команди плагінів (код 356), чиї аргументи — текст для гравця, наприклад `GabText`.
     pub plugin_commands: Vec<String>,
+    /// Продовження опису в примітці (лише Rust-версія): гра з плагіном, що дописує до опису предмета, зброї, броні чи навички рядки примітки до першого тегу `<…>`
+    /// (редактор MV дає в описі лише два рядки). Тоді ці рядки — теж текст для гравця.
+    pub note_descriptions: bool,
 }
 
 fn is_obj(v: &Value) -> Option<&Map<String, Value>> {
@@ -144,7 +147,7 @@ fn extract_all(file: &GameFile, opts: &ExtractOptions) -> Vec<Unit> {
         _ => {}
     }
     match db_fields(n) {
-        Some(f) => extract_db(&file.json, f),
+        Some(f) => extract_db(&file.json, f, opts),
         None => Vec::new(),
     }
 }
@@ -386,7 +389,7 @@ fn text_run(list: &[Value], from: usize, code: i64) -> (Vec<String>, usize) {
     (lines, i)
 }
 
-fn extract_db(json: &Value, fields: &[&str]) -> Vec<Unit> {
+fn extract_db(json: &Value, fields: &[&str], opts: &ExtractOptions) -> Vec<Unit> {
     let Some(arr) = json.as_array() else { return Vec::new() };
     let mut out = Vec::new();
     for (i, row) in arr.iter().enumerate() {
@@ -407,8 +410,39 @@ fn extract_db(json: &Value, fields: &[&str]) -> Vec<Unit> {
                 out.push(u);
             }
         }
+        // продовження опису: початок примітки до першого тегу
+        if opts.note_descriptions && fields.contains(&"description") && str_of(r.get("description")).is_some_and(|d| !d.is_empty()) {
+            if let Some((a, b)) = str_of(r.get("note")).and_then(note_lead) {
+                let note = str_of(r.get("note")).unwrap_or("");
+                out.push(unit(format!("[{i}].note"), note[a..b].to_string(), UnitKind::Description, format!("{label} · продовження опису")));
+            }
+        }
     }
     out
+}
+
+/// Де в примітці стоїть продовження опису: від першого непорожнього символа до останнього перед першим рядком, що починається з `<` (тег плагіна).
+/// `None`, коли такого тексту нема. Це байтові межі в `note`.
+pub fn note_lead(note: &str) -> Option<(usize, usize)> {
+    let mut end = note.len();
+    let mut pos = 0;
+    for line in note.split_inclusive('\n') {
+        if line.trim_start().starts_with('<') {
+            end = pos;
+            break;
+        }
+        pos += line.len();
+    }
+    let lead = &note[..end];
+    let a = lead.len() - lead.trim_start().len();
+    let b = lead.trim_end().len();
+    (a < b).then_some((a, b))
+}
+
+/// Примітка з продовженням опису, заміненим перекладом: порожні рядки навколо й теги лишаються як були.
+pub fn replace_note_lead(note: &str, text: &str) -> Option<String> {
+    let (a, b) = note_lead(note)?;
+    Some(format!("{}{}{}", &note[..a], text.trim(), &note[b..]))
 }
 
 /// Глибока копія файлу з записаним перекладом. Рядки без непорожнього перекладу не чіпаються.
@@ -487,6 +521,14 @@ pub fn apply_rpgmaker(file: &GameFile, translations: &Translations) -> Value {
                 if let Some(t) = get(&format!("[{i}].{f}")) {
                     if r.get(*f).is_some_and(|v| v.is_string()) {
                         r.insert((*f).to_string(), json!(t));
+                    }
+                }
+            }
+            // продовження опису в примітці: заміняється лише текст до першого тегу
+            if fields.contains(&"description") {
+                if let (Some(t), Some(note)) = (get(&format!("[{i}].note")), r.get("note").and_then(Value::as_str)) {
+                    if let Some(n) = replace_note_lead(note, &t) {
+                        r.insert("note".to_string(), json!(n));
                     }
                 }
             }

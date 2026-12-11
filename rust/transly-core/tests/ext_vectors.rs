@@ -96,7 +96,7 @@ fn i18n_matches() {
 fn read_game_matches() {
     for (i, c) in cases("ext", "readGame").iter().enumerate() {
         let files: Vec<GameFile> = get(&c.input, "files");
-        let opts = ExtractOptions { plugin_commands: c.input["opts"]["pluginCommands"].as_array().map_or(vec![], |a| a.iter().map(|x| x.as_str().unwrap().into()).collect()) };
+        let opts = ExtractOptions { plugin_commands: c.input["opts"]["pluginCommands"].as_array().map_or(vec![], |a| a.iter().map(|x| x.as_str().unwrap().into()).collect()), ..Default::default() };
         let views = read_game(&files, &opts);
         let got = json!({ "views": to_value(&views), "labels": labels_of(&views) });
         assert_same("readGame", i, &c.input, &got, &c.output);

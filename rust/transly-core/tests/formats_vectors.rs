@@ -59,7 +59,7 @@ fn small_pieces_match() {
 fn rpgmaker_matches() {
     for (i, c) in cases("formats", "rpg").iter().enumerate() {
         let file = game(&c.input["file"]);
-        let opts = ExtractOptions { plugin_commands: c.input["opts"]["pluginCommands"].as_array().map_or(vec![], |a| a.iter().map(|x| x.as_str().unwrap().to_string()).collect()) };
+        let opts = ExtractOptions { plugin_commands: c.input["opts"]["pluginCommands"].as_array().map_or(vec![], |a| a.iter().map(|x| x.as_str().unwrap().to_string()).collect()), ..Default::default() };
         let tr: Translations = get(&c.input, "tr");
         let units = extract(&file, &opts);
         let before = file.json.clone();

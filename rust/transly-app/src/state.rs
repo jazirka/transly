@@ -579,12 +579,31 @@ impl RelayCfg {
     }
 }
 
+/// Скільки записів бази (предмети, зброя, броня, навички) мають і опис, і текст у примітці до першого тегу: ознака гри, де плагін дописує опис із примітки.
+fn note_lead_count(raw: &[(String, String)]) -> usize {
+    let mut n = 0;
+    for (name, text) in raw {
+        let base = name.rsplit('/').next().unwrap_or(name);
+        if !matches!(base, "Items.json" | "Weapons.json" | "Armors.json" | "Skills.json") || !text.contains("\"note\"") {
+            continue;
+        }
+        let Ok(serde_json::Value::Array(rows)) = serde_json::from_str::<serde_json::Value>(text) else { continue };
+        n += rows.iter().filter(|r| r.get("description").and_then(|d| d.as_str()).is_some_and(|d| !d.is_empty()) && r.get("note").and_then(|x| x.as_str()).and_then(transly_core::rpgmaker::note_lead).is_some()).count();
+    }
+    n
+}
+
+/// Скільки таких записів достатньо, щоб увімкнути продовження описів із приміток само.
+const NOTE_LEAD_MIN: usize = 3;
+
 /// Параметри витягання рядків за налаштуваннями проєкту. Коли про команди плагінів ще не питали, шукає команди, схожі на текст для гравця
 /// (файли розбираються по одному й лише ті, де є код 356): повертає й їхні назви.
 fn plugin_options(settings: &serde_json::Map<String, serde_json::Value>, raw: &[(String, String)]) -> (ExtractOptions, Option<Vec<String>>) {
     let mut names: Vec<String> = settings.get("pluginCommands").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    // продовження описів у примітках: вибір проєкту, а коли його ще нема, гра сама показує, що так влаштована (багато предметів із текстом у примітці)
+    let note_descriptions = settings.get("noteDescriptions").and_then(|v| v.as_bool()).unwrap_or_else(|| note_lead_count(raw) >= NOTE_LEAD_MIN);
     if settings.get("pluginsAsked").and_then(|v| v.as_bool()).unwrap_or(false) {
-        return (ExtractOptions { plugin_commands: names }, None);
+        return (ExtractOptions { plugin_commands: names, note_descriptions }, None);
     }
     let mut scan = transly_core::plugins::PluginScan::default();
     for (n, t) in raw {
@@ -601,7 +620,7 @@ fn plugin_options(settings: &serde_json::Map<String, serde_json::Value>, raw: &[
             names.push(n.clone());
         }
     }
-    (ExtractOptions { plugin_commands: names }, Some(likely))
+    (ExtractOptions { plugin_commands: names, note_descriptions }, Some(likely))
 }
 
 /// Файли гри (назва, сирий текст) і рядки, зчитані з теки.
@@ -1143,7 +1162,20 @@ impl AppState {
     /// Команди плагінів, чий текст витягається (налаштування проєкту `pluginCommands`).
     fn extract_options(&self) -> ExtractOptions {
         let names = self.project.as_ref().and_then(|p| p.settings.get("pluginCommands")).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-        ExtractOptions { plugin_commands: names }
+        let note_descriptions = self.note_descriptions_on();
+        ExtractOptions { plugin_commands: names, note_descriptions }
+    }
+
+    /// Чи тексти з приміток (продовження описів предметів, зброї, броні, навичок) входять у рядки для перекладу.
+    pub fn note_descriptions_on(&self) -> bool {
+        self.project.as_ref().and_then(|p| p.settings.get("noteDescriptions")).and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
+    /// Вмикає чи вимикає продовження описів із приміток і заново читає рядки гри (переклади лишаються на місцях).
+    pub fn set_note_descriptions(&mut self, on: bool) -> String {
+        let Some(p) = self.project.as_mut() else { return "Проєкт не відкрито".into() };
+        p.settings.insert("noteDescriptions".into(), serde_json::json!(on));
+        self.reread_rows("Продовження описів")
     }
 
     /// Команди плагінів, що трапляються в грі, і чи несуть вони текст (для вікна «Тексти плагінів»).
@@ -1163,6 +1195,11 @@ impl AppState {
         let Some(p) = self.project.as_mut() else { return "Проєкт не відкрито".into() };
         p.settings.insert("pluginCommands".into(), serde_json::json!(names));
         p.settings.insert("pluginsAsked".into(), serde_json::json!(true));
+        self.reread_rows("Тексти плагінів")
+    }
+
+    /// Заново читає рядки гри за поточними параметрами витягання; нові рядки з'являються, переклади лишаються. Повідомлення про зміну кількості рядків.
+    fn reread_rows(&mut self, what: &str) -> String {
         let opts = self.extract_options();
         let before: usize = self.views.iter().map(|v| v.units.len()).sum();
         let cur = self.file.and_then(|f| self.views.get(f).map(|v| v.name.clone()));
@@ -1186,7 +1223,7 @@ impl AppState {
         *self.auto_limit.borrow_mut() = None;
         self.rev += 1;
         self.dirty = true;
-        if after >= before { format!("Тексти плагінів: рядків у грі стало {after} (було {before})") } else { format!("Тексти плагінів: рядків стало {after} (було {before}); переклади лишились у проєкті") }
+        if after >= before { format!("{what}: рядків у грі стало {after} (було {before})") } else { format!("{what}: рядків стало {after} (було {before}); переклади лишились у проєкті") }
     }
 
     /// Файли гри для збірки: розбираються з сирого тексту лише коли потрібні й одразу відпускаються.
@@ -1236,6 +1273,13 @@ impl AppState {
             opts
         })?;
         let mut auto_note = String::new();
+        if !settings.contains_key("noteDescriptions") {
+            let n = note_lead_count(&files);
+            project.settings.insert("noteDescriptions".into(), serde_json::json!(n >= NOTE_LEAD_MIN));
+            if n >= NOTE_LEAD_MIN {
+                auto_note = format!("Додано продовження описів із приміток предметів ({n}): у цій грі опис дописується з примітки (змінити: Інструменти → Тексти плагінів). ");
+            }
+        }
         if let Some(likely) = auto {
             let mut chosen: Vec<String> = settings.get("pluginCommands").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
             for n in &likely {
@@ -1246,7 +1290,7 @@ impl AppState {
             project.settings.insert("pluginCommands".into(), serde_json::json!(chosen));
             project.settings.insert("pluginsAsked".into(), serde_json::json!(true));
             if !likely.is_empty() {
-                auto_note = format!("Додано тексти команд плагінів: {} (змінити: Інструменти → Тексти плагінів). ", likely.join(", "));
+                auto_note.push_str(&format!("Додано тексти команд плагінів: {} (змінити: Інструменти → Тексти плагінів). ", likely.join(", ")));
             }
         }
         // файл гри міг уже містити наш переклад: оригіналом лишається збережений у проєкті, а не переклад
@@ -6158,6 +6202,38 @@ menu.quit=Quit game
         s3.open_game(&data).unwrap();
         let desc = (0..s3.row_count(0)).map(|r| s3.source_of(0, r)).find(|t| t.starts_with("A regular")).expect("рядок опису");
         assert!(desc.ends_with("look like?\""), "новий опис із файлу гри: {desc}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Гра, де опис предмета дописується з примітки (як «Fear & Hunger 2»): застосунок сам помічає це за кількома предметами, показує продовження окремим рядком,
+    /// записує переклад назад у примітку, не чіпаючи теги, і дає це вимкнути.
+    #[test]
+    fn the_continuation_of_a_description_in_the_note_is_found_translated_and_written_back() {
+        let base = std::env::temp_dir().join(format!("transly-app-notedesc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let tale = "The first chapter of an old fairytale used to scare children from\nwandering off on their own. This particular copy seems faithful to the";
+        let items = serde_json::json!([null,
+            {"id": 1, "description": tale, "name": "Tale 1", "note": "\noriginal, unlike the modern watered down versions of the story.\n\n\n<Picture: icon_blank_book>"},
+            {"id": 2, "description": tale, "name": "Tale 2", "note": "\noriginal, unlike the modern watered down versions of the story.\n\n\n<Picture: icon_blank_book>"},
+            {"id": 3, "description": "A regular 8mm film reel. The label has writing: \"Slow Exposure/ \nSubject 17\". Someone has written the following on top of the label:", "name": "Film reel", "note": "\n\"What does fast exposure look like?\"\n\n\n\n<Picture: icon_film_reel>\n<Menu Category: Items>"}
+        ]);
+        std::fs::write(data.join("Items.json"), items.to_string()).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        assert!(s.note_descriptions_on(), "гра з описами в примітках розпізнана");
+        assert!(s.last_note.contains("продовження описів"), "{}", s.last_note);
+        let r = (0..s.row_count(0)).find(|r| s.source_of(0, *r) == "\"What does fast exposure look like?\"").expect("третій рядок опису є серед рядків");
+        s.submit(0, r, "«Що таке швидка експозиція?»").unwrap();
+        s.build_with(&s.build_defaults()).unwrap();
+        let built: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(data.join("Items.json")).unwrap()).unwrap();
+        assert_eq!(built[3]["note"], "\n«Що таке швидка експозиція?»\n\n\n\n<Picture: icon_film_reel>\n<Menu Category: Items>");
+        assert_eq!(built[3]["description"], items[3]["description"], "опис не змінено");
+        // вимкнути: рядків «продовження опису» не лишається в таблиці, переклад у проєкті зберігається
+        s.set_note_descriptions(false);
+        assert!(!s.note_descriptions_on());
+        assert!((0..s.row_count(0)).all(|r| s.source_of(0, r) != "\"What does fast exposure look like?\""));
         let _ = std::fs::remove_dir_all(&base);
     }
 

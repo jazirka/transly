@@ -406,6 +406,9 @@ enum UpdMsg {
 }
 
 /// Як часто застосунок сам питає, чи є нова збірка.
+/// Позначка в наборі вибору вікна «Тексти плагінів»: увімкнено продовження описів із приміток (не назва команди).
+const NOTE_FLAG: &str = "\u{1}note-descriptions";
+
 const UPDATE_EVERY: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 /// Стан оновлення. Порядок дій: перевірка (при старті й кожні 30 хв) → нова збірка сама завантажується у фоні → «Перезапустити й оновити»
@@ -2397,6 +2400,9 @@ impl App {
                 if !asked {
                     chosen.extend(self.st.plugin_candidates().into_iter().filter(|c| c.likely).map(|c| c.name));
                 }
+                if self.st.note_descriptions_on() {
+                    chosen.insert(NOTE_FLAG.to_string());
+                }
                 self.plug_win = Some(chosen);
                 ui.close_menu();
             }
@@ -2833,6 +2839,9 @@ impl App {
                 let mut chosen: std::collections::BTreeSet<String> = names.into_iter().collect();
                 if !asked {
                     chosen.extend(self.st.plugin_candidates().into_iter().filter(|c| c.likely).map(|c| c.name));
+                }
+                if self.st.note_descriptions_on() {
+                    chosen.insert(NOTE_FLAG.to_string());
                 }
                 self.plug_win = Some(chosen);
             }
@@ -3739,6 +3748,17 @@ impl App {
             if !keep.is_empty() {
                 ui.label(RichText::new(format!("Також увімкнено раніше: {}.", keep.join(", "))).color(MUTE));
             }
+            // продовження описів у примітках: у деяких іграх плагін дописує до опису предмета рядки примітки до першого тегу `<…>` (редактор MV дає в описі лише два рядки)
+            ui.add_space(8.0);
+            let mut note_on = chosen.contains(NOTE_FLAG);
+            if stshell::check(ui, &mut note_on, "Продовження описів із приміток предметів, зброї, броні й навичок").changed() {
+                if note_on {
+                    chosen.insert(NOTE_FLAG.to_string());
+                } else {
+                    chosen.remove(NOTE_FLAG);
+                }
+            }
+            stshell::hint(ui, "Якщо в грі опис предмета довший за два рядки, його продовження лежить на початку примітки (до першого рядка з «<»). Тоді воно з'являється окремим рядком «продовження опису».");
             dlg_footer(ui, |ui| {
                 if primary_button(ui, "Застосувати").clicked() {
                     apply = true;
@@ -3749,9 +3769,13 @@ impl App {
             });
         });
         if apply {
+            let note_on = chosen.remove(NOTE_FLAG);
             let mut names = keep.clone();
             names.extend(chosen.iter().cloned());
             self.message = self.st.set_plugin_commands(&names);
+            if note_on != self.st.note_descriptions_on() {
+                self.message = self.st.set_note_descriptions(note_on);
+            }
             self.draft_for = None;
             self.cell_edit = None;
             self.plug_win = None;

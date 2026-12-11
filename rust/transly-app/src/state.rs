@@ -238,7 +238,7 @@ struct QaCache {
     dirty: Vec<String>,
     /// Готовий плаский список і множина рядків з помилками для малювання (перебудовуються лише коли щось змінилось).
     flat: Option<std::rc::Rc<Vec<(usize, String, bool)>>>,
-    bad: Option<std::rc::Rc<std::collections::HashSet<usize>>>,
+    bad: Option<std::rc::Rc<std::collections::HashMap<usize, bool>>>,
 }
 
 /// Підсумок збірки для діалогу: версія змін, параметри, результат (збирання на великому проєкті ≈0,6 с, тож рахується лише коли щось змінилось, а не щокадру).
@@ -2151,7 +2151,26 @@ impl AppState {
             v.extend(self.host.qa_issues(UnitLike::from(u).kind.as_deref(), &u.source, text));
         }
         self.drop_skipped_terms(f, r, &mut v);
+        self.drop_seen_issues(f, r, &mut v);
         v
+    }
+
+    /// Примітки, які перекладач уже бачив: проігноровані кнопкою «Лишити так» (`Entry.ign`) і поради вичитаного рядка
+    /// (вичитувач їх бачив і затвердив). Помилки лишаються, доки їх не виправлено.
+    fn drop_seen_issues(&self, f: usize, r: usize, v: &mut Vec<Issue>) {
+        let Some(e) = self.entry(f, r) else { return };
+        let approved = row_state(Some(e)) == RowState::Approved;
+        let ign = e.ign.clone().unwrap_or_default();
+        v.retain(|i| !(i.severity == transly_core::qa::Severity::Warn && (approved || ign.contains(&i.key))) && !(ign.contains(&i.key) && i.severity == transly_core::qa::Severity::Bad && false));
+    }
+
+    /// «Лишити так»: порада QA більше не показується для цього рядка (ключ правила зберігається в `Entry.ign`, зливається об'єднанням).
+    pub fn ignore_issue(&mut self, f: usize, r: usize, key: &str) {
+        let Some(u) = self.unit(f, r).cloned() else { return };
+        let name = self.views[f].name.clone();
+        let Some(e) = self.entry(f, r).cloned() else { return };
+        let next = transly_core::workflow::set_ignored(&e, key, true, now_ms());
+        self.put(f, name, u.key, next);
     }
 
     /// Збіги з пам'яті перекладів для оригіналу рядка (пари — з перекладених рядків проєкту й імпортованої пам'яті). Індекс
@@ -2263,6 +2282,7 @@ impl AppState {
         let mut all = check(&UnitLike::from(u), &e.target, qa);
         all.extend(self.host.qa_issues(UnitLike::from(u).kind.as_deref(), &u.source, &e.target));
         self.drop_skipped_terms(f, r, &mut all);
+        self.drop_seen_issues(f, r, &mut all);
         all.into_iter().map(|i| (i.message, i.severity == transly_core::qa::Severity::Bad)).collect()
     }
 
@@ -2303,11 +2323,16 @@ impl AppState {
     }
 
     /// Рядки файлу, що мають примітки QA (для червоного трикутника й підсвічення в таблиці).
-    pub fn file_bad_rows(&self, f: usize) -> std::rc::Rc<std::collections::HashSet<usize>> {
+    pub fn file_bad_rows(&self, f: usize) -> std::rc::Rc<std::collections::HashMap<usize, bool>> {
         let flat = self.file_issues(f);
         let mut c = self.qa_cache.borrow_mut();
         if c.bad.is_none() {
-            c.bad = Some(std::rc::Rc::new(flat.iter().map(|i| i.0).collect()));
+            // рядок → є помилка (а не лише порада)
+            let mut m: std::collections::HashMap<usize, bool> = std::collections::HashMap::new();
+            for (r, _, bad) in flat.iter() {
+                *m.entry(*r).or_insert(false) |= *bad;
+            }
+            c.bad = Some(std::rc::Rc::new(m));
         }
         c.bad.clone().unwrap_or_default()
     }

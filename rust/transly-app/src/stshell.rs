@@ -314,10 +314,18 @@ pub(crate) fn banner_box(ui: &mut egui::Ui, tint: Color32, w: f32, h: f32) -> Re
 
 /// Смуга-попередження `.st-warn`: значок 22 («!»), жирний перший рядок і текст; `bad` — червона, інакше жовта.
 pub(crate) fn warn_banner(ui: &mut egui::Ui, bad: bool, head: &str, text: &str) {
+    warn_banner_act(ui, bad, head, text, None);
+}
+
+/// Смуга-попередження з кнопкою справа (наприклад, «Лишити так» для поради QA). Повертає, чи натиснули кнопку.
+pub(crate) fn warn_banner_act(ui: &mut egui::Ui, bad: bool, head: &str, text: &str, action: Option<&str>) -> bool {
     let dot = if bad { BAD } else { WARN };
     let w = ui.available_width();
-    let hg = ui.painter().layout(head.to_string(), ipw(12.5, 700), Color32::WHITE, w - 28.0 - 22.0 - 12.0 - 3.0);
-    let tg = ui.painter().layout(text.to_string(), ip(12.5), TEXT, w - 28.0 - 22.0 - 12.0 - 3.0);
+    let btn = action.map(|a| ui.painter().layout_no_wrap(a.to_string(), ip(12.5), TEXT));
+    let btn_w = btn.as_ref().map_or(0.0, |g| g.size().x + 24.0 + 12.0);
+    let wrap = w - 28.0 - 22.0 - 12.0 - 3.0 - btn_w;
+    let hg = ui.painter().layout(head.to_string(), ipw(12.5, 700), Color32::WHITE, wrap);
+    let tg = ui.painter().layout(text.to_string(), ip(12.5), TEXT, wrap);
     let h = 12.0 + hg.size().y + tg.size().y + 12.0;
     let r = banner_box(ui, dot, w, h.max(46.0));
     let c = pos2(r.left() + 14.0 + 11.0, r.top() + 12.0 + 11.0);
@@ -326,6 +334,13 @@ pub(crate) fn warn_banner(ui: &mut egui::Ui, bad: bool, head: &str, text: &str) 
     let x = r.left() + 14.0 + 22.0 + 12.0;
     ui.painter().galley(pos2(x, r.top() + 12.0), hg.clone(), Color32::WHITE);
     ui.painter().galley(pos2(x, r.top() + 12.0 + hg.size().y), tg, TEXT);
+    let Some(g) = btn else { return false };
+    let br = Rect::from_min_size(pos2(r.right() - 12.0 - (g.size().x + 24.0), r.center().y - 14.0), vec2(g.size().x + 24.0, 28.0));
+    let resp = ui.interact(br, ui.id().with(("warn-act", head)), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, action.unwrap_or_default()));
+    ui.painter().rect(br, CornerRadius::same(R2), if resp.hovered() { BTN_HOVER } else { PANEL2 }, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+    ui.painter().galley(pos2(br.left() + 12.0, br.center().y - g.size().y / 2.0), g, TEXT);
+    resp.on_hover_text("Бачили й згодні: примітка зникне, поки ви не зміните рядок знову").clicked()
 }
 
 /// Кнопка рядка внизу `.st-bar .btn`: 28 заввишки, відступи по 18 (ширина за текстом).

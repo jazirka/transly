@@ -399,7 +399,8 @@ fn card_head_x(ui: &mut egui::Ui, title: &str, sub: Option<&str>, sub_col: Color
 
 /// Зауваження QA смугами-попередженнями (як `.st-warn` у налаштуваннях): кольорова смуга зліва, круглий значок «!», перше речення жирним, далі текст.
 /// Червона — помилка, жовта — порада.
-pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) {
+pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) -> Option<String> {
+    let mut ignore = None;
     for (n, i) in issues.iter().enumerate() {
         if n > 0 {
             ui.add_space(8.0);
@@ -408,8 +409,13 @@ pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) 
             Some(p) => (&i.message[..=p], i.message[p + 2..].trim()),
             None => (i.message.as_str(), ""),
         };
-        crate::stshell::warn_banner(ui, i.severity == transly_core::qa::Severity::Bad, head, rest);
+        let bad = i.severity == transly_core::qa::Severity::Bad;
+        // порада (жовта) має «Лишити так»; помилку лишити не можна: її виправляють
+        if crate::stshell::warn_banner_act(ui, bad, head, rest, (!bad).then_some("Лишити так")) {
+            ignore = Some(i.key.clone());
+        }
     }
+    ignore
 }
 
 /// Пунктирний розділювач продовження опису (колір `EDGE`): починається й закінчується повним штрихом, проміжки однакові;
@@ -1619,7 +1625,9 @@ impl App {
             egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 6, bottom: 12 }).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
                 let iss = if self.scene_mode || self.focus { Vec::new() } else { self.st.issues(f, r, &self.draft) };
-                qa_banners(ui, &iss);
+                if let Some(key) = qa_banners(ui, &iss) {
+                    self.st.ignore_issue(f, r, &key);
+                }
                 for m in self.st.tm_matches(f, r) {
                     // `.thc.mem`: сітка «стовпчик 12 + 1fr», проміжки 12/6, поля 7×10, рамка 1, радіус 8; крапка 9 кольору `#7d828b` по центру першого блока,
                     // підказка й кнопка вирівняні по тексту (відступ 24)
@@ -2046,7 +2054,7 @@ impl App {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 8.0;
             let (hd, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-            paint_state(ui, pos2(hd.left() + 6.0, hd.center().y), line.status, false);
+            paint_state(ui, pos2(hd.left() + 6.0, hd.center().y), line.status, None);
             let mut x = hd.left() + 20.0;
             if !line.speaker.is_empty() {
                 let g = ui.painter().layout_no_wrap(line.speaker.clone(), ip(12.5), accent_text());
@@ -2743,7 +2751,7 @@ impl App {
                         let ring: Vec<egui::Pos2> = (0..=24).map(|i| { let a = i as f32 / 24.0 * std::f32::consts::TAU; c + vec2(4.5 * a.cos(), 4.5 * a.sin()) }).collect();
                         ui.painter().extend(egui::Shape::dotted_line(&ring, accent_text(), 3.0, 0.7));
                     } else {
-                        paint_state(ui, pos2(rect.left() + xs[1] + 11.0, rect.top() + 17.0), st, bad_rows.contains(&r));
+                        paint_state(ui, pos2(rect.left() + xs[1] + 11.0, rect.top() + 17.0), st, bad_rows.get(&r).copied());
                     }
                     // однакові рядки: у першого «×N ▾» (клік розгортає), а від позначки вниз через решту йде лінія кольору теми (на тому ж боці)
                     let gi = self.st.group_info(f, r);
@@ -3077,7 +3085,7 @@ impl App {
 
     /// Повна картка рядка «Рядки»: крапка стану, номер, вид, ключ, оригінал, переклад, позначка групи.
     #[allow(clippy::too_many_arguments)]
-    fn paint_row_card(&mut self, ui: &mut egui::Ui, f: usize, r: usize, rect: Rect, card: Rect, resp: &egui::Response, gi: Option<state::SameGroup>, child: bool, bad_rows: &std::collections::HashSet<usize>, group_toggle: &mut Option<usize>) {
+    fn paint_row_card(&mut self, ui: &mut egui::Ui, f: usize, r: usize, rect: Rect, card: Rect, resp: &egui::Response, gi: Option<state::SameGroup>, child: bool, bad_rows: &std::collections::HashMap<usize, bool>, group_toggle: &mut Option<usize>) {
         let sel = self.st.row == Some(r);
         let (src, tgt, st) = self.st.row_view(f, r);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, format!("{src} — {tgt}")));
@@ -3101,9 +3109,9 @@ impl App {
         let tx = card.left() + 30.0;
         let top = card.top() + 7.0 + 8.4;
         // крапка стану: верхній лівий кут (8; 11) від картки, розмір 10, а «вичитано» — 12
-        let dot_c = if st == RowStatus::Approved && !bad_rows.contains(&r) { pos2(card.left() + 14.0, card.top() + 17.0) } else { pos2(card.left() + 13.0, card.top() + 16.0) };
+        let dot_c = if st == RowStatus::Approved && !bad_rows.contains_key(&r) { pos2(card.left() + 14.0, card.top() + 17.0) } else { pos2(card.left() + 13.0, card.top() + 16.0) };
         if seen(dot_c.y) {
-            paint_state(ui, dot_c, st, bad_rows.contains(&r));
+            paint_state(ui, dot_c, st, bad_rows.get(&r).copied());
         }
         let num = format!("{}", r + 1);
         let ng = ui.painter().layout_no_wrap(num, ip(12.0), MUTE);
@@ -3143,7 +3151,7 @@ impl App {
 
     /// Щільний рядок списку (вибраний рисується повною карткою): крапка, два тексти й номер.
     #[allow(clippy::too_many_arguments)]
-    fn paint_row_compact(&mut self, ui: &mut egui::Ui, f: usize, r: usize, rect: Rect, card: Rect, resp: &egui::Response, gi: Option<state::SameGroup>, child: bool, bad_rows: &std::collections::HashSet<usize>, group_toggle: &mut Option<usize>) {
+    fn paint_row_compact(&mut self, ui: &mut egui::Ui, f: usize, r: usize, rect: Rect, card: Rect, resp: &egui::Response, gi: Option<state::SameGroup>, child: bool, bad_rows: &std::collections::HashMap<usize, bool>, group_toggle: &mut Option<usize>) {
         let (src, tgt, st) = self.st.row_view(f, r);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, false, format!("{src} — {tgt}")));
         if let Some(g) = gi.filter(|g| g.open && g.n > 1) {
@@ -3158,7 +3166,7 @@ impl App {
             ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
         }
         self.paint_list_checked(ui, f, r, card);
-        paint_state(ui, pos2(card.left() + 14.0, card.center().y), st, bad_rows.contains(&r));
+        paint_state(ui, pos2(card.left() + 14.0, card.center().y), st, bad_rows.get(&r).copied());
         let tx = card.left() + 30.0;
         let ng = ui.painter().layout_no_wrap(format!("{}", r + 1), ip(11.0), MUTE);
         ui.painter().galley(pos2(card.right() - 8.0 - ng.size().x, card.top() + 13.0 - ng.size().y / 2.0), ng, MUTE);
@@ -3545,7 +3553,9 @@ impl App {
                     RowStatus::Approved => "Вичитано",
                 };
                 let lg = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), MUTE);
-                let pr = Rect::from_min_max(pos2(cr.right() - (lg.size().x + 36.0), cr.top()), cr.right_bottom());
+                // примітка QA рядка: той самий знак «!», що в списку й під полем (червоний — помилка, жовтий — порада)
+                let qa_mark = self.st.file_bad_rows(f).get(&r).copied();
+                let pr = Rect::from_min_max(pos2(cr.right() - (lg.size().x + 36.0 + if qa_mark.is_some() { 22.0 } else { 0.0 }), cr.top()), cr.right_bottom());
                 // шлях і тип рядка стискаються, щоб не налізти на позначку стану праворуч (раніше довгий оригінал заходив під неї)
                 let kind = self.st.kind_label(f, r);
                 let kind_w = if kind.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(kind.to_string(), ip(12.0), MUTE).size().x + 24.0 };
@@ -3559,8 +3569,12 @@ impl App {
                     ui.painter().text(pos2(cr.left() + gw + 24.0, cr.center().y), Align2::LEFT_CENTER, kind, ip(12.0), MUTE);
                 }
                 ui.painter().rect_stroke(pr, CornerRadius::same(12), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-                paint_state(ui, pos2(pr.left() + 15.0, pr.center().y), st, false);
+                paint_state(ui, pos2(pr.left() + 15.0, pr.center().y), st, None);
+                let lw = lg.size().x;
                 ui.painter().galley(pos2(pr.left() + 27.0, pr.center().y - lg.size().y / 2.0), lg, MUTE);
+                if let Some(bad) = qa_mark {
+                    paint_qa_mark(ui, pos2(pr.left() + 27.0 + lw + 12.0, pr.center().y), bad);
+                }
                 ui.add_space(16.0);
                 // картинки рядка: стовпчик справа від оригіналу й поля перекладу; поля вужчають на його ширину
                 let pics = self.current_pics(&ui.ctx().clone());
@@ -3978,7 +3992,9 @@ impl App {
                 let iss = self.st.issues(f, r, &self.draft);
                 if !iss.is_empty() {
                     ui.add_space(12.0);
-                    qa_banners(ui, &iss);
+                    if let Some(key) = qa_banners(ui, &iss) {
+                        self.st.ignore_issue(f, r, &key);
+                    }
                 }
                 self.contributions_ui(ui, f, r);
                 // область займає поля разом із стовпчиком картинок (він може бути довшим)

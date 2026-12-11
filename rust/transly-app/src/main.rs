@@ -2028,7 +2028,7 @@ impl App {
                 }
                 let mut x = rect.left() + 10.0;
                 if let Some(st) = dot {
-                    paint_state(ui, pos2(x + 4.0, rect.top() + 14.0), st, false);
+                    paint_state(ui, pos2(x + 4.0, rect.top() + 14.0), st, None);
                     x += 18.0;
                 }
                 let clip = Rect::from_min_max(pos2(x, rect.top()), pos2(rect.right() - 8.0, rect.bottom()));
@@ -4632,11 +4632,18 @@ impl App {
 }
 
 /// Позначка стану рядка, як у старому застосунку: ✓ вичитано, ● чернетка / чекає вичитування, ○ без перекладу, ▲ проблема QA.
-fn paint_state(ui: &egui::Ui, c: egui::Pos2, s: RowStatus, bad: bool) {
+/// Знак примітки QA: коло з «!» (червоне — помилка, жовте — порада); однаковий у списку, таблиці, шапці рядка й під полем.
+fn paint_qa_mark(ui: &egui::Ui, c: egui::Pos2, bad: bool) {
+    let col = if bad { BAD } else { WARN };
+    ui.painter().circle_filled(c, 6.5, col);
+    ui.painter().text(c + vec2(0.0, 0.5), Align2::CENTER_CENTER, "!", ipw(10.5, 800), Color32::from_rgb(0x1b, 0x1c, 0x1f));
+}
+
+/// Значок стану рядка; `mark` — примітка QA замість значка стану: `Some(true)` помилка, `Some(false)` порада.
+fn paint_state(ui: &egui::Ui, c: egui::Pos2, s: RowStatus, mark: Option<bool>) {
     let p = ui.painter();
-    if bad {
-        let tri = vec![pos2(c.x, c.y - 5.5), pos2(c.x + 5.5, c.y + 4.5), pos2(c.x - 5.5, c.y + 4.5)];
-        p.add(egui::Shape::convex_polygon(tri, BAD, Stroke::NONE));
+    if let Some(bad) = mark {
+        paint_qa_mark(ui, c, bad);
         return;
     }
     match s {
@@ -8353,6 +8360,42 @@ mod ui_tests {
         h.run_steps(3);
         let len = "Brave old warrior".chars().count();
         assert_eq!(h.state().src_sel, Some((0, 0, 0, len)), "виділено весь рядок: протяг почато в порожньому місці праворуч");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Примітки QA: порада (довжина) — жовте коло «!» і в списку, і під полем, її можна лишити («Лишити так») і вона зникає після
+    /// затвердження; помилка червона, її лишити не можна. Знімок: `TRANSLY_SHOTS=<тека>`.
+    #[test]
+    fn qa_advice_is_one_amber_mark_everywhere_and_goes_away_when_accepted_or_approved() {
+        let base = std::env::temp_dir().join(format!("transly-ui-qamark-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"Army jumpsuit","description":"","iconIndex":0,"note":""},{"id":2,"name":"Army jumpsuit two","description":"","iconIndex":0,"note":""}]"#).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Army jumpsuit").unwrap();
+        let r2 = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Army jumpsuit two").unwrap();
+        app.st.submit(0, r, "Військовий комбінезон").unwrap();
+        app.st.submit(0, r2, "Військовий комбінезон два").unwrap();
+        assert_eq!(app.st.file_bad_rows(0).get(&r).copied(), Some(false), "довжина +62%: порада, не помилка");
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(3);
+        assert!(h.query_by_label("Лишити так").is_some(), "у поради є кнопка «Лишити так»");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("50-qa-advice.png")).unwrap();
+        }
+        h.get_by_label("Лишити так").click();
+        h.run_steps(3);
+        assert!(h.state().st.file_bad_rows(0).get(&r).is_none(), "після «Лишити так» примітки немає");
+        assert!(h.query_by_label("Лишити так").is_none());
+        // друга порада зникає при затвердженні
+        assert_eq!(h.state().st.file_bad_rows(0).get(&r2).copied(), Some(false));
+        h.state_mut().st.approve_row(0, r2).unwrap();
+        assert!(h.state().st.file_bad_rows(0).get(&r2).is_none(), "порада вичитаного рядка не показується");
         let _ = std::fs::remove_dir_all(&base);
     }
 

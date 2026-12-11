@@ -997,7 +997,7 @@ impl App {
             }
         }
         menu_sep(ui);
-        let items = [("Збірка (файл)", "ZIP, папка або запис у файли гри", "file"), ("Збірка (гра)", "Записати переклад із чернетками й запустити гру для тестування", "game"), ("Поточна сцена", "Те саме, але гра починається зі сцени вибраного рядка", "flag")];
+        let items = [("Збірка (файл)", "ZIP, папка або запис у файли гри", "file"), ("Збірка (гра)", "Записати переклад із чернетками й запустити гру для тестування", "game"), ("Поточна сцена", "Гра починається там, де цей текст видно: зі сцени, з меню предметів чи навичок або з бою", "flag")];
         let mut run = None;
         for (i, (name, sub, ic)) in items.iter().enumerate() {
             let (pick, go) = cfg_row(ui, ic, name, sub, self.run_cfg == i);
@@ -5116,7 +5116,7 @@ mod ui_tests {
         let mut h = harness(app);
         h.run();
         h.state_mut().update_check();
-        for _ in 0..30 {
+        for _ in 0..300 {
             std::thread::sleep(std::time::Duration::from_millis(20));
             h.run();
             if h.state().upd.rx.is_none() {

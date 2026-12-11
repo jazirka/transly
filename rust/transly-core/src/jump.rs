@@ -243,3 +243,206 @@ const TEMPLATE: &str =r##"/*:
   };
 })();
 "##;
+
+/* ---------- рядки бази: предмети, навички, вороги, стани ---------- */
+
+/// Що показати в грі для рядка бази (лише Rust-версія): меню з вибраним предметом (опис стоїть у верхньому вікні) чи бій, де видно потрібний напис.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DbTarget {
+    /// `menu` — відкрити меню предметів чи навичок із вибраним записом; `battle` — почати бій.
+    pub kind: &'static str,
+    /// Файл бази без розширення: Items, Weapons, Armors, Skills, Enemies, States.
+    pub file: &'static str,
+    pub id: u64,
+    pub field: String,
+}
+
+impl DbTarget {
+    pub fn to_json(&self) -> Value {
+        json!({ "db": true, "kind": self.kind, "file": self.file, "id": self.id, "field": self.field })
+    }
+}
+
+/// Рядок бази, який можна показати в самій грі: з `Items.json` і т. д. і ключем `[N].поле`. Предмети, зброя, броня — меню предметів;
+/// назва й опис навички — меню навичок, а повідомлення навички — бій, де персонаж її застосовує; вороги — бій із цим ворогом;
+/// стани — бій, де на персонажі з'являється стан. Решта (імена героїв, класи) в грі окремого місця не має: `None`.
+pub fn db_jump_target(file: &str, key: &str) -> Option<DbTarget> {
+    let rest = key.strip_prefix('[')?;
+    let (id, field) = rest.split_once("].")?;
+    let id: u64 = id.parse().ok()?;
+    if id == 0 || field.contains('.') || field.contains('[') {
+        return None;
+    }
+    let (file, kind): (&'static str, &'static str) = match (file, field) {
+        ("Items.json", _) => ("Items", "menu"),
+        ("Weapons.json", _) => ("Weapons", "menu"),
+        ("Armors.json", _) => ("Armors", "menu"),
+        ("Skills.json", "name" | "description") => ("Skills", "menu"),
+        ("Skills.json", _) => ("Skills", "battle"),
+        ("Enemies.json", _) => ("Enemies", "battle"),
+        ("States.json", _) => ("States", "battle"),
+        _ => return None,
+    };
+    Some(DbTarget { kind, file, id, field: field.to_string() })
+}
+
+/// Файл плагіна для рядка бази (RPG Maker MV і MZ): пропускає екран заголовка, дає персонажам предмет чи навичку й відкриває потрібний екран.
+pub fn jump_plugin_db(target: &DbTarget) -> String {
+    DB_TEMPLATE.replace("@@TARGET@@", &crate::js::stringify(&target.to_json()))
+}
+
+const DB_TEMPLATE: &str = r##"/*:
+ * @plugindesc Transly: opens the game on the item menu or in a battle so a translation can be checked. Added by Transly; "Повернути оригінали" removes it.
+ * @author Transly
+ */
+(function () {
+  'use strict';
+  var J = @@TARGET@@;
+  var armed = true, picks = 0, picked = false, battleDone = false, skillDone = false;
+
+  function complain(what, show) {
+    try { console.error('Transly: ' + what); } catch (e) { /* no console */ }
+    if (show) { try { $gameMessage.add('Transly: ' + what); } catch (e) { /* no message window yet */ } }
+  }
+  function guarded(fn, scene) {
+    try { fn(); } catch (e) { complain('не вдалося показати запис (' + String(e) + ')', true); }
+  }
+
+  function list() {
+    var map = { Items: $dataItems, Weapons: $dataWeapons, Armors: $dataArmors, Skills: $dataSkills, Enemies: $dataEnemies, States: $dataStates };
+    return map[J.file];
+  }
+  function record() { var l = list(); return l ? l[J.id] : null; }
+
+  // A fresh game: someone has to be in the party; the item is put in the bag and the skill is learned, so the menus can show them.
+  function prepare() {
+    try {
+      DataManager.setupNewGame();
+      if ($gameParty.members().length === 0 && $dataActors[1]) $gameParty.addActor(1);
+      var rec = record();
+      if (!rec) { complain('запис ' + J.file + ' ' + J.id + ' не знайдено: гра змінилася після останнього відкриття?'); return; }
+      if (J.file === 'Items') $gameParty.gainItem(rec, 1);
+      else if (J.file === 'Weapons' || J.file === 'Armors') $gameParty.gainItem(rec, 1);
+      else if (J.file === 'Skills' && $gameParty.members()[0]) $gameParty.members()[0].learnSkill(J.id);
+    } catch (e) { complain(String(e)); }
+  }
+
+  function symbolOf(rec) {
+    if (J.file === 'Weapons') return 'weapon';
+    if (J.file === 'Armors') return 'armor';
+    return rec && rec.itypeId === 2 ? 'keyItem' : 'item';
+  }
+
+  // The troop that shows the enemy (or the first one with enemies when the row is not about an enemy).
+  function troopId() {
+    var t = $dataTroops || [], first = 0;
+    for (var i = 1; i < t.length; i++) {
+      if (!t[i] || !t[i].members || t[i].members.length === 0) continue;
+      if (!first) first = i;
+      if (J.file === 'Enemies') {
+        for (var m = 0; m < t[i].members.length; m++) if (t[i].members[m].enemyId === J.id) return i;
+      }
+    }
+    return first || 1;
+  }
+
+  function startBattle() {
+    BattleManager.setup(troopId(), false, true);
+    BattleManager.onEncounter();
+    SceneManager.push(Scene_Battle);
+  }
+
+  function openMenu() {
+    if (J.file === 'Skills') {
+      var actor = $gameParty.members()[0];
+      if (actor) $gameParty.setMenuActor(actor);
+      SceneManager.push(Scene_Skill);
+    } else {
+      SceneManager.push(Scene_Item);
+    }
+  }
+
+  // The first scene after the title screen: the map (so the menu has somewhere to return to) or the battle.
+  var bootStart = Scene_Boot.prototype.start;
+  Scene_Boot.prototype.start = function () {
+    bootStart.call(this);
+    prepare();
+    $gamePlayer.reserveTransfer($dataSystem.startMapId, $dataSystem.startX, $dataSystem.startY, 2, 2);
+    SceneManager.goto(Scene_Map);
+  };
+
+  var mapStart = Scene_Map.prototype.start;
+  Scene_Map.prototype.start = function () {
+    mapStart.call(this);
+    if (!armed) return;
+    armed = false;
+    guarded(function () { if (J.kind === 'battle') startBattle(); else openMenu(); });
+  };
+
+  // The item menu: choose the category of the item, then the item itself, so its description is in the top window.
+  var itemUpdate = typeof Scene_Item !== 'undefined' ? Scene_Item.prototype.update : null;
+  if (itemUpdate) Scene_Item.prototype.update = function () {
+    itemUpdate.call(this);
+    if (J.kind !== 'menu' || J.file === 'Skills' || picked || !this._itemWindow || !this._categoryWindow) return;
+    picks++;
+    var scene = this;
+    guarded(function () {
+      var rec = record();
+      if (!rec) { picked = true; return; }
+      if (picks === 2) {
+        var idx = scene._categoryWindow.findSymbol(symbolOf(rec));
+        if (idx >= 0) scene._categoryWindow.select(idx);
+      } else if (picks === 4) {
+        scene.onCategoryOk();
+      } else if (picks === 6) {
+        var at = scene._itemWindow._data ? scene._itemWindow._data.indexOf(rec) : -1;
+        if (at >= 0) scene._itemWindow.select(at); else complain('предмет не знайдено у списку', true);
+        picked = true;
+      }
+    });
+  };
+
+  // The skill menu: the skill type of the skill, then the skill itself.
+  var skillUpdate = typeof Scene_Skill !== 'undefined' ? Scene_Skill.prototype.update : null;
+  if (skillUpdate) Scene_Skill.prototype.update = function () {
+    skillUpdate.call(this);
+    if (J.kind !== 'menu' || J.file !== 'Skills' || skillDone || !this._itemWindow || !this._skillTypeWindow) return;
+    picks++;
+    var scene = this;
+    guarded(function () {
+      var rec = record();
+      if (!rec) { skillDone = true; return; }
+      if (picks === 2) {
+        var idx = scene._skillTypeWindow.findExt ? scene._skillTypeWindow.findExt(rec.stypeId) : -1;
+        if (idx >= 0) scene._skillTypeWindow.select(idx);
+      } else if (picks === 4) {
+        scene.commandSkill();
+      } else if (picks === 6) {
+        var at = scene._itemWindow._data ? scene._itemWindow._data.indexOf(rec) : -1;
+        if (at >= 0) scene._itemWindow.select(at); else complain('навичку не знайдено у списку', true);
+        skillDone = true;
+      }
+    });
+  };
+
+  // A battle: a skill is used at once by the first hero, so its messages show; a state is put on the first hero.
+  var battleStart = Scene_Battle.prototype.start;
+  Scene_Battle.prototype.start = function () {
+    battleStart.call(this);
+    if (battleDone || J.kind !== 'battle') return;
+    battleDone = true;
+    var scene = this;
+    guarded(function () {
+      var hero = $gameParty.members()[0];
+      if (!hero) { complain('у загоні нікого нема', true); return; }
+      if (J.file === 'Skills') {
+        hero.forceAction(J.id, 0);
+        BattleManager.forceAction(hero);
+      } else if (J.file === 'States') {
+        hero.addState(J.id);
+        if (scene._logWindow && scene._logWindow.displayAffectedStatus) scene._logWindow.displayAffectedStatus(hero);
+      }
+    });
+  };
+})();
+"##;

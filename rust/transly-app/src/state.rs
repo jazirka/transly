@@ -877,7 +877,7 @@ pub enum AfterBuild {
     /// Запустити гру.
     Play,
     /// Покласти в гру тестовий плагін старту зі сцени й запустити гру.
-    Jump(String),
+    Jump(String, String),
 }
 
 struct BuildDone {
@@ -3805,9 +3805,20 @@ impl AppState {
         self.dir.as_ref().ok_or("Проєкт не відкрито")?;
         let key = self.unit(f, r).map(|u| u.key.clone()).ok_or("Немає рядка")?;
         let file = self.views[f].name.clone();
-        let target = transly_core::jump::jump_target(&file, &key, &self.game_files(), from_line, 0).ok_or("З цього рядка гру запустити не можна: він не в сцені")?;
-        let src = transly_core::jump::jump_plugin(&target);
-        self.start_build(self.build_defaults(), AfterBuild::Jump(src))
+        // рядок сцени (репліка, подія): гра починається в ній; рядок бази (предмет, навичка, ворог, стан): меню предметів чи навичок, чи бій
+        let (src, place) = match transly_core::jump::jump_target(&file, &key, &self.game_files(), from_line, 0) {
+            Some(t) => (transly_core::jump::jump_plugin(&t), "зі сцени".to_string()),
+            None => {
+                let d = transly_core::jump::db_jump_target(&file, &key).ok_or("З цього рядка гру запустити не можна: це не рядок сцени, предмета, зброї, броні, навички, ворога чи стану")?;
+                let place = match (d.file, d.kind) {
+                    ("Skills", "menu") => "в меню навичок",
+                    (_, "menu") => "в меню предметів",
+                    _ => "у бою",
+                };
+                (transly_core::jump::jump_plugin_db(&d), place.to_string())
+            }
+        };
+        self.start_build(self.build_defaults(), AfterBuild::Jump(src, place))
     }
 
     /// Прибирає тестовий плагін зі старту з гри.
@@ -4826,15 +4837,15 @@ impl AppState {
             let built = format!("Збірка: записано {n} файлів, рядків у грі {}, поза збіркою {}{unsupported}{none}", done.included, done.skipped);
             match job.then {
                 AfterBuild::Nothing => Ok(built),
-                AfterBuild::Play | AfterBuild::Jump(_) => {
+                AfterBuild::Play | AfterBuild::Jump(..) => {
                     let exe = self.game_exe().ok_or("Спершу оберіть програму гри")?;
                     // старт зі сцени потребує тестового плагіна в js/plugins.js; не вийшов — гру все одно запускаємо (переклад уже в ній), а причину кажемо
                     let (from_scene, note) = match &job.then {
-                        AfterBuild::Jump(src) => match apply_jump(&self.roots, &dir.to_string_lossy(), src) {
-                            Ok(()) => (" зі сцени", String::new()),
-                            Err(e) => ("", format!(" Зі сцени стартувати не вдалося: {e}")),
+                        AfterBuild::Jump(src, place) => match apply_jump(&self.roots, &dir.to_string_lossy(), src) {
+                            Ok(()) => (format!(" {place}"), String::new()),
+                            Err(e) => (String::new(), format!(" Туди стартувати не вдалося: {e}")),
                         },
-                        _ => ("", String::new()),
+                        _ => (String::new(), String::new()),
                     };
                     launch(&self.roots, &exe)?;
                     Ok(format!("Гру запущено{from_scene}. {built}.{note}"))

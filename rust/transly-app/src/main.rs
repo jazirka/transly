@@ -765,6 +765,29 @@ fn pop_right(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: im
     pop_right_at(ui, resp, id, width, false, add);
 }
 
+/// Список над кнопкою, вирівняний за її лівим краєм (капсула «Повтори» в нижній панелі поля).
+fn pop_left_up(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let pid = ui.make_persistent_id(id);
+    if resp.clicked() {
+        ui.memory_mut(|m| m.toggle_popup(pid));
+    }
+    if !ui.memory(|m| m.is_popup_open(pid)) {
+        return;
+    }
+    let frame = egui::Frame::popup(ui.style());
+    let inner = width - frame.total_margin().sum().x;
+    egui::Area::new(pid).kind(egui::UiKind::Popup).order(egui::Order::Foreground).fixed_pos(resp.rect.left_top() - vec2(0.0, 6.0)).pivot(Align2::LEFT_BOTTOM).show(ui.ctx(), |ui| {
+        frame.show(ui, |ui| {
+            menu_style(ui);
+            ui.set_width(inner);
+            add(ui);
+        });
+    });
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) || resp.clicked_elsewhere() {
+        ui.memory_mut(|m| m.close_popup());
+    }
+}
+
 /// `pop_right`, але список можна відкрити вгору (для кнопок у нижньому рядку).
 fn pop_right_at(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, up: bool, add: impl FnOnce(&mut egui::Ui)) {
     let pid = ui.make_persistent_id(id);
@@ -2355,7 +2378,7 @@ impl App {
                 ui.close_menu();
             }
             menu_sep(ui);
-            if mi(ui, if self.st.group_same { "Не групувати однакові рядки" } else { "Групувати однакові рядки" }, self.st.is_open()).on_hover_text("Рядки з таким самим оригіналом складаються в групу «×N»: у списку й таблиці видно один, решту можна розгорнути").clicked() {
+            if mi(ui, if self.st.group_same { "Не групувати повтори" } else { "Групувати повтори" }, self.st.is_open()).on_hover_text("Рядки з таким самим оригіналом складаються в групу «×N»: у списку й таблиці видно один, решту можна розгорнути").clicked() {
                 self.st.group_same = !self.st.group_same;
                 ui.close_menu();
             }
@@ -7446,16 +7469,21 @@ mod ui_tests {
         let mut h = harness(app);
         h.run();
         h.run();
-        assert!(h.query_by_label("Показати ще 2 →").is_some(), "кнопка «Показати ще» з числом копій");
-        assert!(h.query_by_label("★ ГОЛОВНИЙ").is_none());
-        h.get_by_label("Ще дії з копіями").click();
+        assert!(h.query_by_label("Повтори: меню").is_some(), "капсула «Повтори» в нижній панелі поля");
+        assert!(h.query_by_label("Поширити на 2").is_some(), "повтори порожні: стрічка пропонує поширити переклад");
+        assert_eq!(h.state().st.link_flags(0, ri), Some((false, false)));
+        h.get_by_label("Повтори: меню").click();
         h.run();
         h.run();
         h.get_by_label("Зробити головним").click();
         h.run();
         h.run();
-        assert!(h.query_by_label("★ ГОЛОВНИЙ").is_some(), "після вибору видно, що рядок головний");
-        h.get_by_label("Показати ще 2 →").click();
+        assert_eq!(h.state().st.link_flags(0, ri), Some((true, false)), "рядок став головним");
+        assert!(h.query_by_label("Показати в таблиці").is_none(), "меню закрилось після вибору");
+        h.get_by_label("Повтори: меню").click();
+        h.run();
+        h.run();
+        h.get_by_label("Показати в таблиці").click();
         h.run();
         h.run();
         let st = h.state();
@@ -9024,7 +9052,7 @@ mod ui_tests {
         h.run();
         h.run();
         h.render().unwrap().save(out.join("c1-edit.png")).unwrap();
-        h.get_by_label("Ще дії з копіями").click();
+        h.get_by_label("Повтори: меню").click();
         h.run();
         h.run();
         h.render().unwrap().save(out.join("c2-menu.png")).unwrap();

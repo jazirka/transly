@@ -200,24 +200,24 @@ pub(crate) fn trust_chip(ui: &egui::Ui, right_mid: egui::Pos2, trust: i64, stron
     r
 }
 
-/// Позначка групи однакових рядків: «×6 ▾» (розгорнуто) чи «×6 ▸»; клік розгортає чи згортає. Повертає, чи клікнули.
+/// Позначка «Повтори»: значок «копії», число й шеврон (розгорнуто ▾ / згорнуто ▸); клік розгортає чи згортає групу. Повертає, чи клікнули.
 pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2, g: &state::SameGroup, tip: &str) -> bool {
-    let txt = format!("×{}", g.n);
-    let tg = ui.painter().layout_no_wrap(txt.clone(), mp(11.0), accent_text());
-    let w = tg.size().x + 8.0 + 14.0;
+    let tg = ui.painter().layout_no_wrap(g.n.to_string(), mp(11.0), accent_text());
+    let w = group_chip_w(ui, g);
     let r = Rect::from_min_size(pos2(right_mid.x - w, right_mid.y - 10.0), vec2(w, 20.0));
     let resp = ui.interact(r, id, Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Однакові рядки: {} — {}", g.n, if g.open { "згорнути" } else { "розгорнути" })));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Повтори: {} — {}", g.n, if g.open { "згорнути" } else { "розгорнути" })));
     let fill = if resp.hovered() { theme::over(BG, accent(), 0.30) } else { theme::over(BG, accent(), 0.18) };
-    ui.painter().rect(r, CornerRadius::same(crate::theme::R3), fill, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
-    ui.painter().galley(pos2(r.left() + 7.0, r.center().y - tg.size().y / 2.0), tg, accent_text());
-    icons::paint_rot(ui, Rect::from_center_size(pos2(r.right() - 9.0, r.center().y), vec2(8.0, 8.0)), "chev", accent_text(), if g.open { 0.0 } else { -std::f32::consts::FRAC_PI_2 });
+    ui.painter().rect_filled(r, CornerRadius::same(10), fill);
+    icons::paint(ui, Rect::from_center_size(pos2(r.left() + 13.0, r.center().y), vec2(12.0, 12.0)), "copies", accent_text());
+    ui.painter().galley(pos2(r.left() + 23.0, r.center().y - tg.size().y / 2.0), tg.clone(), accent_text());
+    icons::paint_rot(ui, Rect::from_center_size(pos2(r.right() - 10.0, r.center().y), vec2(8.0, 8.0)), "chev", accent_text(), if g.open { 0.0 } else { -std::f32::consts::FRAC_PI_2 });
     resp.on_hover_text(tip).clicked()
 }
 
-/// Ширина позначки групи «×N ▾» (та сама, що малює `group_chip`).
+/// Ширина позначки «Повтори» (та сама, що малює `group_chip`).
 pub(crate) fn group_chip_w(ui: &egui::Ui, g: &state::SameGroup) -> f32 {
-    ui.painter().layout_no_wrap(format!("×{}", g.n), mp(11.0), accent_text()).size().x + 8.0 + 14.0
+    ui.painter().layout_no_wrap(g.n.to_string(), mp(11.0), accent_text()).size().x + 23.0 + 6.0 + 8.0 + 6.0
 }
 
 /// З'єднувач групи однакових рядків: тонка лінія кольору теми під позначкою «×N» (на її боці) від неї вниз через рядки групи;
@@ -1625,7 +1625,7 @@ impl App {
                 }
                 self.strands_ui(ui, f, r);
                 if !self.focus {
-                    self.copies_card(ui, f, r, 0.0);
+                    self.repeats_row(ui, f, r);
                 }
             });
         });
@@ -1686,79 +1686,112 @@ impl App {
         });
     }
 
-    /// Рядок «Копії»: рядки з таким самим оригіналом. Мітка «★ ГОЛОВНИЙ» (або «ОКРЕМИЙ» / «КОПІЯ»), скільки копій і що з ними,
-    /// «Підставити в N», «Показати ще N →» (таблиця з оригіналом у пошуку) і меню «⋯» з рідкісними діями.
-    pub(crate) fn copies_card(&mut self, ui: &mut egui::Ui, f: usize, r: usize, lead: f32) {
+    /// Капсула «Повтори» (значок, число, ★ для головного, шеврон) у точці `at` (середина лівого краю) з меню дій; тепла, коли є що поширити.
+    /// Повертає вибране в меню: (поширити, зміна головного, показати в таблиці).
+    pub(crate) fn repeats_chip(&mut self, ui: &mut egui::Ui, info: &state::CopiesInfo, at: egui::Pos2, tag: &str) -> (Option<bool>, Option<u8>, bool) {
+        let (mut fill, mut act, mut show) = (None::<bool>, None::<u8>, false);
+                    let n = info.others + 1;
+                    let todo = info.fills + info.updates;
+                    let warm = todo > 0;
+                    let ink = if warm { WARN } else { accent_text() };
+                    let tg = ui.painter().layout_no_wrap(n.to_string(), mp(11.0), ink);
+                    let star = if info.is_main { 13.0 } else { 0.0 };
+                    let cw = 23.0 + tg.size().x + star + 6.0 + 8.0 + 6.0;
+                    let cr = Rect::from_min_size(pos2(at.x, at.y - 10.0), vec2(cw, 20.0));
+                    let cresp = ui.interact(cr, ui.id().with((tag, "rep-chip")), Sense::click());
+                    cresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Повтори: меню"));
+                    let base = if warm { WARN } else { accent() };
+                    ui.painter().rect_filled(cr, CornerRadius::same(10), theme::over(PANEL, base, if cresp.hovered() { 0.30 } else { 0.18 }));
+                    icons::paint(ui, Rect::from_center_size(pos2(cr.left() + 13.0, cr.center().y), vec2(12.0, 12.0)), "copies", ink);
+                    ui.painter().galley(pos2(cr.left() + 23.0, cr.center().y - tg.size().y / 2.0), tg.clone(), ink);
+                    if info.is_main {
+                        ui.painter().text(pos2(cr.left() + 23.0 + tg.size().x + 3.0, cr.center().y), Align2::LEFT_CENTER, "★", ip(11.0), ink);
+                    }
+                    icons::paint_rot(ui, Rect::from_center_size(pos2(cr.right() - 10.0, cr.center().y), vec2(8.0, 8.0)), "chev", ink, std::f32::consts::PI);
+                    let cresp = cresp.on_hover_text(if warm { "Повтори: у деяких переклад інший. Клік: дії" } else { "Повтори: рядки з таким самим оригіналом. Клік: дії" });
+                    pop_left_up(ui, &cresp, &format!("{tag}-rep-menu"), 300.0, |ui| {
+                        ui.label(RichText::new(format!("Повтори · {} з цим оригіналом", transly_core::plural::plural(n as i64, ["рядок", "рядки", "рядків"]))).size(crate::theme::snap(12.5)).strong().color(TEXT));
+                        let who = if info.is_main {
+                            "★ Цей рядок головний: його переклад беруть за зразок".to_string()
+                        } else if info.unlinked {
+                            "Цей рядок окремий: повтори його не змінюють".to_string()
+                        } else if let Some(m) = &info.main_ref {
+                            format!("Головний: {m}")
+                        } else {
+                            "Головного ще не обрано: зразок — рядок, перекладений останнім".to_string()
+                        };
+                        ui.label(RichText::new(who).size(crate::theme::snap(12.0)).color(MUTE));
+                        let mut st = Vec::new();
+                        if info.fills > 0 {
+                            st.push(format!("порожніх {}", info.fills));
+                        }
+                        if info.updates > 0 {
+                            st.push(format!("старіших {}", info.updates));
+                        }
+                        if info.edited > 0 {
+                            st.push(format!("змінених вручну {}", info.edited));
+                        }
+                        ui.label(RichText::new(if st.is_empty() { "Усі збігаються".to_string() } else { st.join(", ") }).size(crate::theme::snap(12.0)).color(if warm { WARN } else { MUTE }));
+                        menu_sep(ui);
+                        if mi(ui, "Показати в таблиці", true).clicked() {
+                            show = true;
+                        }
+                        if mi(ui, format!("Поширити на {todo}"), todo > 0).clicked() {
+                            fill = Some(false);
+                        }
+                        if mi(ui, format!("Перезаписати й змінені ({})", info.edited), info.edited > 0).clicked() {
+                            fill = Some(true);
+                        }
+                        menu_sep(ui);
+                        if mi(ui, if info.is_main { "Зняти головного" } else { "Зробити головним" }, true).clicked() {
+                            act = Some(if info.is_main { 1 } else { 0 });
+                        }
+                        if mi(ui, if info.unlinked { "Знову йти за повторами" } else { "Не йти за повторами" }, true).clicked() {
+                            act = Some(if info.unlinked { 3 } else { 2 });
+                        }
+                    });
+                
+        if fill.is_some() || act.is_some() || show {
+            ui.memory_mut(|m| m.close_popup());
+        }
+        (fill, act, show)
+    }
+
+    /// Рядок «Повтори» у «Пов’язаному» (режим таблиці): та сама капсула з меню, стан словами й кнопка «Поширити».
+    fn repeats_row(&mut self, ui: &mut egui::Ui, f: usize, r: usize) {
         let Some(info) = self.st.copies_info(f, r) else { return };
-        ui.add_space(lead);
-        let mut show = false;
-        let mut fill: Option<bool> = None;
-        let mut act: Option<u8> = None;
+        let todo = info.fills + info.updates;
+        let (mut fill, mut act, mut show) = (None::<bool>, None::<u8>, false);
         egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(CARD_R)).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                let (text, on) = if info.is_main { ("★ ГОЛОВНИЙ", true) } else if info.unlinked { ("ОКРЕМИЙ", false) } else { ("ПОВТОР", false) };
-                let fill_c = if on { theme::over(BG, accent(), 0.25) } else { over_color(BG, Color32::WHITE, 0.07) };
-                let ring = if on { accent_ring() } else { LINE };
-                let hint = if info.is_main {
-                    "Цей рядок — головний: його переклад беруть за зразок для копій".to_string()
-                } else if info.unlinked {
-                    "Цей рядок окремий: копії його не змінюють, і він не йде за ними".to_string()
-                } else if let Some(m) = &info.main_ref {
-                    format!("Переклад беруть з головного рядка: {m}")
-                } else {
-                    "Головний рядок ще не обрано: за зразок береться той, що перекладено останнім".to_string()
-                };
-                egui::Frame::new().fill(fill_c).stroke(Stroke::new(1.0_f32, ring)).corner_radius(CornerRadius::same(crate::theme::R1)).inner_margin(egui::Margin::symmetric(7, 1)).show(ui, |ui| {
-                    ui.label(RichText::new(text).size(crate::theme::snap(11.0)).strong().color(if on { accent_text() } else { MUTE }));
-                }).response.on_hover_text(hint);
-                let mut parts = Vec::new();
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(vec2(58.0, 20.0), Sense::hover());
+                let (a, b, c) = self.repeats_chip(ui, &info, rect.left_center(), "rel");
+                (fill, act, show) = (a, b, c);
+                let mut st = Vec::new();
                 if info.fills > 0 {
-                    parts.push(format!("порожніх {}", info.fills));
+                    st.push(format!("порожніх {}", info.fills));
                 }
                 if info.updates > 0 {
-                    parts.push(format!("старіших {}", info.updates));
+                    st.push(format!("старіших {}", info.updates));
                 }
                 if info.edited > 0 {
-                    parts.push(format!("змінених вручну {}", info.edited));
+                    st.push(format!("змінених вручну {}", info.edited));
                 }
-                let state = if parts.is_empty() { "усі збігаються".to_string() } else { parts.join(", ") };
-                let head = match (&info.main_ref, info.is_main) {
-                    (Some(m), false) if !info.unlinked => format!("головний: {m} · "),
-                    _ => String::new(),
-                };
-                ui.label(RichText::new(format!("{head}{} · {state}", transly_core::plural::plural(info.others as i64, ["повтор", "повтори", "повторів"]))).size(crate::theme::snap(12.0)).color(MUTE));
-                let todo = info.fills + info.updates;
-                if todo > 0 && plain_button(ui, &format!("Поширити на {todo}")).on_hover_text("Поширити переклад цього рядка на порожні й старіші повтори (чернетки; можна скасувати)").clicked() {
+                ui.label(RichText::new(if st.is_empty() { "усі збігаються".to_string() } else { st.join(", ") }).size(crate::theme::snap(12.5)).color(if todo > 0 { WARN } else { MUTE }));
+                if todo > 0 && plain_button(ui, &format!("Поширити на {todo}")).on_hover_text("Скопіювати переклад цього рядка в порожні й старіші повтори (чернетки, можна скасувати)").clicked() {
                     fill = Some(false);
                 }
-                let more = ui.add(egui::Button::new(RichText::new(format!("Показати ще {} →", info.others)).color(accent_text())).frame(false).min_size(vec2(0.0, 28.0))).on_hover_text("Відкрити таблицю з оригіналом цього рядка в пошуку");
-                if more.clicked() {
-                    show = true;
-                }
-                let (dr, dots) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
-                if dots.hovered() {
-                    ui.painter().rect_filled(dr, CornerRadius::same(8), GHOST_HOVER);
-                }
-                icons::paint(ui, Rect::from_center_size(dr.center(), vec2(14.0, 14.0)), "dots", if dots.hovered() { TEXT } else { MUTE });
-                dots.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Ще дії з копіями"));
-                pop(ui, &dots, "copies-more", |ui| {
-                    if mi(ui, if info.is_main { "Зняти головного" } else { "Зробити головним" }, true).clicked() {
-                        act = Some(if info.is_main { 1 } else { 0 });
-                    }
-                    if mi(ui, if info.unlinked { "Знову йти за копіями" } else { "Не йти за копіями" }, true).clicked() {
-                        act = Some(if info.unlinked { 3 } else { 2 });
-                    }
-                    if mi(ui, format!("Перезаписати й змінені ({})", info.edited), info.edited > 0).clicked() {
-                        fill = Some(true);
-                    }
-                });
             });
         });
+        self.repeats_apply(f, r, fill, act, show);
+    }
+
+    /// Виконує вибране в капсулі «Повтори» (нижня панель поля перекладу): поширити, змінити головного, відкрити таблицю.
+    pub(crate) fn repeats_apply(&mut self, f: usize, r: usize, fill: Option<bool>, act: Option<u8>, show: bool) {
         if let Some(with_edited) = fill {
             let n = self.st.apply_links(f, r, with_edited);
-            self.message = format!("Скопійовано в рядки (чернетки): {n}");
+            self.message = format!("Скопійовано в повтори (чернетки): {n}");
         }
         if let Some(a) = act {
             self.st.link_action(f, r, a);
@@ -2522,7 +2555,7 @@ impl App {
                     let nbsp_w = ui.fonts(|fo| fo.glyph_width(&font, '\u{a0}'));
                     let (src_flat, src_icons) = self.with_icon_slots(ui.ctx(), &src.replace('\n', " "), nbsp_w);
                     // група однакових рядків: позначка «×N» у правому верхньому куті клітинки оригіналу, текст її обходить
-                    let chip_pad = if self.st.group_info(f, r).is_some_and(|g| g.head == r) { 52.0 } else { 0.0 };
+                    let chip_pad = if self.st.group_info(f, r).is_some_and(|g| g.head == r) { 62.0 } else { 0.0 };
                     // невибрані рядки показують не більше трьох рядків тексту з «…»; вибраний розгортається цілком
                     let is_edit = editing == Some((f, r));
                     let max_rows = if sel || is_edit { usize::MAX } else { 3 };
@@ -2685,7 +2718,7 @@ impl App {
                         ui.painter().clip_in(col(2, key_w)).text(pos2(rect.left() + xs[2] + 8.0, rect.top() + 20.0), Align2::LEFT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
                     }
                     if let Some(g) = gi.filter(|g| g.head == r) {
-                        if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(rect.left() + xs[4] + src_w - 6.0, rect.top() + 17.0), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
+                        if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(rect.left() + xs[4] + src_w - 6.0, rect.top() + 17.0), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
                             group_toggle = Some(r);
                         }
                     }
@@ -3052,7 +3085,7 @@ impl App {
             p.text(pos2(tx, top + 35.65), Align2::LEFT_CENTER, t, ip(12.5), c);
         }
         if let Some(g) = gi.filter(|g| g.head == r) {
-            if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(card.right() - 8.0, top + 35.65), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
+            if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(card.right() - 8.0, top + 35.65), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
                 *group_toggle = Some(r);
             }
         }
@@ -3096,7 +3129,7 @@ impl App {
         let (t, c) = if tgt.is_empty() { ("—".to_string(), DIM) } else { (fit_font(ui, &tgt.replace('\n', " / "), clip.width() - chip_w, ip(12.5)), MUTE) };
         p.text(pos2(tx, card.top() + 31.0), Align2::LEFT_CENTER, t, ip(12.5), c);
         if let Some(g) = gi.filter(|g| g.head == r) {
-            if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(card.right() - 8.0, card.top() + 31.0), &g, "Рядки з таким самим оригіналом: розгорнути чи згорнути") {
+            if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(card.right() - 8.0, card.top() + 31.0), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
                 *group_toggle = Some(r);
             }
         }
@@ -3562,8 +3595,9 @@ impl App {
                 let mut tr_te_id: Option<egui::Id> = None;
                 // примара: поле стає пунктирною «пропозицією» (рамку малюємо штрихами після поля)
                 // головний рядок копій: поле з рамкою кольору теми й куточком «★ ГОЛОВНИЙ» (видно, що це зразок для копій)
-                let main_copies = self.st.copies_info(f, r).filter(|c| c.is_main);
-                let field_stroke = if ghost.is_some() { Stroke::NONE } else if main_copies.is_some() { Stroke::new(1.5_f32, accent_ring()) } else { Stroke::new(1.0_f32, CARD_LINE) };
+                let rep = self.st.copies_info(f, r);
+                let (mut rep_fill, mut rep_act, mut rep_show) = (None::<bool>, None::<u8>, false);
+                let field_stroke = if ghost.is_some() { Stroke::NONE } else { Stroke::new(1.0_f32, CARD_LINE) };
                 let frame = egui::Frame::new().fill(BG).stroke(field_stroke).corner_radius(CornerRadius::same(CARD_R));
                 // коди `\i[N]` у перекладі показуються піктограмами, поки поле не в фокусі й над ним немає вказівника (тоді видно код)
                 let tr_id = ui.id().with(("tr-field", r));
@@ -3656,6 +3690,28 @@ impl App {
                             self.flush_cont();
                         }
                     }
+                    // повтори розійшлися з цим рядком: тонка стрічка з головною дією (коли все збігається, нічого зайвого не показується)
+                    if let Some(info) = rep.as_ref().filter(|i| (i.fills + i.updates > 0) && !self.draft.trim().is_empty() && ghost.is_none()) {
+                        let todo = info.fills + info.updates;
+                        let mut parts = Vec::new();
+                        if info.fills > 0 {
+                            parts.push(format!("{} без перекладу", info.fills));
+                        }
+                        if info.updates > 0 {
+                            parts.push(format!("{} зі старим перекладом", info.updates));
+                        }
+                        egui::Frame::new().fill(theme::over(BG, WARN, 0.10)).inner_margin(egui::Margin::symmetric(14, 5)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(format!("Повтори: {}", parts.join(" · "))).size(crate::theme::snap(12.5)).color(TEXT));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if plain_button(ui, &format!("Поширити на {todo}")).on_hover_text("Скопіювати переклад цього рядка в порожні й старіші повтори (чернетки, можна скасувати)").clicked() {
+                                        rep_fill = Some(false);
+                                    }
+                                });
+                            });
+                        });
+                    }
                     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.0), Sense::hover());
                     let ring = theme::over(BG, accent(), 0.60);
                     let bar_fill = if ghost.is_some() { theme::over(BG, accent(), 0.12) } else { PANEL };
@@ -3699,6 +3755,12 @@ impl App {
                         if tresp.on_hover_text("Очистити переклад").clicked() {
                             self.draft.clear();
                         }
+                        if let Some(info) = &rep {
+                            let (a, b, c) = self.repeats_chip(ui, info, pos2(tr.right() + 8.0, bar.center().y), "rep");
+                            rep_fill = rep_fill.or(a);
+                            rep_act = rep_act.or(b);
+                            rep_show |= c;
+                        }
                     }
                     if take {
                         if let Some(g) = &ghost {
@@ -3741,13 +3803,7 @@ impl App {
                 if let Some(id) = tr_te_id {
                     self.term_chips(ui, f, r, id, out.inner);
                 }
-                if let Some(c) = &main_copies {
-                    // куточок на верхній рамці, праворуч: «★ ГОЛОВНИЙ · 5»
-                    let g = ui.painter().layout_no_wrap(format!("★ ГОЛОВНИЙ · {}", c.others), ipw(10.5, 700), accent_text());
-                    let tag = Rect::from_min_size(pos2(out.response.rect.right() - 14.0 - g.size().x - 14.0, out.response.rect.top() - 8.0), vec2(g.size().x + 14.0, 16.0));
-                    ui.painter().rect(tag, CornerRadius::same(crate::theme::R1), theme::over(BG, accent(), 0.25), Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
-                    ui.painter().galley(pos2(tag.left() + 7.0, tag.center().y - g.size().y / 2.0), g, accent_text());
-                }
+                self.repeats_apply(f, r, rep_fill, rep_act, rep_show);
                 // терміни глосарія в оригіналі (зелене підкреслення): наведення показує переклад із глосарія
                 let mut hot_term: Option<String> = None;
                 if let Some((sp, sg)) = &src_at {
@@ -3878,7 +3934,6 @@ impl App {
                     ui.add_space(12.0);
                     qa_banners(ui, &iss);
                 }
-                self.copies_card(ui, f, r, 16.0);
                 self.contributions_ui(ui, f, r);
                 // область займає поля разом із стовпчиком картинок (він може бути довшим)
                 let used = ui.min_rect().union(pic_rect);

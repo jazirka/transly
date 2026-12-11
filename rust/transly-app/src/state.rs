@@ -1101,7 +1101,11 @@ impl AppState {
                 Some(o) => {
                     let saved = read_text(&self.roots, o)?;
                     let live = read_text(&self.roots, path)?;
-                    if saved != live && name.to_lowercase().ends_with(".json") && live_is_newer(&saved, &live, explained.get(name)) { live } else { saved }
+                    // новим оригіналом файл вважається лише коли: запису про нашу збірку в цей файл нема (інакше вирішує він), проєкт знає перекладені рядки
+                    // файлу (без цього нашу збірку не відрізнити від оновлення гри) і є рядок, зміну якого наш переклад не пояснює
+                    let known = explained.get(name).is_some_and(|e| !e.is_empty() && !e.contains("\0"));
+                    let unwritten = || Path::new(path).parent().is_some_and(|d| !transly_platform::read_written(d).contains_key(name.rsplit('/').next().unwrap_or(name)));
+                    if saved != live && known && name.to_lowercase().ends_with(".json") && unwritten() && live_is_newer(&saved, &live, explained.get(name)) { live } else { saved }
                 }
                 None => read_text(&self.roots, path)?,
             };

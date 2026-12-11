@@ -201,23 +201,40 @@ pub(crate) fn trust_chip(ui: &egui::Ui, right_mid: egui::Pos2, trust: i64, stron
 }
 
 /// Капсула «Повтори» в одному стилі з рештою таблеток інтерфейсу (`thread_chip`, стан рядка): радіус 12, заливка панелі, рамка 1,
-/// значок і шеврон кольору теми (теплі, коли є що поширити). `chev`: кут повороту шеврона.
-pub(crate) fn repeats_pill(ui: &egui::Ui, r: Rect, hovered: bool, n: usize, star: bool, chev: f32, warm: bool) {
+/// значок і шеврон кольору теми. Теплого відтінку (без крапки), коли є що поширити, — лише в полі перекладу. `chev`: кут повороту шеврона.
+pub(crate) fn repeats_pill(ui: &egui::Ui, r: Rect, hovered: bool, n: usize, chev: f32, warm: bool) {
     let ink = if warm { WARN } else { accent_text() };
-    let ring = if warm { WARN.gamma_multiply(0.55) } else { accent_ring() };
-    ui.painter().rect(r, CornerRadius::same(R3), if hovered { BTN_HOVER } else { PANEL2 }, Stroke::new(1.0_f32, ring), StrokeKind::Inside);
+    let (fill, ring) = if warm { (theme::over(PANEL, WARN, if hovered { 0.22 } else { 0.14 }), WARN.gamma_multiply(0.55)) } else { (if hovered { BTN_HOVER } else { PANEL2 }, accent_ring()) };
+    ui.painter().rect(r, CornerRadius::same(R3), fill, Stroke::new(1.0_f32, ring), StrokeKind::Inside);
+    let x = r.left() + 10.0;
+    icons::paint(ui, Rect::from_center_size(pos2(x + 5.0, r.center().y), vec2(13.0, 13.0)), "copies", ink);
     let tg = ui.painter().layout_no_wrap(n.to_string(), ipw(12.5, 600), TEXT);
-    icons::paint(ui, Rect::from_center_size(pos2(r.left() + 15.0, r.center().y), vec2(13.0, 13.0)), "copies", ink);
-    ui.painter().galley(pos2(r.left() + 27.0, r.center().y - tg.size().y / 2.0), tg.clone(), TEXT);
-    if star {
-        ui.painter().text(pos2(r.left() + 27.0 + tg.size().x + 4.0, r.center().y), Align2::LEFT_CENTER, "★", ip(11.5), ink);
-    }
+    ui.painter().galley(pos2(x + 16.0, r.center().y - tg.size().y / 2.0), tg, TEXT);
     icons::paint_rot(ui, Rect::from_center_size(pos2(r.right() - 11.0, r.center().y), vec2(8.0, 8.0)), "chev", ink, chev);
 }
 
 /// Ширина капсули «Повтори» для числа `n`.
-pub(crate) fn repeats_pill_w(ui: &egui::Ui, n: usize, star: bool) -> f32 {
-    ui.painter().layout_no_wrap(n.to_string(), ipw(12.5, 600), TEXT).size().x + 27.0 + if star { 15.0 } else { 0.0 } + 8.0 + 11.0 + 6.0
+pub(crate) fn repeats_pill_w(ui: &egui::Ui, n: usize) -> f32 {
+    ui.painter().layout_no_wrap(n.to_string(), ipw(12.5, 600), TEXT).size().x + 27.0 + 8.0 + 11.0 + 6.0
+}
+
+/// Кнопка-зірочка «головний рядок повторів» (окрема від капсули, у рамці як решта кнопок): заповнена, коли рядок головний, контурна — коли ні.
+/// Повертає, чи клікнули. Розмір 28×28.
+pub(crate) fn repeats_star(ui: &mut egui::Ui, r: Rect, is_main: bool, id: egui::Id) -> bool {
+    let resp = ui.interact(r, id, Sense::click());
+    let label = if is_main { "Зняти головного" } else { "Зробити головним" };
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    ui.painter().rect(r, CornerRadius::same(R2), if resp.hovered() { BTN_HOVER } else { PANEL2 }, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+    let c = r.center();
+    let pts: Vec<egui::Pos2> = (0..10).map(|i| {
+        let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+        let rad = if i % 2 == 0 { 7.0 } else { 3.0 };
+        c + vec2(rad * a.cos(), rad * a.sin() + 0.5)
+    }).collect();
+    let ink = if is_main || resp.hovered() { TEXT } else { MUTE };
+    ui.painter().add(egui::Shape::convex_polygon(pts, if is_main { ink } else { Color32::TRANSPARENT }, Stroke::new(1.3_f32, ink)));
+    let tip = if is_main { "Головний рядок повторів: його переклад беруть за зразок. Клік: зняти" } else { "Зробити головним: його переклад беруть за зразок для повторів" };
+    resp.on_hover_text(tip).clicked()
 }
 
 /// Позначка групи повторів у списку й таблиці: капсула «Повтори»; клік розгортає чи згортає групу. Повертає, чи клікнули.
@@ -226,13 +243,13 @@ pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2,
     let r = Rect::from_min_size(pos2(right_mid.x - w, right_mid.y - 11.0), vec2(w, 22.0));
     let resp = ui.interact(r, id, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Повтори: {} — {}", g.n, if g.open { "згорнути" } else { "розгорнути" })));
-    repeats_pill(ui, r, resp.hovered(), g.n, false, if g.open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }, false);
+    repeats_pill(ui, r, resp.hovered(), g.n, if g.open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }, false);
     resp.on_hover_text(tip).clicked()
 }
 
 /// Ширина капсули повторів у списку (та сама, що малює `group_chip`).
 pub(crate) fn group_chip_w(ui: &egui::Ui, g: &state::SameGroup) -> f32 {
-    repeats_pill_w(ui, g.n, false)
+    repeats_pill_w(ui, g.n)
 }
 
 /// З'єднувач групи однакових рядків: тонка лінія кольору теми під позначкою «×N» (на її боці) від неї вниз через рядки групи;
@@ -1708,11 +1725,11 @@ impl App {
                     let n = info.others + 1;
                     let todo = info.fills + info.updates;
                     let warm = todo > 0;
-                    let cw = repeats_pill_w(ui, n, info.is_main);
+                    let cw = repeats_pill_w(ui, n);
                     let cr = Rect::from_min_size(pos2(at.x, at.y - 12.0), vec2(cw, 24.0));
                     let cresp = ui.interact(cr, ui.id().with((tag, "rep-chip")), Sense::click());
                     cresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Повтори: меню"));
-                    repeats_pill(ui, cr, cresp.hovered(), n, info.is_main, std::f32::consts::PI, warm);
+                    repeats_pill(ui, cr, cresp.hovered(), n, std::f32::consts::PI, warm);
                     let cresp = cresp.on_hover_text(if warm { "Повтори: у деяких переклад інший. Клік: дії" } else { "Повтори: рядки з таким самим оригіналом. Клік: дії" });
                     pop_left_up(ui, &cresp, &format!("{tag}-rep-menu"), 300.0, |ui| {
                         ui.label(RichText::new(format!("Повтори · {} з цим оригіналом", transly_core::plural::plural(n as i64, ["рядок", "рядки", "рядків"]))).size(crate::theme::snap(12.5)).strong().color(TEXT));
@@ -1748,9 +1765,6 @@ impl App {
                             fill = Some(true);
                         }
                         menu_sep(ui);
-                        if mi(ui, if info.is_main { "Зняти головного" } else { "Зробити головним" }, true).clicked() {
-                            act = Some(if info.is_main { 1 } else { 0 });
-                        }
                         if mi(ui, if info.unlinked { "Знову йти за повторами" } else { "Не йти за повторами" }, true).clicked() {
                             act = Some(if info.unlinked { 3 } else { 2 });
                         }
@@ -1770,9 +1784,15 @@ impl App {
         egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(CARD_R)).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(repeats_pill_w(ui, info.others + 1, info.is_main), 24.0), Sense::hover());
+                let (sr, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+                if repeats_star(ui, sr, info.is_main, ui.id().with(("rel-star", r))) {
+                    act = Some(if info.is_main { 1 } else { 0 });
+                }
+                let (rect, _) = ui.allocate_exact_size(vec2(repeats_pill_w(ui, info.others + 1), 24.0), Sense::hover());
                 let (a, b, c) = self.repeats_chip(ui, &info, rect.left_center(), "rel");
-                (fill, act, show) = (a, b, c);
+                fill = a;
+                act = act.or(b);
+                show = c;
                 let mut st = Vec::new();
                 if info.fills > 0 {
                     st.push(format!("порожніх {}", info.fills));
@@ -3739,7 +3759,11 @@ impl App {
                             self.draft.clear();
                         }
                         if let Some(info) = &rep {
-                            let (a, b, c) = self.repeats_chip(ui, info, pos2(tr.right() + 8.0, bar.center().y), "rep");
+                            let sbr = Rect::from_center_size(pos2(tr.right() + 6.0 + 14.0, bar.center().y), vec2(28.0, 28.0));
+                            if repeats_star(ui, sbr, info.is_main, ui.id().with("rep-star")) {
+                                rep_act = Some(if info.is_main { 1 } else { 0 });
+                            }
+                            let (a, b, c) = self.repeats_chip(ui, info, pos2(sbr.right() + 6.0, bar.center().y), "rep");
                             rep_fill = rep_fill.or(a);
                             rep_act = rep_act.or(b);
                             rep_show |= c;
@@ -3755,19 +3779,27 @@ impl App {
                     let warn = o > 0 && n as f32 > o as f32 * 1.25;
                     let (ink, over) = if warn { (WARN, true) } else if n > 0 { (OK, false) } else { (DIM, false) };
                     let cy = bar.center().y + 0.5; // верхня межа панелі займає 1 px
-                    let cb = Rect::from_center_size(pos2(bar.right() - 70.0, cy), vec2(40.0, 35.0));
+                    // кількість повторів, що одержать переклад: прямо на кнопці «➤ +5» (тим самим кольором, без значків поверх)
+                    let spread = rep.as_ref().map(|i| i.fills + i.updates).filter(|n| *n > 0 && ghost.is_none() && self.st.link_mode() != transly_core::links::LinkMode::Off);
+                    let sg = spread.map(|n| ui.painter().layout_no_wrap(format!("+{n}"), ipw(12.5, 700), Color32::WHITE));
+                    let sw = 36.0 + sg.as_ref().map_or(0.0, |g| g.size().x + 6.0);
+                    let cb = Rect::from_center_size(pos2(bar.right() - 34.0 - sw, cy), vec2(40.0, 35.0));
                     ui.painter().rect(cb, CornerRadius::same(8), if over { Color32::from_rgb(0x41, 0x38, 0x1f) } else { Color32::TRANSPARENT }, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
                     ui.painter().text(pos2(cb.center().x, cb.top() + 9.0), Align2::CENTER_CENTER, n.to_string(), mp(13.0), if n > 0 { ink } else { TEXT });
                     ui.painter().hline((cb.center().x - 10.0)..=(cb.center().x + 10.0), cb.top() + 18.5, Stroke::new(1.0_f32, ink));
                     ui.painter().text(pos2(cb.center().x, cb.top() + 28.0), Align2::CENTER_CENTER, o.to_string(), mp(12.0), MUTE);
-                    let sr = Rect::from_center_size(pos2(bar.right() - 26.0, cy), vec2(36.0, 36.0));
+                    let sr = Rect::from_center_size(pos2(bar.right() - 8.0 - sw / 2.0, cy), vec2(sw, 36.0));
                     let sresp = ui.interact(sr, ui.id().with("send"), Sense::click());
                     let lit = self.lit(Pane::Centre);
                     ui.painter().rect_filled(sr, CornerRadius::same(8), if lit { if sresp.hovered() { accent_hover() } else { accent_solid() } } else if sresp.hovered() { over_color(PANEL, Color32::WHITE, 0.22) } else { over_color(PANEL, Color32::WHITE, 0.15) });
                     if !lit {
                         ui.painter().rect_stroke(sr, CornerRadius::same(8), Stroke::new(1.0_f32, SEL_RING_GRAY), StrokeKind::Inside);
                     }
-                    icons::paint(ui, Rect::from_center_size(sr.center(), vec2(17.0, 17.0)), "send", if lit { Color32::WHITE } else { TEXT });
+                    let icon_c = if sg.is_some() { pos2(sr.left() + 18.0, sr.center().y) } else { sr.center() };
+                    icons::paint(ui, Rect::from_center_size(icon_c, vec2(17.0, 17.0)), "send", if lit { Color32::WHITE } else { TEXT });
+                    if let Some(g) = &sg {
+                        ui.painter().galley(pos2(sr.left() + 32.0, sr.center().y - g.size().y / 2.0), g.clone(), if lit { Color32::WHITE } else { TEXT });
+                    }
                     sresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Надіслати"));
                     if sresp.on_hover_text(if rep.as_ref().is_some_and(|i| i.fills + i.updates > 0) && self.st.link_mode() != transly_core::links::LinkMode::Off { "Надіслати на вичитку й поширити переклад на повтори (Ctrl+Enter)" } else { "Надіслати на вичитку (Ctrl+Enter)" }).clicked() {
                         self.message = match self.st.submit_and_spread(f, r, &self.draft) {
@@ -3775,13 +3807,6 @@ impl App {
                             Ok(n) => format!("Надіслано · повтори оновлено: {n}"),
                             Err(e) => e,
                         };
-                    }
-                    // бейдж «+N»: надсилання одразу поширить переклад на повтори, яким він потрібен
-                    if let Some(todo) = rep.as_ref().map(|i| i.fills + i.updates).filter(|n| *n > 0 && ghost.is_none() && self.st.link_mode() != transly_core::links::LinkMode::Off) {
-                        let bg = ui.painter().layout_no_wrap(format!("+{todo}"), ipw(10.0, 700), Color32::from_rgb(0x1b, 0x1c, 0x1f));
-                        let br = Rect::from_center_size(pos2(sr.right() - 1.0, sr.top() + 1.0), vec2(bg.size().x + 10.0, 15.0));
-                        ui.painter().rect_filled(br, CornerRadius::same(8), WARN);
-                        ui.painter().galley(pos2(br.center().x - bg.size().x / 2.0, br.center().y - bg.size().y / 2.0), bg, Color32::from_rgb(0x1b, 0x1c, 0x1f));
                     }
                     focused || cont_focus
                 });

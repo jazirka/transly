@@ -3584,7 +3584,15 @@ impl App {
                     ui.set_width(ui.available_width());
                     let src_text = self.st.source_of(f, r);
                     let marks = self.st.source_marks(f, r);
-                    let (lr, galley, icons) = self.icon_label(ui, ui.id().with(("src-label", r)), &src_text, &marks, (15.0, Some(22.5)), false);
+                    // коди `\i[N]` показуються піктограмами, доки над текстом немає вказівника (тоді видно коди, щоб їх можна було виділити). Поки триває
+                    // протягування чи виділення лишається, коди тримаються видимими: інакше вихід вказівника за межі тексту повертав піктограми, текст
+                    // змінювався під рукою, і виділення рвалось
+                    let src_label_id = ui.id().with(("src-label", r));
+                    let src_sel_id = ui.id().with(("src-sel", f, r));
+                    if ui.ctx().dragged_id() == Some(src_sel_id) || self.src_sel.is_some_and(|(sf, sr, a, b)| (sf, sr) == (f, r) && a < b) {
+                        ui.ctx().memory_mut(|m| m.data.insert_temp(src_label_id, true));
+                    }
+                    let (lr, galley, icons) = self.icon_label(ui, src_label_id, &src_text, &marks, (15.0, Some(22.5)), false);
                     // підкреслення вивчених пар рахуються за позиціями в тексті з кодами: з піктограмами замість кодів їх не малюємо
                     if !icons {
                         self.source_select(ui, lr.rect, &galley, &src_text, f, r);

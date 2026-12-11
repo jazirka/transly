@@ -29,25 +29,34 @@ pub(crate) use dialog::{dlg, dlg_footer};
 /// Вікно «Оновити за глосарієм»: зміна терміна й рядки (пропозиція, вибрано, вибір форми на кожен проміжок).
 type TermSyncWin = (transly_core::termsync::TermChange, Vec<(transly_core::termsync::TermProposal, bool, Vec<i64>)>);
 
-/// В українській розкладці «ґ» стоїть на клавіші «\\» (Shift дає «Ґ»). Якщо система передала натискання цієї клавіші без тексту
-/// (на деяких комп'ютерах так і буває: літера не з латиниці, а вікно без системної рамки), вставляємо літеру самі. Коли текст прийшов,
-/// нічого не додаємо, щоб не вийшло «ґґ»; з Ctrl/Alt/Cmd не чіпаємо. «Ctrl+Alt+г» (AltGr) працює як звичайне введення Windows:
-/// текст від системи тепер доходить (див. `vendor/egui-winit`), клавішу «G» ми не підміняємо.
+/// Літера «ґ» без окремої клавіші. Стандартна українська розкладка Windows має її на клавіші «\\» (Shift дає «Ґ»), а розширена й
+/// багато нестандартних — на «Ctrl+Alt+г» (AltGr). Якщо система передала натискання без тексту (літера не з латиниці, вікно без системної
+/// рамки, службова клавіша Ctrl+G дає керівний символ), вставляємо літеру самі. Коли текст прийшов, нічого не додаємо, щоб не вийшло «ґґ».
+/// Ctrl+Alt+клавіша «г» (фізично «G») ніколи не доходить як швидка клавіша: інакше вона збігалась би з Ctrl+G («термін»), бо egui
+/// не відрізняє зайвий Alt.
 fn add_missing_ge(events: &mut Vec<egui::Event>) {
     let has_text = events.iter().any(|e| matches!(e, egui::Event::Text(_)));
-    if has_text {
-        return;
-    }
     let mut extra = Vec::new();
+    let mut altgr_g = false;
     for e in events.iter() {
         if let egui::Event::Key { key, physical_key, pressed: true, repeat: false, modifiers } = e {
             let is = |k: egui::Key| *key == k || *physical_key == Some(k);
             // «\» без модифікаторів (стандартна українська розкладка)
             let plain_backslash = is(egui::Key::Backslash) && !modifiers.ctrl && !modifiers.alt && !modifiers.command && !modifiers.mac_cmd;
-            if plain_backslash {
+            if plain_backslash && !has_text {
                 extra.push(egui::Event::Text(if modifiers.shift { "Ґ" } else { "ґ" }.into()));
             }
+            // Ctrl+Alt+«г» (AltGr): клавіша G фізично; текст мала дати система, а коли не дала — вставляємо «ґ» (з Shift — «Ґ»)
+            if is(egui::Key::G) && modifiers.ctrl && modifiers.alt && !modifiers.mac_cmd {
+                altgr_g = true;
+                if !has_text {
+                    extra.push(egui::Event::Text(if modifiers.shift { "Ґ" } else { "ґ" }.into()));
+                }
+            }
         }
+    }
+    if altgr_g {
+        events.retain(|e| !matches!(e, egui::Event::Key { key, physical_key, modifiers, .. } if (*key == egui::Key::G || *physical_key == Some(egui::Key::G)) && modifiers.ctrl && modifiers.alt));
     }
     events.extend(extra);
 }
@@ -8250,11 +8259,17 @@ mod ui_tests {
         let mut ev = vec![key(egui::Modifiers::CTRL)];
         add_missing_ge(&mut ev);
         assert_eq!(ev.len(), 1, "швидка клавіша не вводить літер");
-        // Ctrl+Alt+G — не «ґ»: клавішу G не підміняємо (ґ набирається Ctrl+Alt+г, текст дає система)
+        // Ctrl+Alt+«г» (AltGr): без тексту від системи вставляємо «ґ», з текстом — нічого не додаємо; клавіша не лишається швидкою
         let altgr = |shift: bool| egui::Event::Key { key: egui::Key::G, physical_key: Some(egui::Key::G), pressed: true, repeat: false, modifiers: egui::Modifiers { ctrl: true, alt: true, shift, ..Default::default() } };
         let mut ev = vec![altgr(false)];
         add_missing_ge(&mut ev);
-        assert_eq!(ev.len(), 1, "Ctrl+Alt+G нічого не вводить");
+        assert!(matches!(ev.as_slice(), [egui::Event::Text(t)] if t == "ґ"), "{ev:?}");
+        let mut ev = vec![altgr(true)];
+        add_missing_ge(&mut ev);
+        assert!(matches!(ev.as_slice(), [egui::Event::Text(t)] if t == "Ґ"), "{ev:?}");
+        let mut ev = vec![altgr(false), egui::Event::Text("ґ".into())];
+        add_missing_ge(&mut ev);
+        assert!(matches!(ev.as_slice(), [egui::Event::Text(t)] if t == "ґ"), "текст від системи не дублюється: {ev:?}");
         // текст від системи при Ctrl+Alt (AltGr) не відкидається: виправлений egui-winit лежить у vendor/
         let winit = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../vendor/egui-winit/src/lib.rs")).unwrap();
         assert!(winit.contains("TRANSLY-PATCH") && winit.contains("(m.ctrl && !m.alt)"), "виправлення AltGr на місці");
@@ -8262,6 +8277,69 @@ mod ui_tests {
         let mut ev = vec![egui::Event::Key { key: egui::Key::G, physical_key: Some(egui::Key::G), pressed: true, repeat: false, modifiers: egui::Modifiers::CTRL }];
         add_missing_ge(&mut ev);
         assert_eq!(ev.len(), 1);
+    }
+
+    /// «ґ» через Ctrl+Alt+г (AltGr у Windows): система дає клавішу G з Ctrl+Alt і текст «ґ». Раніше така клавіша збігалась зі швидкою
+    /// клавішею Ctrl+G («термін») — egui не відрізняє зайвий Alt, — вікно терміна перехоплювало введення, і літера не з'являлась.
+    #[test]
+    fn ctrl_alt_ge_types_the_letter_instead_of_triggering_the_term_shortcut() {
+        let data = game("altgrge");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run();
+        h.get_by_label("Переклад").click();
+        h.run();
+        h.get_by_label("Переклад").type_text("ab");
+        h.run();
+        let before = h.get_by_label("Переклад").value().unwrap_or_default();
+        // у перекладі виділено слово: тоді Ctrl+G відкривало б вікно терміна
+        h.state_mut().tr_sel = Some((0, 0, "ab".into()));
+        let m = egui::Modifiers { ctrl: true, alt: true, ..Default::default() };
+        h.input_mut().modifiers = m;
+        h.input_mut().events.push(egui::Event::Key { key: egui::Key::G, physical_key: Some(egui::Key::G), pressed: true, repeat: false, modifiers: m });
+        h.run_steps(3);
+        assert!(h.state().term_pop.is_none(), "Ctrl+Alt+г не відкриває вікно терміна");
+        let got = h.get_by_label("Переклад").value().unwrap_or_default();
+        assert_eq!(got, format!("{before}ґ"), "літера «ґ» у полі");
+    }
+
+    /// Виділення оригіналу мишею працює як у Windows: протягування можна почати з порожнього місця праворуч від рядка, а початок виділення —
+    /// там, де натиснули кнопку (а не де вказівник був, коли egui визнав рух протягуванням).
+    #[test]
+    fn dragging_in_the_source_selects_from_the_press_point_even_from_empty_space() {
+        let base = std::env::temp_dir().join(format!("transly-ui-srcdrag-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Brave old warrior","nickname":"","profile":"","note":""}]"#).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(3);
+        let b = h.get_by_label("Brave old warrior").bounding_box().unwrap();
+        let y = ((b.y0 + b.y1) / 2.0) as f32;
+        let btn = egui::PointerButton::Primary;
+        let ev = |h: &mut egui_kittest::Harness<'_, App>, e: egui::Event| h.input_mut().events.push(e);
+        // натиск у порожньому місці праворуч від тексту, протяг до початку рядка
+        ev(&mut h, egui::Event::PointerMoved(pos2(b.x1 as f32 + 60.0, y)));
+        h.run_steps(2);
+        ev(&mut h, egui::Event::PointerButton { pos: pos2(b.x1 as f32 + 60.0, y), button: btn, pressed: true, modifiers: Default::default() });
+        h.run_steps(2);
+        for k in 1..=6 {
+            let x = b.x1 as f32 + 60.0 - (b.x1 as f32 + 60.0 - b.x0 as f32 - 2.0) * k as f32 / 6.0;
+            ev(&mut h, egui::Event::PointerMoved(pos2(x, y)));
+            h.run_steps(2);
+        }
+        ev(&mut h, egui::Event::PointerButton { pos: pos2(b.x0 as f32 + 2.0, y), button: btn, pressed: false, modifiers: Default::default() });
+        h.run_steps(3);
+        let len = "Brave old warrior".chars().count();
+        assert_eq!(h.state().src_sel, Some((0, 0, 0, len)), "виділено весь рядок: протяг почато в порожньому місці праворуч");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).

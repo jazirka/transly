@@ -243,7 +243,11 @@ impl App {
     /// й меню «Додати термін». Ctrl+C копіює виділене.
     pub(crate) fn source_select(&mut self, ui: &mut egui::Ui, rect: Rect, galley: &std::sync::Arc<egui::Galley>, text: &str, f: usize, r: usize) {
         let id = ui.id().with(("src-sel", f, r));
-        let resp = ui.interact(rect, id, Sense::CLICK | Sense::DRAG);
+        // зона виділення — уся ширина блоку оригіналу (з відступами) і трохи нижче тексту, а не лише межі самих літер: як у Windows,
+        // протягування можна починати з порожнього місця праворуч від рядка чи в полі зліва
+        let area = ui.max_rect();
+        let hit = Rect::from_min_max(pos2(area.left().min(rect.left()), rect.top() - 4.0), pos2(area.right().max(rect.right()), rect.bottom() + 6.0));
+        let resp = ui.interact(hit, id, Sense::CLICK | Sense::DRAG);
         let at = |p: egui::Pos2| galley.cursor_from_pos(p - rect.min).ccursor.index;
         let anchor_id = id.with("anchor");
         let Some(p) = resp.interact_pointer_pos().or_else(|| resp.hover_pos()) else {
@@ -265,7 +269,9 @@ impl App {
             self.src_sel = word_around(text, i).map(|(a, b)| (f, r, a, b));
         } else if resp.drag_started_by(egui::PointerButton::Primary) {
             // протягування з Shift продовжує наявне виділення від його початку
-            let base = self.src_sel.filter(|s| shift && (s.0, s.1) == (f, r)).map_or(i, |s| s.2);
+            // виділення починається там, де натиснули кнопку, а не там, де вказівник був, коли egui визнав рух протягуванням (кілька пікселів пізніше)
+            let press = ui.input(|inp| inp.pointer.press_origin()).map_or(i, at);
+            let base = self.src_sel.filter(|s| shift && (s.0, s.1) == (f, r)).map_or(press, |s| s.2);
             ui.ctx().memory_mut(|m| m.data.insert_temp(anchor_id, base));
             self.src_sel = Some((f, r, base.min(i), base.max(i)));
         } else if resp.dragged_by(egui::PointerButton::Primary) {

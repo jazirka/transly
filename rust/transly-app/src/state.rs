@@ -1453,6 +1453,16 @@ impl AppState {
         self.session_edits += 1;
     }
 
+    /// Рядки-продовження описів (`[N].note`), чий опис (`[N].description`) є в тому ж файлі: їх показує картка опису.
+    pub fn merged_continuations(&self, f: usize) -> std::collections::HashSet<usize> {
+        let Some(v) = self.views.get(f) else { return Default::default() };
+        if !self.note_descriptions_on() {
+            return Default::default();
+        }
+        let keys: std::collections::HashSet<&str> = v.units.iter().map(|u| u.key.as_str()).collect();
+        v.units.iter().enumerate().filter(|(_, u)| u.key.strip_suffix(".note").is_some_and(|id| keys.contains(format!("{id}.description").as_str()))).map(|(i, _)| i).collect()
+    }
+
     /// Чи ввімкнено автоматичний вибір головного рядка повторів (за замовчуванням так).
     pub fn auto_main_on(&self) -> bool {
         self.project.as_ref().and_then(|p| p.settings.get("autoMain")).and_then(|v| v.as_bool()).unwrap_or(true)
@@ -1579,7 +1589,14 @@ impl AppState {
         });
         let name = self.views.get(f).map(|v| v.name.as_str()).unwrap_or_default();
         let listed = self.rows_filter.as_ref().filter(|rf| rf.touches(name));
+        // продовження опису з примітки показано в картці самого опису (і правиться там), тож окремим рядком у звичайному списку воно не потрібне;
+        // у пошуку, фільтрах і наборах рядків воно лишається, щоб його було видно й знайти
+        let hide_merged = self.search.is_empty() && self.filter == Filter::All && listed.is_none() && self.group_filter.is_none() && self.speaker_filter.is_none() && self.len_filter == 0;
+        let merged: std::collections::HashSet<usize> = if hide_merged { self.merged_continuations(f) } else { Default::default() };
         for r in 0..self.row_count(f) {
+            if merged.contains(&r) {
+                continue;
+            }
             let st = self.status_of(f, r);
             if let Some(rf) = listed {
                 if !self.unit(f, r).is_some_and(|u| rf.has(name, &u.key)) {

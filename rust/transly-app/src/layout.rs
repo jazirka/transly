@@ -3613,7 +3613,10 @@ impl App {
                         ui.painter().galley(rect.left_top(), g, SRC_TEXT);
                     }
                 });
+                let cont_row = self.st.note_continuation(f, r).map(|(p, _, _)| p);
                 for (lang, text) in self.st.references_of(f, r) {
+                    // продовження опису з примітки в цій довідковій мові (якщо її було додано, коли продовження вже зчитувалось)
+                    let cont_ref = cont_row.and_then(|p| self.st.references_of(f, p).into_iter().find(|(l, _)| *l == lang).map(|(_, t)| t)).filter(|t| !t.trim().is_empty());
                     ui.add_space(10.0);
                     // скільки знаків вжито в довідковому перекладі: з нею порівнюють довжину власного (інші мови мають свої обмеження рядка)
                     let n = text.chars().count();
@@ -3623,6 +3626,12 @@ impl App {
                     egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(RichText::new(text).italics().font(ip(15.0)).color(SRC_TEXT));
+                        if let Some(c) = &cont_ref {
+                            ui.add_space(8.0);
+                            dashed_divider(ui, 0.0);
+                            ui.add_space(8.0);
+                            ui.label(RichText::new(c).italics().font(ip(15.0)).color(SRC_TEXT));
+                        }
                     });
                 }
                 ui.add_space(6.0);

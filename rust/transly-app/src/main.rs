@@ -5462,8 +5462,22 @@ mod ui_tests {
         assert_eq!(text, "\"What does fast exposure look like?\"");
         app.st.row = Some(r);
         app.focus = true;
+        // окремим рядком у звичайному списку продовження не показується (воно в картці опису), а в пошуку чи фільтрах лишається
+        assert!(app.st.visible_pos(0, pos).is_none(), "рядок-продовження сховано зі звичайного списку");
+        assert!(app.st.visible_pos(0, r).is_some());
+        // довідкова мова з тим самим продовженням: воно показується в довідці під пунктиром
+        let ru = base.join("ru").join("data");
+        std::fs::create_dir_all(&ru).unwrap();
+        let rtale = "Обычная 8-мм плёнка. На этикетке написано.";
+        let rrows: Vec<serde_json::Value> = (1..=3).map(|i| serde_json::json!({"id": i, "description": rtale, "name": format!("Плёнка {i}"), "note": "\n\"Как выглядит быстрая выдержка?\"\n\n<Picture: icon_film_reel>"})).collect();
+        let mut rall = vec![serde_json::Value::Null];
+        rall.extend(rrows);
+        std::fs::write(ru.join("Items.json"), serde_json::Value::Array(rall).to_string()).unwrap();
+        app.st.import_reference(&ru, "ru").unwrap();
+        assert!(app.st.references_of(0, pos).iter().any(|(l, t)| l == "ru" && t.contains("быстрая выдержка")), "довідка зіставила й продовження");
         let mut h = harness(app);
         h.run_steps(3);
+        assert!(h.query_by_label_contains("Как выглядит быстрая выдержка").is_some(), "продовження в довідковій мові видно в картці довідки");
         if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&dir).unwrap();
             h.render().unwrap().save(dir.join("41-note-continuation.png")).unwrap();

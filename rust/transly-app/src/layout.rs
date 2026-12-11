@@ -373,6 +373,12 @@ pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) 
 }
 
 /// Пунктирна рамка зі скругленими кутами (для примар): контур розбито на точки й пущено штрихами.
+/// Пунктирний розділювач (колір `EDGE`, довгі штрихи з широкими проміжками) на всю ширину (продовження опису в картках оригіналу й перекладу).
+pub(crate) fn dashed_divider(ui: &mut egui::Ui) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().extend(egui::Shape::dashed_line(&[r.left_center(), r.right_center()], Stroke::new(1.0_f32, crate::theme::EDGE), 10.0, 7.0));
+}
+
 pub(crate) fn dashed_round_rect(painter: &egui::Painter, rect: Rect, radius: f32, stroke: Stroke) {
     let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
     let mut pts: Vec<egui::Pos2> = Vec::new();
@@ -3499,37 +3505,19 @@ impl App {
                         self.source_select(ui, lr.rect, &galley, &src_text, f, r);
                         src_at = Some((lr.rect.min, galley));
                     }
-                    // продовження опису з примітки: гра дописує його до опису, тому воно в тій самій рамці під пунктирною лінією, зі смужкою зліва;
-                    // іконка в куті відкриває його окремим рядком для перекладу
-                    if let Some((pos, cont, tr)) = self.st.note_continuation(f, r) {
-                        ui.add_space(7.0);
-                        let y = ui.cursor().top();
-                        let full = ui.available_width();
-                        let x0 = ui.cursor().left();
-                        ui.painter().extend(egui::Shape::dashed_line(&[pos2(x0, y), pos2(x0 + full, y)], Stroke::new(1.0_f32, EDGE), 4.0, 3.0));
+                    // продовження опису з примітки: гра дописує його до опису, тому воно в тій самій рамці під чітким пунктиром;
+                    // переклад продовження правиться в полі перекладу, так само під пунктиром
+                    if let Some((_, cont, _)) = self.st.note_continuation(f, r) {
                         ui.add_space(8.0);
-                        let wrap = full - 12.0 - 30.0;
-                        let mut job = source_job_sized(&cont, &[], 15.0, Some(22.5));
+                        dashed_divider(ui);
+                        ui.add_space(8.0);
+                        let wrap = ui.available_width();
+                        let job = source_job_sized(&cont, &[], 15.0, Some(22.5));
+                        let mut job = job;
                         job.wrap.max_width = wrap;
                         let g = ui.fonts(|f| f.layout_job(job));
-                        let tg = (!tr.trim().is_empty()).then(|| ui.painter().layout(tr.clone(), ip(14.0), MUTE, wrap));
-                        let h = g.size().y + tg.as_ref().map_or(0.0, |t| 4.0 + t.size().y);
-                        let (rect, _) = ui.allocate_exact_size(vec2(full, h.max(24.0)), Sense::hover());
-                        ui.painter().rect_filled(Rect::from_min_size(rect.left_top(), vec2(2.0, rect.height())), CornerRadius::same(1), accent());
-                        ui.painter().galley(rect.left_top() + vec2(12.0, 0.0), g.clone(), SRC_TEXT);
-                        if let Some(t) = tg {
-                            ui.painter().galley(rect.left_top() + vec2(12.0, g.size().y + 4.0), t, MUTE);
-                        }
-                        let ib = Rect::from_min_size(pos2(rect.right() - 24.0, rect.top()), vec2(24.0, 24.0));
-                        let ir = ui.interact(ib, ui.id().with(("cont-open", r)), Sense::click());
-                        ir.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Відкрити продовження опису окремим рядком"));
-                        if ir.hovered() {
-                            ui.painter().rect_filled(ib, CornerRadius::same(crate::theme::R2), GHOST_HOVER);
-                        }
-                        icons::paint(ui, Rect::from_center_size(ib.center(), vec2(13.0, 13.0)), "open", if ir.hovered() { TEXT } else { MUTE });
-                        if ir.on_hover_text("Продовження з примітки: відкрити як окремий рядок для перекладу").clicked() {
-                            self.st.row = Some(pos);
-                        }
+                        let (rect, _) = ui.allocate_exact_size(g.size().max(vec2(wrap, 0.0)), Sense::hover());
+                        ui.painter().galley(rect.left_top(), g, SRC_TEXT);
                     }
                 });
                 for (lang, text) in self.st.references_of(f, r) {
@@ -3625,6 +3613,38 @@ impl App {
                             }
                         }
                     }
+                    // переклад продовження опису з примітки (рядок `[N].note`): друге поле під пунктиром у тій самій картці
+                    let mut cont_focus = false;
+                    if let Some((pos, _, tgt)) = self.st.note_continuation(f, r) {
+                        if self.cont_buf.as_ref().is_none_or(|b| (b.0, b.1) != (f, pos)) {
+                            self.flush_cont();
+                            self.cont_buf = Some((f, pos, tgt.clone(), tgt.clone()));
+                        }
+                        if let Some(b) = self.cont_buf.as_mut().filter(|b| b.2 == b.3 && b.2 != tgt) {
+                            b.2 = tgt.clone();
+                            b.3 = tgt;
+                        }
+                        ui.add_space(0.0);
+                        dashed_divider(ui);
+                        let mut cur = self.cont_buf.as_mut().map(|b| std::mem::take(&mut b.3)).unwrap_or_default();
+                        let ce = egui::TextEdit::multiline(&mut cur)
+                            .id(ui.id().with(("cont-tr", f, pos)))
+                            .desired_rows(2)
+                            .desired_width(f32::INFINITY)
+                            .font(ip(15.0))
+                            .frame(false)
+                            .margin(vec2(14.0, 10.0))
+                            .hint_text(RichText::new("Переклад продовження опису").italics().font(ip(15.0)).color(GHOST_INK))
+                            .show(ui);
+                        ce.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Переклад продовження опису"));
+                        cont_focus = ce.response.has_focus();
+                        if let Some(b) = self.cont_buf.as_mut() {
+                            b.3 = cur;
+                        }
+                        if ce.response.lost_focus() {
+                            self.flush_cont();
+                        }
+                    }
                     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.0), Sense::hover());
                     let ring = theme::over(BG, accent(), 0.60);
                     let bar_fill = if ghost.is_some() { theme::over(BG, accent(), 0.12) } else { PANEL };
@@ -3699,7 +3719,7 @@ impl App {
                             Err(e) => e,
                         };
                     }
-                    focused
+                    focused || cont_focus
                 });
                 if ghost.is_some() {
                     dashed_round_rect(ui.painter(), out.response.rect.shrink(0.75), CARD_R as f32, Stroke::new(1.5_f32, theme::over(BG, accent(), 0.75)));

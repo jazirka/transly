@@ -5309,6 +5309,29 @@ mod ui_tests {
         assert_eq!(h.state().draft, "Піхотинець [ліва нога]");
     }
 
+    /// Опис предмета з кількома рядками (`\n`) показується в оригіналі весь, усі рядки (знімок).
+    #[test]
+    fn a_multiline_item_description_is_shown_in_full_in_the_editor() {
+        let base = std::env::temp_dir().join(format!("transly-ui-multiline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let desc = "A regular 8mm film reel. The label has writing: \"Slow Exposure/\nSubject 17\". Someone has written the following on top of the label:\n\"What does fast exposure look like?\"";
+        std::fs::write(data.join("Items.json"), serde_json::json!([null, {"id": 1, "name": "Film reel", "description": desc, "iconIndex": 0, "note": ""}]).to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r).contains("fast exposure")).expect("рядок з третім рядком");
+        assert!(app.st.source_of(0, r).ends_with("look like?\""), "{}", app.st.source_of(0, r));
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(3);
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("39-multiline.png")).unwrap();
+        }
+    }
+
     /// Великі картинки в таблиці й плитках зменшуються (економія пам'яті: повна 1920×1080 — це ≈8 МБ двічі), а великий перегляд бере повний розмір.
     #[test]
     fn big_pictures_are_shrunk_for_tiles_and_full_size_only_in_the_viewer() {

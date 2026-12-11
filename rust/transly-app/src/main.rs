@@ -4128,9 +4128,36 @@ impl App {
         let Some(mut lang) = self.ref_win.take() else { return };
         let mut open = true;
         let (mut go, mut close) = (false, false);
-        dlg("Довідкова мова").open(&mut open).collapsible(false).resizable(false).default_width(440.0).show(ctx, |ui| {
-            ui.label(RichText::new("Оберіть папку тієї самої гри іншою мовою (наприклад, офіційна російська чи польська версія): її тексти з'являться в інспекторі як довідка.").size(crate::theme::snap(11.5)).color(MUTE));
-            ui.add_space(6.0);
+        let mut refresh: Option<String> = None;
+        let mut remove: Option<String> = None;
+        let mut toggle: Option<String> = None;
+        let have = self.st.reference_info();
+        dlg("Довідкові мови").open(&mut open).collapsible(false).resizable(false).default_width(480.0).show(ctx, |ui| {
+            ui.label(RichText::new("Тексти тієї самої гри іншими мовами (наприклад, офіційна російська чи польська версія) показуються в редагуванні як довідка.").size(crate::theme::snap(11.5)).color(MUTE));
+            ui.add_space(8.0);
+            if have.is_empty() {
+                ui.label(RichText::new("Довідкових мов ще немає.").color(MUTE));
+            }
+            for (code, n) in &have {
+                ui.horizontal(|ui| {
+                    let shown = !self.st.reference_hidden(code);
+                    let mut on = shown;
+                    if stshell::check(ui, &mut on, &format!("{} · {n} рядків", code.to_uppercase())).changed() {
+                        toggle = Some(code.clone());
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if plain_button(ui, "Прибрати").on_hover_text("Прибрати цю довідкову мову з проєкту (її можна додати знову)").clicked() {
+                            remove = Some(code.clone());
+                        }
+                        if plain_button(ui, "Оновити…").on_hover_text("Зчитати цю мову з папки заново (потрібно, щоб зʼявились нові типи рядків, наприклад продовження описів)").clicked() {
+                            refresh = Some(code.clone());
+                        }
+                    });
+                });
+            }
+            ui.add_space(10.0);
+            ui.label(RichText::new("Додати мову").strong().size(crate::theme::snap(12.5)));
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label("Код мови");
                 stshell::input(ui, &mut lang, "ru", 80.0);
@@ -4144,10 +4171,19 @@ impl App {
                 }
             });
         });
-        if go {
+        if let Some(code) = toggle {
+            self.st.toggle_reference(&code);
+        }
+        if let Some(code) = remove {
+            self.message = self.st.remove_reference(&code);
+        }
+        let pick = if go { Some(lang.clone()) } else { refresh };
+        if let Some(code) = pick {
             if let Some(dir) = rfd::FileDialog::new().set_title("Папка гри іншою мовою (data)").pick_folder() {
-                self.message = self.st.import_reference(&dir, &lang).unwrap_or_else(|e| e);
-                close = true;
+                self.message = self.st.import_reference(&dir, &code).unwrap_or_else(|e| e);
+                if go {
+                    close = true;
+                }
             }
         }
         if !close && open {
@@ -5472,6 +5508,11 @@ mod ui_tests {
         // окремим рядком у звичайному списку продовження не показується (воно в картці опису), а в пошуку чи фільтрах лишається
         assert!(app.st.visible_pos(0, pos).is_none(), "рядок-продовження сховано зі звичайного списку");
         assert!(app.st.visible_pos(0, r).is_some());
+        // у пошуку по тексту продовження в списку стоїть його опис, а не окремий рядок
+        app.st.search = "fast exposure".into();
+        assert!(app.st.visible_pos(0, pos).is_none(), "і в пошуку продовження окремим рядком не показується");
+        assert!(app.st.visible_pos(0, r).is_some(), "натомість показано його опис");
+        app.st.search.clear();
         // довідкова мова з тим самим продовженням: воно показується в довідці під пунктиром
         let ru = base.join("ru").join("data");
         std::fs::create_dir_all(&ru).unwrap();
@@ -5485,6 +5526,25 @@ mod ui_tests {
         let mut h = harness(app);
         h.run_steps(3);
         assert!(h.query_by_label_contains("Как выглядит быстрая выдержка").is_some(), "продовження в довідковій мові видно в картці довідки");
+        // керування довідковими мовами: смужка «Довідки» ховає й повертає мову, вікно показує список
+        h.get_by_label("Довідка RU: сховати").click();
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("Как выглядит быстрая выдержка").is_none(), "сховану мову не показано");
+        h.get_by_label("Довідка RU: показати").click();
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("Как выглядит быстрая выдержка").is_some(), "мову повернуто");
+        h.get_by_label("Керувати довідковими мовами").click();
+        h.run_steps(3);
+        assert!(!h.query_all_by_label_contains("RU ·").collect::<Vec<_>>().is_empty(), "вікно перелічує додані мови");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("51-ref-manage.png")).unwrap();
+        }
+        h.state_mut().ref_win = None;
+        h.run_steps(2);
+        h.state_mut().st.remove_reference("ru");
+        h.run_steps(2);
+        assert!(h.state().st.reference_langs().is_empty(), "мову прибрано");
         if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&dir).unwrap();
             h.render().unwrap().save(dir.join("41-note-continuation.png")).unwrap();

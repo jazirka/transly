@@ -296,6 +296,8 @@ pub struct AppState {
     mine_cache: std::cell::RefCell<MineCache>,
     auto_cache: std::cell::RefCell<AutoCache>,
     dismissed: Dismissed,
+    /// Довідкові мови, сховані в редагуванні (особисте налаштування вигляду, файл `ref-hidden.txt` поруч із програмою).
+    ref_hidden: std::collections::BTreeSet<String>,
     scene_cache: std::cell::RefCell<(usize, Option<transly_core::scene::SceneIndex>)>,
     undo: transly_core::undostack::UndoStack,
     pub host: PluginHost,
@@ -343,7 +345,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -1453,14 +1455,14 @@ impl AppState {
         self.session_edits += 1;
     }
 
-    /// Рядки-продовження описів (`[N].note`), чий опис (`[N].description`) є в тому ж файлі: їх показує картка опису.
-    pub fn merged_continuations(&self, f: usize) -> std::collections::HashSet<usize> {
+    /// Рядки-продовження описів (`[N].note`), чий опис (`[N].description`) є в тому ж файлі: продовження → його опис. Їх показує картка опису.
+    pub fn merged_continuations(&self, f: usize) -> std::collections::HashMap<usize, usize> {
         let Some(v) = self.views.get(f) else { return Default::default() };
         if !self.note_descriptions_on() {
             return Default::default();
         }
-        let keys: std::collections::HashSet<&str> = v.units.iter().map(|u| u.key.as_str()).collect();
-        v.units.iter().enumerate().filter(|(_, u)| u.key.strip_suffix(".note").is_some_and(|id| keys.contains(format!("{id}.description").as_str()))).map(|(i, _)| i).collect()
+        let index: std::collections::HashMap<&str, usize> = v.units.iter().enumerate().map(|(i, u)| (u.key.as_str(), i)).collect();
+        v.units.iter().enumerate().filter_map(|(i, u)| index.get(format!("{}.description", u.key.strip_suffix(".note")?).as_str()).map(|p| (i, *p))).collect()
     }
 
     /// Чи ввімкнено автоматичний вибір головного рядка повторів (за замовчуванням так).
@@ -1589,14 +1591,7 @@ impl AppState {
         });
         let name = self.views.get(f).map(|v| v.name.as_str()).unwrap_or_default();
         let listed = self.rows_filter.as_ref().filter(|rf| rf.touches(name));
-        // продовження опису з примітки показано в картці самого опису (і правиться там), тож окремим рядком у звичайному списку воно не потрібне;
-        // у пошуку, фільтрах і наборах рядків воно лишається, щоб його було видно й знайти
-        let hide_merged = self.search.is_empty() && self.filter == Filter::All && listed.is_none() && self.group_filter.is_none() && self.speaker_filter.is_none() && self.len_filter == 0;
-        let merged: std::collections::HashSet<usize> = if hide_merged { self.merged_continuations(f) } else { Default::default() };
         for r in 0..self.row_count(f) {
-            if merged.contains(&r) {
-                continue;
-            }
             let st = self.status_of(f, r);
             if let Some(rf) = listed {
                 if !self.unit(f, r).is_some_and(|u| rf.has(name, &u.key)) {
@@ -1644,6 +1639,16 @@ impl AppState {
             }] += 1;
             if self.filter.takes(st) {
                 v.rows.push(r);
+            }
+        }
+        // продовження опису з примітки показано в картці самого опису й правиться там, тож окремим рядком воно не показується ні в списку,
+        // ні в таблиці, ні у фільтрах і пошуку: якщо під фільтр чи пошук підпало лише продовження, у списку стоїть його опис.
+        // Набір рядків (наприклад, із QA чи заміни) показує рядки як є.
+        if listed.is_none() {
+            let pairs = self.merged_continuations(f);
+            if !pairs.is_empty() {
+                let rows: std::collections::BTreeSet<usize> = v.rows.iter().map(|r| pairs.get(r).copied().unwrap_or(*r)).collect();
+                v.rows = rows.into_iter().collect();
             }
         }
         *self.vis.borrow_mut() = v;
@@ -4166,6 +4171,39 @@ impl AppState {
             *c = Some(b.map(std::rc::Rc::new));
         }
         c.as_ref().and_then(|b| b.clone())
+    }
+
+    /// Довідкові мови з кількістю зіставлених рядків: (код, рядків).
+    pub fn reference_info(&self) -> Vec<(String, usize)> {
+        let Some(b) = self.reference_bundle() else { return vec![] };
+        std::iter::once((&b.lang, &b.texts)).chain(b.extra.iter().flatten().map(|s| (&s.lang, &s.texts))).map(|(l, t)| (l.clone(), t.values().map(|m| m.len()).sum())).collect()
+    }
+
+    /// Чи сховано довідкову мову в редагуванні.
+    pub fn reference_hidden(&self, lang: &str) -> bool {
+        self.ref_hidden.contains(lang)
+    }
+
+    /// Показує чи ховає довідкову мову в редагуванні (запам'ятовується).
+    pub fn toggle_reference(&mut self, lang: &str) {
+        if !self.ref_hidden.remove(lang) {
+            self.ref_hidden.insert(lang.to_string());
+        }
+        if let Some(p) = local_file("ref-hidden.txt") {
+            let _ = std::fs::create_dir_all(p.parent().unwrap_or(std::path::Path::new(".")));
+            let _ = std::fs::write(p, self.ref_hidden.iter().cloned().collect::<Vec<_>>().join("\n"));
+        }
+    }
+
+    /// Прибирає довідкову мову з проєкту (її можна додати знову).
+    pub fn remove_reference(&mut self, lang: &str) -> String {
+        let Some(p) = self.project.as_mut() else { return "Проєкт не відкрито".into() };
+        let cur: Option<transly_core::reference::ReferenceBundle> = p.reference.as_ref().and_then(|v| serde_json::from_value(v.clone()).ok());
+        p.reference = transly_core::reference::without_reference(cur.as_ref(), lang).and_then(|b| serde_json::to_value(&b).ok());
+        *self.ref_cache.borrow_mut() = None;
+        self.rev += 1;
+        self.dirty = true;
+        format!("Довідкову мову «{lang}» прибрано")
     }
 
     /// Коди довідкових мов, доданих до проєкту.

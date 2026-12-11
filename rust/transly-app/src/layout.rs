@@ -3628,7 +3628,38 @@ impl App {
                     }
                 });
                 let cont_row = self.st.note_continuation(f, r).map(|(p, _, _)| p);
-                for (lang, text) in self.st.references_of(f, r) {
+                let all_refs = self.st.references_of(f, r);
+                // смужка «Довідки»: кожна мова вмикається й вимикається (запам'ятовується); шестерня відкриває керування мовами
+                if !self.st.reference_langs().is_empty() {
+                    ui.add_space(10.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                        let hg = spaced(ui, "Довідки", 12.0, MUTE, 0.04);
+                        ui.label(egui::WidgetText::Galley(hg));
+                        for code in self.st.reference_langs() {
+                            let shown = !self.st.reference_hidden(&code);
+                            let g = ui.painter().layout_no_wrap(code.to_uppercase(), ipw(12.0, 600), if shown { TEXT } else { MUTE });
+                            let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 24.0), Sense::click());
+                            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Довідка {}: {}", code.to_uppercase(), if shown { "сховати" } else { "показати" })));
+                            let (fill, ring) = if shown { (theme::over(PANEL, accent(), 0.18), accent_ring()) } else { (PANEL2, LINE) };
+                            ui.painter().rect(rect, CornerRadius::same(R3), if resp.hovered() { BTN_HOVER } else { fill }, Stroke::new(1.0_f32, ring), StrokeKind::Inside);
+                            ui.painter().galley(pos2(rect.left() + 10.0, rect.center().y - g.size().y / 2.0), g, if shown { TEXT } else { MUTE });
+                            if resp.on_hover_text(if shown { "Сховати цю довідку" } else { "Показати цю довідку" }).clicked() {
+                                self.st.toggle_reference(&code);
+                            }
+                        }
+                        let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                        if resp.hovered() {
+                            ui.painter().rect_filled(rect, CornerRadius::same(R2), GHOST_HOVER);
+                        }
+                        icons::paint(ui, Rect::from_center_size(rect.center(), vec2(14.0, 14.0)), "sliders", if resp.hovered() { TEXT } else { MUTE });
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Керувати довідковими мовами"));
+                        if resp.on_hover_text("Керувати довідковими мовами: додати, оновити, прибрати").clicked() {
+                            self.ref_win = Some(String::new());
+                        }
+                    });
+                }
+                for (lang, text) in all_refs.into_iter().filter(|(l, _)| !self.st.reference_hidden(l)) {
                     // продовження опису з примітки в цій довідковій мові (якщо її було додано, коли продовження вже зчитувалось)
                     let cont_ref = cont_row.and_then(|p| self.st.references_of(f, p).into_iter().find(|(l, _)| *l == lang).map(|(_, t)| t)).filter(|t| !t.trim().is_empty());
                     ui.add_space(10.0);

@@ -312,10 +312,11 @@ pub fn hint(s: &str) -> egui::RichText {
 /// перетягуванні; три риски-«ручку» домальовує `scroll_fade` (див. `paint_thumb_grip`). Смуга не накриває вміст: під неї лишається місце.
 pub fn scroll_style(_var: u8) -> egui::style::ScrollStyle {
     egui::style::ScrollStyle {
-        floating: true,
+        // постійна смуга (бігунок видно завжди, коли є що гортати): так три риски-«ручка» завжди стоять на бігунку
+        floating: false,
         bar_width: THUMB_W,
         handle_min_length: 32.0,
-        bar_inner_margin: 2.0,
+        bar_inner_margin: THUMB_GAP,
         bar_outer_margin: 0.0,
         floating_width: THUMB_W,
         floating_allocated_width: THUMB_W,
@@ -323,14 +324,15 @@ pub fn scroll_style(_var: u8) -> egui::style::ScrollStyle {
         dormant_background_opacity: 0.0,
         active_background_opacity: 0.0,
         interact_background_opacity: 0.0,
-        dormant_handle_opacity: 0.2,
-        active_handle_opacity: 0.38,
-        interact_handle_opacity: 0.6,
+        dormant_handle_opacity: 0.16,
+        active_handle_opacity: 0.3,
+        interact_handle_opacity: 0.5,
     }
 }
 
-/// Ширина бігунка смуги гортання.
+/// Ширина бігунка смуги гортання й відступ від вмісту.
 pub const THUMB_W: f32 = 8.0;
+pub const THUMB_GAP: f32 = 2.0;
 
 #[cfg(test)]
 mod tests {

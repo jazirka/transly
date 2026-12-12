@@ -4758,6 +4758,18 @@ mod ui_tests {
     use egui_kittest::kittest::Queryable;
     use egui_kittest::Harness;
 
+    /// Подвійний клік мишею в точці (два натиски поспіль у сусідніх кадрах).
+    fn double_click_at(h: &mut egui_kittest::Harness<'_, App>, p: egui::Pos2) {
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run_steps(2);
+        for _ in 0..2 {
+            h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+            h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+            h.run_steps(1);
+        }
+        h.run_steps(3);
+    }
+
     fn game(tag: &str) -> std::path::PathBuf {
         let base = std::env::temp_dir().join(format!("transly-ui-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
@@ -8964,7 +8976,7 @@ mod ui_tests {
 
     /// Коли активний рядок прогорнуто за екран, внизу списку з'являється кнопка «Повернутися до активного рядка»; клік повертає його в поле зору, і кнопка зникає.
     #[test]
-    fn a_button_brings_the_active_row_back_into_view() {
+    fn double_click_on_the_list_scrollbar_brings_the_active_row_back_into_view() {
         let base = std::env::temp_dir().join(format!("transly-ui-locate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let data = base.join("MyGame").join("data");
@@ -8978,7 +8990,6 @@ mod ui_tests {
         let mut h = harness(app);
         h.run();
         h.run();
-        assert!(h.query_by_label("Повернутися до активного рядка").is_none(), "активний рядок на екрані: кнопки нема");
         // гортаємо список колесом, доки перший рядок не піде за екран
         let at = egui::pos2(150.0, 400.0);
         for _ in 0..6 {
@@ -8991,15 +9002,16 @@ mod ui_tests {
             std::fs::create_dir_all(&dir).unwrap();
             h.render().unwrap().save(dir.join("30-locate.png")).unwrap();
         }
-        h.get_by_label("Повернутися до активного рядка").click();
-        h.run_steps(4);
-        assert!(h.query_by_label("Повернутися до активного рядка").is_none(), "активний рядок знову видно");
+        assert!(h.query_by_label_contains("Hero 1 —").is_none(), "активний рядок поза екраном");
+        // подвійний клік по смузі прокручування списку повертає до активного рядка (кнопки «до активного» більше немає)
+        double_click_at(&mut h, egui::pos2(331.0, 400.0));
+        assert!(h.query_by_label_contains("Hero 1 —").is_some(), "активний рядок знову видно");
         let _ = std::fs::remove_dir_all(&base);
     }
 
     /// У таблиці та сама кнопка: з'являється внизу, коли активний рядок прогорнуто за екран, і повертає до нього.
     #[test]
-    fn the_table_has_the_same_button_to_return_to_the_active_row() {
+    fn double_click_on_the_table_scrollbar_returns_to_the_active_row() {
         let base = std::env::temp_dir().join(format!("transly-ui-locate-grid-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let data = base.join("MyGame").join("data");
@@ -9012,7 +9024,6 @@ mod ui_tests {
         let mut h = harness(app);
         h.run();
         h.run();
-        assert!(h.query_by_label("Повернутися до активного рядка").is_none());
         let at = egui::pos2(800.0, 400.0);
         for _ in 0..6 {
             h.input_mut().events.push(egui::Event::PointerMoved(at));
@@ -9020,9 +9031,10 @@ mod ui_tests {
             h.run_steps(2);
         }
         h.run_steps(3);
-        h.get_by_label("Повернутися до активного рядка").click();
-        h.run_steps(4);
-        assert!(h.query_by_label("Повернутися до активного рядка").is_none(), "рядок знову видно");
+        assert!(h.query_by_label_contains("Hero 1").is_none(), "активний рядок поза екраном");
+        // подвійний клік по смузі прокручування таблиці повертає до активного рядка
+        double_click_at(&mut h, egui::pos2(1311.0, 400.0));
+        assert!(h.query_all_by_label_contains("Hero 1").count() > 0, "рядок знову видно");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -9139,7 +9151,7 @@ mod ui_tests {
 
     /// «До активного рядка» показує саме активний рядок, навіть далекий (раніше у щільному списку зсув рахувався за висотою повних карток і промахувався).
     #[test]
-    fn the_locate_button_scrolls_to_the_active_row_even_far_away() {
+    fn double_click_on_the_page_number_scrolls_to_the_active_row_even_far_away() {
         let base = std::env::temp_dir().join(format!("transly-ui-locfar-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let data = base.join("MyGame").join("data");
@@ -9162,8 +9174,9 @@ mod ui_tests {
                 h.run_steps(2);
             }
             assert!(h.query_by_label_contains("Hero 80 —").is_none(), "активний рядок поза екраном (compact={compact})");
-            h.get_by_label("Повернутися до активного рядка").click();
-            h.run_steps(4);
+            // двічі клікнути по номеру сторінки: повернення до активного рядка
+            let pg = h.get_by_label("Сторінка: двічі клікніть, щоб повернутися до активного рядка").bounding_box().unwrap();
+            double_click_at(&mut h, egui::pos2(((pg.x0 + pg.x1) / 2.0) as f32, ((pg.y0 + pg.y1) / 2.0) as f32));
             let b = h.query_by_label_contains("Hero 80 —").unwrap_or_else(|| panic!("активний рядок знову на екрані (compact={compact})")).bounding_box().unwrap();
             assert!(b.y0 > 60.0 && b.y1 < 760.0, "рядок усередині списку: {b:?}");
         }
@@ -9172,7 +9185,7 @@ mod ui_tests {
 
     /// Біля показника сторінки кнопка «до активного рядка» є завжди (навіть коли активний рядок на екрані).
     #[test]
-    fn the_locate_button_always_sits_beside_the_page_indicator() {
+    fn the_page_indicator_has_no_locate_button_beside_it() {
         let base = std::env::temp_dir().join(format!("transly-ui-pager-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let data = base.join("MyGame").join("data");
@@ -9186,7 +9199,8 @@ mod ui_tests {
         let mut h = harness(app);
         h.run();
         h.run();
-        h.get_by_label("Повернутися до активного рядка");
+        h.get_by_label("Сторінка: двічі клікніть, щоб повернутися до активного рядка");
+        assert!(h.query_by_label("Повернутися до активного рядка").is_none(), "окремої кнопки біля показника сторінки більше немає");
         if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&dir).unwrap();
             h.render().unwrap().save(dir.join("36-pager.png")).unwrap();

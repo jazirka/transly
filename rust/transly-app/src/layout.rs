@@ -129,28 +129,12 @@ pub(crate) fn scroll_fade<R>(_out: &egui::scroll_area::ScrollAreaOutput<R>, _ui:
     // «димку» на краях списків прибрано: рядок, що виходить за край, просто заходить за нього (обрізається по вікну списку, див. `PainterExt::clip_in`)
 }
 
-/// Кнопка «до активного»: коло 31 біля показника сторінки (`dx` від центру списку) чи внизу по центру. Видно, коли активний елемент поза
-/// екраном (`off`) чи коли `always` (поруч із показником сторінки вона є завжди). Повертає, чи натиснуто.
-pub(crate) fn locate_button(ui: &mut egui::Ui, area: Rect, dx: f32, off: bool, always: bool, id: &str, label: &str) -> bool {
-    if !(off || always) {
-        return false;
-    }
-    let c = pos2(area.center().x + dx, area.bottom() - 20.0);
-    let r = Rect::from_center_size(c, vec2(31.0, 31.0));
-    let resp = ui.interact(r, ui.id().with(("locate", id)), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-    // така сама заливка й рамка, як у показника сторінки поруч (тоді кнопка не здається вимкненою), значок світлий; коли активний рядок поза екраном — колір теми
-    let ring = if off { theme::over(BG, accent(), 0.70) } else { LINE };
-    ui.painter().circle_filled(c, 15.5, if resp.hovered() { over_color(BG, Color32::WHITE, 0.10) } else { BG });
-    ui.painter().circle_stroke(c, 15.5, Stroke::new(1.0_f32, ring));
-    icons::paint(ui, Rect::from_center_size(c, vec2(16.0, 16.0)), "locate", if off { accent_text() } else { TEXT });
-    resp.on_hover_text(label).clicked()
-}
-
-/// Чи активний елемент (його відрізок `lo..hi` у координатах вмісту) поза видимою частиною списку.
-pub(crate) fn out_of_view<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, lo: f32, hi: f32) -> bool {
-    let top = out.state.offset.y;
-    hi < top || lo > top + out.inner_rect.height()
+/// «До активного рядка»: подвійний клік по смузі прокручування біля правого краю списку (кнопки більше немає). Повертає, чи клікнули двічі.
+/// Смуга реагує лише на клік, тож перетягування самого повзунка прокручування це не заважає.
+pub(crate) fn locate_double_click(ui: &mut egui::Ui, area: Rect, id: &str) -> bool {
+    let strip = Rect::from_min_max(pos2(area.right() - 14.0, area.top()), area.right_bottom());
+    let resp = ui.interact(strip, ui.id().with(("locate", id)), Sense::CLICK);
+    resp.double_clicked()
 }
 
 /// Значок рядка бічного списку (22×16, mono 12): однаковий для файлів і сцен. `None` у `label` — трикутник «▶» сцени.
@@ -1091,7 +1075,8 @@ impl App {
         if self.locate == Some(id) {
             self.locate = None;
         }
-        if seen == Some(false) && locate_button(ui, area, 0.0, true, false, &format!("list{id}"), label) {
+        let _ = (seen, label);
+        if locate_double_click(ui, area, &format!("list{id}")) {
             self.locate = Some(id);
             ui.ctx().request_repaint();
         }
@@ -2867,10 +2852,9 @@ impl App {
             if remeasured {
                 ui.ctx().request_repaint();
             }
-            // «до активного рядка»: внизу по центру таблиці, коли активний рядок поза екраном
+            // «до активного рядка»: подвійний клік по смузі прокручування таблиці
             if let Some(p) = self.st.row.and_then(|r| self.st.visible_pos(f, r)).filter(|p| *p < total) {
-                let off = out_of_view(&area_out, pre[p], pre[p + 1]);
-                if locate_button(ui, area_out.inner_rect, 0.0, off, false, "grid", "Повернутися до активного рядка") {
+                if locate_double_click(ui, area_out.inner_rect, "grid") {
                     self.grid_scroll = Some((pre[p] + pre[p + 1]) / 2.0 - area_out.inner_rect.height() / 2.0);
                 }
             }
@@ -3294,14 +3278,9 @@ impl App {
         if let Some(h) = group_toggle {
             self.st.toggle_group(f, h);
         }
-        // «до активного рядка»: біля показника сторінки (він є, коли сторінок більше за одну), інакше з'являється внизу, коли активний рядок поза екраном
-        if let Some(p) = cur_pos {
-            let (lo, hi) = if compact { (y_of(p), y_of(p) + SEL_H) } else { (p as f32 * row_h, (p + 1) as f32 * row_h) };
-            let off = out_of_view(&fade_out, lo, hi);
-            let dx = if pages > 1 { 61.0 + 8.0 + 15.5 } else { 0.0 };
-            if locate_button(ui, area, dx, off, pages > 1, "rows", "Повернутися до активного рядка") {
-                self.rows_scroll_to = Some(true);
-            }
+        // «до активного рядка»: подвійний клік по показнику сторінки (а без нього — по смузі прокручування)
+        if cur_pos.is_some() && pages <= 1 && locate_double_click(ui, area, "rows") {
+            self.rows_scroll_to = Some(true);
         }
         // сторінки по 50 рядків: «‹ 13 / 14 ›»
         if pages <= 1 {
@@ -3331,6 +3310,12 @@ impl App {
         ui.painter().rect_filled(pill_r, CornerRadius::same(16), BG);
         ui.painter().rect_stroke(pill_r, CornerRadius::same(16), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
         ui.painter().text(pill_r.center(), Align2::CENTER_CENTER, format!("{page} / {pages}"), ip(12.5), TEXT);
+        // подвійний клік по номеру сторінки повертає до активного рядка
+        let mid = ui.interact(Rect::from_center_size(pill_r.center(), vec2(56.0, 31.0)), ui.id().with("pager-locate"), Sense::CLICK);
+        mid.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Сторінка: двічі клікніть, щоб повернутися до активного рядка"));
+        if mid.on_hover_text("Двічі клікніть: повернутися до активного рядка").double_clicked() && cur_pos.is_some() {
+            self.rows_scroll_to = Some(true);
+        }
         for (dx, ic, dir) in [(-42.0_f32, "left", -1i64), (42.0, "right", 1)] {
             let br = Rect::from_center_size(pill_r.center() + vec2(dx, 0.0), vec2(24.0, 24.0));
             let resp = ui.interact(br, ui.id().with(("pager", dir)), Sense::click());

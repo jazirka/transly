@@ -148,11 +148,9 @@ impl App {
             }
         });
         crate::layout::scroll_fade(&fade, &lui, BG);
-        if let Some(p) = sel_pos {
-            if crate::layout::locate_button(&mut lui, list, 0.0, crate::layout::out_of_view(&fade, p as f32 * 30.0, (p + 1) as f32 * 30.0), false, "lex", "Повернутися до вибраного запису") {
-                self.locate = Some(4);
-                lui.ctx().request_repaint();
-            }
+        if sel_pos.is_some() && crate::layout::locate_double_click(&mut lui, list, "lex") {
+            self.locate = Some(4);
+            lui.ctx().request_repaint();
         }
         if let Some(k) = pick {
             self.lex_sel = Some(k.clone());

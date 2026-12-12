@@ -4681,6 +4681,13 @@ fn paint_qa_mark(ui: &egui::Ui, c: egui::Pos2, bad: bool) {
 /// 2 стисла в один рядок із ✕. Шапка: 0 лише статус, 1 статус і знак.
 pub(crate) static QA_VAR: [std::sync::atomic::AtomicU8; 3] = [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(1)];
 
+/// Варіант перемикача сторінок для порівняння на справжньому інтерфейсі: 0 таблетка посередині (як було), 1 повзунок, 2 тонка смужка, 3 дрібна таблетка в куті, 4 карта сторінок.
+pub(crate) static PAGER_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub(crate) fn pager_var() -> u8 {
+    PAGER_VAR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) fn qa_var(i: usize) -> u8 {
     QA_VAR[i].load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -8580,6 +8587,35 @@ mod ui_tests {
         QA_VAR[0].store(0, Relaxed);
         QA_VAR[1].store(0, Relaxed);
         QA_VAR[2].store(1, Relaxed);
+    }
+
+    /// Знімки варіантів перемикача сторінок на справжньому інтерфейсі: `TRANSLY_SHOTS=<тека> cargo test -p transly-app pager_variants_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn pager_variants_shots() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-pagervar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=700).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.focus = true;
+        app.st.row = Some(640);
+        app.rows_scroll_to = Some(true);
+        let mut h = harness(app);
+        h.run_steps(4);
+        for v in 0..=4u8 {
+            PAGER_VAR.store(v, Relaxed);
+            h.run_steps(3);
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, 40, 560, 300, 210).to_image().save(out.join(format!("pg-P{v}.png"))).unwrap();
+        }
+        PAGER_VAR.store(0, Relaxed);
     }
 
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).

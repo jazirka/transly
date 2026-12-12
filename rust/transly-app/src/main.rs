@@ -231,6 +231,8 @@ struct App {
     gl_del: Option<String>,
     gl_mem_asked: bool,
     rows_scroll_to: Option<bool>,
+    /// Зсув списку, заданий смугою-картою (перетягування по ній): застосовується в наступному кадрі.
+    rail_offset: Option<f32>,
     /// Виділення рядків таблиці протягуванням по номерах і рядок, від якого тягне Shift; куди прокрутити таблицю, поки вказівник біля краю.
     drag_sel: Option<layout::DragSel>,
     sel_last: Option<usize>,
@@ -555,7 +557,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, rail_offset: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -8650,6 +8652,60 @@ mod ui_tests {
             let img = h.render().unwrap();
             image::imageops::crop_imm(&img, 40, 70, 300, 330).to_image().save(out.join(format!("sb-S{v}-hover.png"))).unwrap();
         }
+        theme::SCROLL_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
+        theme::apply_style(&h.ctx);
+    }
+
+    /// Знімки смуги-карти на справжньому інтерфейсі: `TRANSLY_SHOTS=<тека> cargo test -p transly-app map_rail_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn map_rail_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-maprail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=120).map(|i| format!(r#"{{"id":{i},"name":"Hero number {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let n = app.st.row_count(0);
+        for r in 0..n {
+            let t = format!("Герой {r}");
+            match r {
+                0..=44 => {
+                    app.st.submit(0, r, &t).unwrap();
+                    app.st.approve_row(0, r).unwrap();
+                }
+                45..=74 => app.st.submit(0, r, &t).unwrap(),
+                75..=88 => app.st.edit(0, r, &t),
+                // кілька помилок QA: переклад із зайвим керівним кодом
+                95 | 96 | 101 => app.st.edit(0, r, "\\C[2]Герой"),
+                _ => {}
+            }
+        }
+        app.focus = true;
+        app.compact_rows = true;
+        app.st.row = Some(60);
+        app.rows_scroll_to = Some(true);
+        let mut h = harness(app);
+        h.run_steps(4);
+        for v in [0u8, 4, 5] {
+            theme::SCROLL_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
+            theme::apply_style(&h.ctx);
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
+            h.run_steps(5);
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, 40, 40, 300, 740).to_image().save(out.join(format!("rail-S{v}.png"))).unwrap();
+        }
+        // при наведенні: підказка «Рядок N з M»
+        theme::SCROLL_VAR.store(4, std::sync::atomic::Ordering::Relaxed);
+        theme::apply_style(&h.ctx);
+        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(329.0, 520.0)));
+        h.run_steps(8);
+        let img = h.render().unwrap();
+        image::imageops::crop_imm(&img, 40, 40, 400, 740).to_image().save(out.join("rail-S4-hover.png")).unwrap();
         theme::SCROLL_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
         theme::apply_style(&h.ctx);
     }

@@ -3186,11 +3186,19 @@ impl App {
         let pages = total.div_ceil(50).max(1);
         // перемикач сторінок плаває над списком: рядки йдуть під нього й м'яко згасають у колір картки (градієнт), а не обрізаються смужкою
         let pager_h = if pages > 1 { 40.0 } else { 0.0 };
-        let list_rect = area;
+        // смуга-карта (нова) займає окрему колонку 14 px праворуч, тож числа в рядках не накриті
+        let map_rail_on = crate::theme::SCROLL_VAR.load(std::sync::atomic::Ordering::Relaxed) >= 4;
+        let list_rect = if map_rail_on { Rect::from_min_max(area.min, pos2(area.right() - 14.0, area.bottom())) } else { area };
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]).drag_to_scroll(false);
         // запит «показати активний рядок» знімається один раз; зсув рахується за тим, як влаштований список (щільний чи повні картки)
         let want_scroll = self.rows_scroll_to.take().unwrap_or(false);
+        if map_rail_on {
+            scroll = scroll.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+        }
+        if let Some(y) = self.rail_offset.take() {
+            scroll = scroll.vertical_scroll_offset(y);
+        }
         let mut group_toggle: Option<usize> = None;
         let compact = self.compact_rows;
         const C_H: f32 = 44.0;
@@ -3275,11 +3283,14 @@ impl App {
         };
         scroll_fade(&fade_out, &lui, BG);
         ui.allocate_rect(area, Sense::hover());
+        if map_rail_on {
+            self.map_rail(ui, &fade_out, f, total, cur_pos, pager_h);
+        }
         if let Some(h) = group_toggle {
             self.st.toggle_group(f, h);
         }
         // «до активного рядка»: подвійний клік по показнику сторінки (а без нього — по смузі прокручування)
-        if cur_pos.is_some() && pages <= 1 && locate_double_click(ui, area, "rows") {
+        if !map_rail_on && cur_pos.is_some() && pages <= 1 && locate_double_click(ui, area, "rows") {
             self.rows_scroll_to = Some(true);
         }
         // сторінки по 50 рядків: «‹ 13 / 14 ›»
@@ -3422,6 +3433,78 @@ impl App {
             if total > 0 {
                 go(self, p);
             }
+        }
+    }
+
+    /// Смуга прокручування-карта (нова): замість звичайної смуги вузька колонка по правому краю списку показує весь файл: кольорові відрізки — стан рядків
+    /// (вичитано, надіслано, чернетка, без перекладу, помилка), рамка — що видно зараз, мітка ліворуч — активний рядок. Клік і перетягування
+    /// гортають, підказка біля вказівника каже, який це рядок, подвійний клік повертає до активного рядка.
+    fn map_rail(&mut self, ui: &mut egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<()>, f: usize, total: usize, cur_pos: Option<usize>, pager_h: f32) {
+        let var = crate::theme::SCROLL_VAR.load(std::sync::atomic::Ordering::Relaxed);
+        let inner = out.inner_rect;
+        let rail = Rect::from_min_max(pos2(inner.right() + 3.0, inner.top() + 6.0), pos2(inner.right() + 11.0, inner.bottom() - 6.0 - pager_h));
+        if rail.height() < 40.0 || total == 0 {
+            return;
+        }
+        let content = out.content_size.y.max(1.0);
+        let view = inner.height();
+        let off = out.state.offset.y;
+        let h = rail.height();
+        let n = (h / 2.0).floor().max(1.0) as usize;
+        let map = self.st.status_map(f, n);
+        let col = |c: u8| match c {
+            4 => BAD,
+            3 => OK.gamma_multiply(0.7),
+            2 => INFO,
+            1 => WARN,
+            _ => EDGE,
+        };
+        ui.painter().rect_filled(rail.expand2(vec2(1.0, 0.0)), CornerRadius::same(4), over_color(BG, Color32::WHITE, 0.04));
+        if var == 4 {
+            // 4: кожен відрізок 2 px — своїм кольором
+            for (i, c) in map.iter().enumerate() {
+                let y = rail.top() + i as f32 * 2.0;
+                ui.painter().rect_filled(Rect::from_min_size(pos2(rail.left() + 2.0, y), vec2(rail.width() - 4.0, 2.0)), CornerRadius::ZERO, col(*c));
+            }
+        } else {
+            // 5: однакові стани зливаються в суцільні смужки із заокругленням
+            let mut i = 0;
+            while i < map.len() {
+                let mut j = i;
+                while j + 1 < map.len() && map[j + 1] == map[i] {
+                    j += 1;
+                }
+                let r = Rect::from_min_max(pos2(rail.left() + 3.0, rail.top() + i as f32 * 2.0), pos2(rail.right() - 3.0, rail.top() + (j + 1) as f32 * 2.0));
+                ui.painter().rect_filled(r, CornerRadius::same(2), col(map[i]));
+                i = j + 1;
+            }
+        }
+        // що видно зараз
+        let top = rail.top() + (off / content).clamp(0.0, 1.0) * h;
+        let height = ((view / content).clamp(0.0, 1.0) * h).max(16.0);
+        let win = Rect::from_min_size(pos2(rail.left() - 1.0, top.min(rail.bottom() - height)), vec2(rail.width() + 2.0, height));
+        ui.painter().rect(win, CornerRadius::same(3), Color32::from_rgba_unmultiplied(255, 255, 255, 26), Stroke::new(1.5_f32, TEXT), StrokeKind::Inside);
+        // активний рядок
+        if let Some(p) = cur_pos {
+            let y = rail.top() + p as f32 / total as f32 * h;
+            let tri = vec![pos2(rail.left() - 3.0, y - 4.0), pos2(rail.left() - 3.0, y + 4.0), pos2(rail.left() + 3.0, y)];
+            ui.painter().add(egui::Shape::convex_polygon(tri, accent_text(), Stroke::NONE));
+        }
+        let resp = ui.interact(rail.expand2(vec2(6.0, 0.0)), ui.id().with("map-rail"), Sense::click_and_drag());
+        if resp.dragged() || resp.clicked() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                let t = ((p.y - rail.top()) / h).clamp(0.0, 1.0);
+                self.rail_offset = Some((t * content - view / 2.0).clamp(0.0, (content - view).max(0.0)));
+                ui.ctx().request_repaint();
+            }
+        }
+        if resp.double_clicked() && cur_pos.is_some() {
+            self.rows_scroll_to = Some(true);
+        }
+        if let Some(p) = resp.hover_pos() {
+            let t = ((p.y - rail.top()) / h).clamp(0.0, 1.0);
+            let row = ((t * total as f32) as usize).min(total - 1) + 1;
+            resp.on_hover_text_at_pointer(format!("Рядок {row} з {total}"));
         }
     }
 

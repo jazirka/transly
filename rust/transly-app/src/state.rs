@@ -1654,6 +1654,47 @@ impl AppState {
         *self.vis.borrow_mut() = v;
     }
 
+    /// Карта стану рядків файлу для смуги прокручування: `n` відрізків по видимих рядках, кожен — найгірший стан у ньому
+    /// (0 без перекладу, 1 чернетка, 2 надіслано, 3 вичитано, 4 помилка QA).
+    pub fn status_map(&self, f: usize, n: usize) -> Vec<u8> {
+        let bad = self.file_bad_rows(f);
+        self.with_visible(f, |rows| {
+            let total = rows.len();
+            let mut out = vec![3u8; n.max(1)];
+            if total == 0 {
+                return vec![0; n.max(1)];
+            }
+            let rank = |c: u8| match c {
+                4 => 4,
+                0 => 3,
+                1 => 2,
+                2 => 1,
+                _ => 0,
+            };
+            let mut worst = vec![255u8; n.max(1)];
+            for (i, r) in rows.iter().enumerate() {
+                let b = (i * n.max(1) / total).min(n.max(1) - 1);
+                let code = if bad.get(r) == Some(&true) {
+                    4
+                } else {
+                    match self.status_of(f, *r) {
+                        RowStatus::Untranslated => 0,
+                        RowStatus::Draft => 1,
+                        RowStatus::Sent => 2,
+                        RowStatus::Approved => 3,
+                    }
+                };
+                if worst[b] == 255 || rank(code) > rank(worst[b]) {
+                    worst[b] = code;
+                }
+            }
+            for (o, w) in out.iter_mut().zip(worst) {
+                *o = if w == 255 { 3 } else { w };
+            }
+            out
+        })
+    }
+
     /// Групи однакових рядків серед видимих рядків файлу (кеш за номером перерахунку).
     fn refresh_groups(&self, f: usize) {
         self.refresh_visible(f);

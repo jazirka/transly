@@ -540,4 +540,32 @@ impl App {
         (lr, galley, !view.is_empty())
     }
 
+
+    /// Оригінал як стандартне текстове поле лише для читання (те саме поле egui, що й поле перекладу): виділення мишею й клавіатурою
+    /// («двічі клік» — слово, «тричі» — рядок, Shift+клік, Ctrl+A, Ctrl+C, прокручування при протягуванні) працює так, як у решті поля,
+    /// без власного коду. Коди `\i[N]` показуються піктограмами, доки немає вказівника чи фокуса (тоді видно коди, щоб їх можна було
+    /// виділити). Повертає: відповідь поля, макет тексту, його положення, чи показані піктограми й виділення (символи в тексті з кодами).
+    pub(crate) fn icon_source(&mut self, ui: &mut egui::Ui, id: egui::Id, text: &str, marks: &[(usize, usize, usize)], (size, line_height): (f32, Option<f32>)) -> (egui::Response, std::sync::Arc<egui::Galley>, egui::Pos2, bool, Option<(usize, usize)>) {
+        let raw = ui.ctx().memory(|m| m.data.get_temp::<bool>(id)).unwrap_or(false);
+        let space_w = ui.fonts(|f| f.glyph_width(&FontId::proportional(size), '\u{a0}'));
+        let view = if raw { IconView::none(text) } else { self.icon_view(ui.ctx(), text, space_w) };
+        let shown_marks = if view.is_empty() { marks.to_vec() } else { view.remap_marks(marks) };
+        let shown = view.text.clone();
+        let mut buf: &str = &shown;
+        let mut layouter = |ui: &egui::Ui, _t: &str, wrap: f32| {
+            let mut job = source_job_sized(&shown, &shown_marks, size, line_height);
+            job.wrap.max_width = wrap;
+            ui.fonts(|f| f.layout_job(job))
+        };
+        let out = egui::TextEdit::multiline(&mut buf).id(id.with("edit")).frame(false).margin(egui::Margin::ZERO).desired_width(f32::INFINITY).desired_rows(1).font(FontId::proportional(size)).layouter(&mut layouter).show(ui);
+        paint_icon_slots(ui.painter(), &out.galley, out.galley_pos, &view.slots);
+        // доступна назва поля — сам текст оригіналу (так його знаходять читачі екрана й тести)
+        out.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, text));
+        let focused = out.response.has_focus();
+        let hover = ui.rect_contains_pointer(out.response.rect.expand(2.0)) || focused;
+        ui.ctx().memory_mut(|m| m.data.insert_temp(id, hover));
+        let sel = out.cursor_range.map(|c| (c.primary.ccursor.index.min(c.secondary.ccursor.index), c.primary.ccursor.index.max(c.secondary.ccursor.index))).filter(|(a, b)| a < b);
+        (out.response, out.galley, out.galley_pos, !view.is_empty(), sel)
+    }
+
 }

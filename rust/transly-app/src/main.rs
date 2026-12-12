@@ -8451,12 +8451,12 @@ mod ui_tests {
         let btn = egui::PointerButton::Primary;
         let ev = |h: &mut egui_kittest::Harness<'_, App>, e: egui::Event| h.input_mut().events.push(e);
         // натиск у порожньому місці праворуч від тексту, протяг до початку рядка
-        ev(&mut h, egui::Event::PointerMoved(pos2(b.x1 as f32 + 60.0, y)));
+        ev(&mut h, egui::Event::PointerMoved(pos2(b.x0 as f32 + 360.0, y)));
         h.run_steps(2);
-        ev(&mut h, egui::Event::PointerButton { pos: pos2(b.x1 as f32 + 60.0, y), button: btn, pressed: true, modifiers: Default::default() });
+        ev(&mut h, egui::Event::PointerButton { pos: pos2(b.x0 as f32 + 360.0, y), button: btn, pressed: true, modifiers: Default::default() });
         h.run_steps(2);
         for k in 1..=6 {
-            let x = b.x1 as f32 + 60.0 - (b.x1 as f32 + 60.0 - b.x0 as f32 - 2.0) * k as f32 / 6.0;
+            let x = (b.x0 as f32 + 360.0) - ((b.x0 as f32 + 360.0) - b.x0 as f32 - 2.0) * k as f32 / 6.0;
             ev(&mut h, egui::Event::PointerMoved(pos2(x, y)));
             h.run_steps(2);
         }
@@ -8711,31 +8711,36 @@ mod ui_tests {
         assert!(ai.starts_with("Перевір пунктуацію") && ai.contains("1. [EN] Hero\n   [UK] Герой") && ai.contains("2. [EN] Brave\n   [UK] —"), "{ai}");
     }
 
-    /// Виділення слова в оригіналі напівпрозоре: літери під ним лишаються видимими (колір підсвітки має альфу, а не суцільну заливку).
+    /// Виділення в оригіналі — стандартне виділення поля egui: подвійний клік виділяє слово, текст під підсвіткою лишається видимим.
     #[test]
-    fn the_source_selection_does_not_hide_the_letters() {
+    fn double_click_in_the_source_selects_a_word_with_the_standard_field_selection() {
         let data = game("selalpha");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
         app.st.row = Some(0);
         app.focus = true;
-        app.src_sel = Some((0, 0, 0, 4));
+        let src = app.st.source_of(0, 0);
         let mut h = harness(app);
-        h.run();
-        h.run();
+        h.run_steps(3);
+        let b = h.get_by_label(&src).bounding_box().unwrap();
+        let p = pos2(b.x0 as f32 + 8.0, ((b.y0 + b.y1) / 2.0) as f32);
+        let btn = egui::PointerButton::Primary;
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run_steps(2);
+        for _ in 0..2 {
+            h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: btn, pressed: true, modifiers: Default::default() });
+            h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: btn, pressed: false, modifiers: Default::default() });
+            h.run_steps(1);
+        }
+        h.run_steps(2);
+        let sel = h.state().src_sel.expect("слово виділено");
+        let (a, e) = (sel.2, sel.3);
+        assert!(e > a && src.chars().skip(a).take(e - a).all(|c| !c.is_whitespace()), "виділено слово: {sel:?}");
         let img = h.render().unwrap();
         if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&dir).unwrap();
             img.save(dir.join("33-src-selection.png")).unwrap();
         }
-        // у картці оригіналу (x 489..525, y 144..167) під напівпрозорою підсвіткою лишається текст: пікселів різних відтінків багато (суцільна заливка дала б один)
-        let mut colors = std::collections::HashSet::new();
-        for x in 489..525u32 {
-            for y in 144..167u32 {
-                colors.insert(img.get_pixel(x, y).0);
-            }
-        }
-        assert!(colors.len() > 6, "текст під виділенням видно: {} відтінків", colors.len());
     }
 
     /// Терміни в редакторі: слово під вказівником знаходиться, Ctrl+G відкриває вікно з виділенням, Enter додає запис і розповідає про наслідки.

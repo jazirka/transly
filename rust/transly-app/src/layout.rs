@@ -3598,19 +3598,33 @@ impl App {
                     ui.set_width(ui.available_width());
                     let src_text = self.st.source_of(f, r);
                     let marks = self.st.source_marks(f, r);
-                    // коди `\i[N]` показуються піктограмами, доки над текстом немає вказівника (тоді видно коди, щоб їх можна було виділити). Поки триває
-                    // протягування чи виділення лишається, коди тримаються видимими: інакше вихід вказівника за межі тексту повертав піктограми, текст
-                    // змінювався під рукою, і виділення рвалось
+                    // оригінал — стандартне текстове поле лише для читання: виділення працює, як у решті інтерфейсу; виділене слово
+                    // запам'ятовується для швидкого додавання терміна (Ctrl+G, меню)
                     let src_label_id = ui.id().with(("src-label", r));
-                    let src_sel_id = ui.id().with(("src-sel", f, r));
-                    if ui.ctx().dragged_id() == Some(src_sel_id) || self.src_sel.is_some_and(|(sf, sr, a, b)| (sf, sr) == (f, r) && a < b) {
-                        ui.ctx().memory_mut(|m| m.data.insert_temp(src_label_id, true));
-                    }
-                    let (lr, galley, icons) = self.icon_label(ui, src_label_id, &src_text, &marks, (15.0, Some(22.5)), false);
-                    // підкреслення вивчених пар рахуються за позиціями в тексті з кодами: з піктограмами замість кодів їх не малюємо
+                    let (resp, galley, gpos, icons, sel) = self.icon_source(ui, src_label_id, &src_text, &marks, (15.0, Some(22.5)));
                     if !icons {
-                        self.source_select(ui, lr.rect, &galley, &src_text, f, r);
-                        src_at = Some((lr.rect.min, galley));
+                        // виділення поля переписує запам'ятоване лише тоді, коли воно змінилось (інакше стерло б слово, вибране правим кліком)
+                        let last_id = ui.id().with(("src-last-sel", f, r));
+                        let last = ui.ctx().memory(|m| m.data.get_temp::<(bool, usize, usize)>(last_id));
+                        let now = sel.map_or((false, 0, 0), |(a, b)| (true, a, b));
+                        if resp.has_focus() && last != Some(now) {
+                            self.src_sel = sel.map(|(a, b)| (f, r, a, b));
+                            ui.ctx().memory_mut(|m| m.data.insert_temp(last_id, now));
+                        }
+                        // правий клік: меню терміна для виділеного чи, без виділення, для слова під вказівником
+                        if resp.secondary_clicked() {
+                            if let Some(p) = resp.interact_pointer_pos() {
+                                let i = galley.cursor_from_pos(p - gpos).ccursor.index;
+                                let inside = self.src_sel.is_some_and(|(sf, sr, a, b)| (sf, sr) == (f, r) && a < b && (a..b).contains(&i));
+                                if !inside {
+                                    self.src_sel = crate::terms_ui::word_around(&src_text, i).map(|(a, b)| (f, r, a, b));
+                                }
+                                if self.src_sel.is_some() {
+                                    self.open_term_menu(p);
+                                }
+                            }
+                        }
+                        src_at = Some((gpos, galley));
                     }
                     // продовження опису з примітки: гра дописує його до опису, тому воно в тій самій рамці під чітким пунктиром;
                     // переклад продовження правиться в полі перекладу, так само під пунктиром

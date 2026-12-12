@@ -308,31 +308,6 @@ pub fn hint(s: &str) -> egui::RichText {
     egui::RichText::new(s).color(DIM)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Світіння, як градієнт у вебі (`merge.css`): .16 у центрі, .075 на 48 % радіуса, нуль на краю й поза еліпсом.
-    #[test]
-    fn the_glow_follows_the_css_gradient_stops() {
-        let (cx, cy) = glow_center();
-        let (rx, ry) = GLOW_RADII;
-        assert!((glow_alpha(egui::pos2(cx, cy)) - 0.16 * GLOW_GAIN).abs() < 1e-6);
-        assert!((glow_alpha(egui::pos2(cx + rx * 0.48, cy)) - 0.075 * GLOW_GAIN).abs() < 1e-5);
-        assert!((glow_alpha(egui::pos2(cx, cy + ry * 0.48)) - 0.075 * GLOW_GAIN).abs() < 1e-5);
-        // центр рухається разом з аватаром проєкту
-        set_glow_x(149.0);
-        assert_eq!(glow_center(), (149.0, 0.0));
-        set_glow_x(105.0);
-        assert_eq!(glow_alpha(egui::pos2(cx + rx, cy)), 0.0);
-        assert_eq!(glow_alpha(egui::pos2(cx, cy + ry + 5.0)), 0.0);
-        assert_eq!(ground_at(egui::pos2(900.0, 300.0)), GROUND);
-        // біле поверх світіння світліше за саме світіння
-        let p = egui::pos2(cx, 10.0);
-        assert!(over_ground_at(p, 0.07).g() > ground_at(p).g());
-    }
-}
-
 /// Варіант смуг гортання (див. `scroll_style`); 0 — поточний.
 pub static SCROLL_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -360,5 +335,30 @@ pub fn scroll_style(var: u8) -> egui::style::ScrollStyle {
         2 => egui::style::ScrollStyle { bar_width: 4.0, floating_width: 3.0, handle_min_length: 40.0, dormant_handle_opacity: 0.25, active_handle_opacity: 0.5, interact_handle_opacity: 0.75, active_background_opacity: 0.0, interact_background_opacity: 0.0, ..base },
         3 => egui::style::ScrollStyle { floating: false, bar_width: 8.0, handle_min_length: 40.0, dormant_background_opacity: 0.35, active_background_opacity: 0.45, interact_background_opacity: 0.6, dormant_handle_opacity: 0.5, active_handle_opacity: 0.75, interact_handle_opacity: 1.0, ..base },
         _ => base,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Світіння, як градієнт у вебі (`merge.css`): .16 у центрі, .075 на 48 % радіуса, нуль на краю й поза еліпсом.
+    #[test]
+    fn the_glow_follows_the_css_gradient_stops() {
+        let (cx, cy) = glow_center();
+        let (rx, ry) = GLOW_RADII;
+        assert!((glow_alpha(egui::pos2(cx, cy)) - 0.16 * GLOW_GAIN).abs() < 1e-6);
+        assert!((glow_alpha(egui::pos2(cx + rx * 0.48, cy)) - 0.075 * GLOW_GAIN).abs() < 1e-5);
+        assert!((glow_alpha(egui::pos2(cx, cy + ry * 0.48)) - 0.075 * GLOW_GAIN).abs() < 1e-5);
+        // центр рухається разом з аватаром проєкту
+        set_glow_x(149.0);
+        assert_eq!(glow_center(), (149.0, 0.0));
+        set_glow_x(105.0);
+        assert_eq!(glow_alpha(egui::pos2(cx + rx, cy)), 0.0);
+        assert_eq!(glow_alpha(egui::pos2(cx, cy + ry + 5.0)), 0.0);
+        assert_eq!(ground_at(egui::pos2(900.0, 300.0)), GROUND);
+        // біле поверх світіння світліше за саме світіння
+        let p = egui::pos2(cx, 10.0);
+        assert!(over_ground_at(p, 0.07).g() > ground_at(p).g());
     }
 }

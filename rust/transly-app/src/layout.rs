@@ -3450,8 +3450,51 @@ impl App {
         let view = inner.height();
         let off = out.state.offset.y;
         let h = rail.height();
+        let hot_zone = rail.expand2(vec2(6.0, 0.0));
+        let dragging = ui.ctx().dragged_id() == Some(ui.id().with("map-rail"));
+        let hot = dragging || ui.rect_contains_pointer(hot_zone);
+        let thumb_h = ((view / content).clamp(0.0, 1.0) * h).max(28.0);
+        let thumb_top = (rail.top() + (off / content).clamp(0.0, 1.0) * h).min(rail.bottom() - thumb_h);
+        let cx = rail.center().x;
+        if var >= 6 {
+            // лише вигляд бігунка (без карти): справжня смуга прокручування, перемальована
+            match var {
+                // 6: тонка пігулка кольору теми з м'яким сяйвом, при наведенні товщає
+                6 => {
+                    let w = if hot { 8.0 } else { 4.0 };
+                    let r = Rect::from_center_size(pos2(cx, thumb_top + thumb_h / 2.0), vec2(w, thumb_h));
+                    ui.painter().rect_filled(r.expand(3.0), CornerRadius::same(7), accent().gamma_multiply(if hot { 0.28 } else { 0.14 }));
+                    ui.painter().rect_filled(r, CornerRadius::same(4), if hot { accent_text() } else { accent_solid() });
+                }
+                // 7: скляний бігунок із трьома рисками-«ручкою»
+                7 => {
+                    let r = Rect::from_center_size(pos2(cx, thumb_top + thumb_h / 2.0), vec2(8.0, thumb_h));
+                    ui.painter().rect(r, CornerRadius::same(4), Color32::from_rgba_unmultiplied(255, 255, 255, if hot { 70 } else { 38 }), Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, if hot { 120 } else { 60 })), StrokeKind::Inside);
+                    for k in -1..=1 {
+                        let y = r.center().y + k as f32 * 4.0;
+                        ui.painter().line_segment([pos2(cx - 2.0, y), pos2(cx + 2.0, y)], Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, if hot { 200 } else { 110 })));
+                    }
+                }
+                // 8: доріжка з крапок, бігунок — капсула з крапкою всередині
+                8 => {
+                    let mut y = rail.top();
+                    while y < rail.bottom() {
+                        ui.painter().circle_filled(pos2(cx, y), 1.0, EDGE);
+                        y += 8.0;
+                    }
+                    let r = Rect::from_center_size(pos2(cx, thumb_top + thumb_h / 2.0), vec2(8.0, thumb_h));
+                    ui.painter().rect_filled(r, CornerRadius::same(4), if hot { accent_hover() } else { accent_solid() });
+                    ui.painter().circle_filled(r.center(), 1.8, Color32::WHITE);
+                }
+                // 9: лише коротка риска кольору теми без доріжки; проявляється при наведенні
+                _ => {
+                    let r = Rect::from_center_size(pos2(cx + 2.0, thumb_top + thumb_h / 2.0), vec2(3.0, thumb_h.min(64.0)));
+                    ui.painter().rect_filled(r, CornerRadius::same(2), accent_text().gamma_multiply(if hot { 1.0 } else { 0.35 }));
+                }
+            }
+        }
         let n = (h / 2.0).floor().max(1.0) as usize;
-        let map = self.st.status_map(f, n);
+        let map = if var >= 6 { Vec::new() } else { self.st.status_map(f, n) };
         let col = |c: u8| match c {
             4 => BAD,
             3 => OK.gamma_multiply(0.7),
@@ -3459,36 +3502,38 @@ impl App {
             1 => WARN,
             _ => EDGE,
         };
-        ui.painter().rect_filled(rail.expand2(vec2(1.0, 0.0)), CornerRadius::same(4), over_color(BG, Color32::WHITE, 0.04));
-        if var == 4 {
-            // 4: кожен відрізок 2 px — своїм кольором
-            for (i, c) in map.iter().enumerate() {
-                let y = rail.top() + i as f32 * 2.0;
-                ui.painter().rect_filled(Rect::from_min_size(pos2(rail.left() + 2.0, y), vec2(rail.width() - 4.0, 2.0)), CornerRadius::ZERO, col(*c));
-            }
-        } else {
-            // 5: однакові стани зливаються в суцільні смужки із заокругленням
-            let mut i = 0;
-            while i < map.len() {
-                let mut j = i;
-                while j + 1 < map.len() && map[j + 1] == map[i] {
-                    j += 1;
+        if var < 6 {
+            ui.painter().rect_filled(rail.expand2(vec2(1.0, 0.0)), CornerRadius::same(4), over_color(BG, Color32::WHITE, 0.04));
+            if var == 4 {
+                // 4: кожен відрізок 2 px — своїм кольором
+                for (i, c) in map.iter().enumerate() {
+                    let y = rail.top() + i as f32 * 2.0;
+                    ui.painter().rect_filled(Rect::from_min_size(pos2(rail.left() + 2.0, y), vec2(rail.width() - 4.0, 2.0)), CornerRadius::ZERO, col(*c));
                 }
-                let r = Rect::from_min_max(pos2(rail.left() + 3.0, rail.top() + i as f32 * 2.0), pos2(rail.right() - 3.0, rail.top() + (j + 1) as f32 * 2.0));
-                ui.painter().rect_filled(r, CornerRadius::same(2), col(map[i]));
-                i = j + 1;
+            } else {
+                // 5: однакові стани зливаються в суцільні смужки із заокругленням
+                let mut i = 0;
+                while i < map.len() {
+                    let mut j = i;
+                    while j + 1 < map.len() && map[j + 1] == map[i] {
+                        j += 1;
+                    }
+                    let r = Rect::from_min_max(pos2(rail.left() + 3.0, rail.top() + i as f32 * 2.0), pos2(rail.right() - 3.0, rail.top() + (j + 1) as f32 * 2.0));
+                    ui.painter().rect_filled(r, CornerRadius::same(2), col(map[i]));
+                    i = j + 1;
+                }
             }
-        }
-        // що видно зараз
-        let top = rail.top() + (off / content).clamp(0.0, 1.0) * h;
-        let height = ((view / content).clamp(0.0, 1.0) * h).max(16.0);
-        let win = Rect::from_min_size(pos2(rail.left() - 1.0, top.min(rail.bottom() - height)), vec2(rail.width() + 2.0, height));
-        ui.painter().rect(win, CornerRadius::same(3), Color32::from_rgba_unmultiplied(255, 255, 255, 26), Stroke::new(1.5_f32, TEXT), StrokeKind::Inside);
-        // активний рядок
-        if let Some(p) = cur_pos {
-            let y = rail.top() + p as f32 / total as f32 * h;
-            let tri = vec![pos2(rail.left() - 3.0, y - 4.0), pos2(rail.left() - 3.0, y + 4.0), pos2(rail.left() + 3.0, y)];
-            ui.painter().add(egui::Shape::convex_polygon(tri, accent_text(), Stroke::NONE));
+            // що видно зараз
+            let top = rail.top() + (off / content).clamp(0.0, 1.0) * h;
+            let height = ((view / content).clamp(0.0, 1.0) * h).max(16.0);
+            let win = Rect::from_min_size(pos2(rail.left() - 1.0, top.min(rail.bottom() - height)), vec2(rail.width() + 2.0, height));
+            ui.painter().rect(win, CornerRadius::same(3), Color32::from_rgba_unmultiplied(255, 255, 255, 26), Stroke::new(1.5_f32, TEXT), StrokeKind::Inside);
+            // активний рядок
+            if let Some(p) = cur_pos {
+                let y = rail.top() + p as f32 / total as f32 * h;
+                let tri = vec![pos2(rail.left() - 3.0, y - 4.0), pos2(rail.left() - 3.0, y + 4.0), pos2(rail.left() + 3.0, y)];
+                ui.painter().add(egui::Shape::convex_polygon(tri, accent_text(), Stroke::NONE));
+            }
         }
         let resp = ui.interact(rail.expand2(vec2(6.0, 0.0)), ui.id().with("map-rail"), Sense::click_and_drag());
         if resp.dragged() || resp.clicked() {
@@ -3501,7 +3546,7 @@ impl App {
         if resp.double_clicked() && cur_pos.is_some() {
             self.rows_scroll_to = Some(true);
         }
-        if let Some(p) = resp.hover_pos() {
+        if let Some(p) = resp.hover_pos().filter(|_| var < 6) {
             let t = ((p.y - rail.top()) / h).clamp(0.0, 1.0);
             let row = ((t * total as f32) as usize).min(total - 1) + 1;
             resp.on_hover_text_at_pointer(format!("Рядок {row} з {total}"));

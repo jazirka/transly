@@ -4681,6 +4681,13 @@ fn paint_qa_mark(ui: &egui::Ui, c: egui::Pos2, bad: bool) {
 /// 2 стисла в один рядок із ✕. Шапка: 0 лише статус, 1 статус і знак.
 pub(crate) static QA_VAR: [std::sync::atomic::AtomicU8; 3] = [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(1)];
 
+/// Спосіб підказати про подвійний клік по бігунку (для порівняння на справжньому інтерфейсі): 0 нічого, 1 закладка, 2 приціл, 3 стрілка, 4 бульбашка.
+pub(crate) static HINT_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub(crate) fn hint_var() -> u8 {
+    HINT_VAR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) fn qa_var(i: usize) -> u8 {
     QA_VAR[i].load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -8580,6 +8587,46 @@ mod ui_tests {
         QA_VAR[0].store(0, Relaxed);
         QA_VAR[1].store(0, Relaxed);
         QA_VAR[2].store(1, Relaxed);
+    }
+
+    /// Знімки способів підказати про подвійний клік по бігунку: `TRANSLY_SHOTS=<тека> cargo test -p transly-app hint_variants_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn hint_variants_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-hintvar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=120).map(|i| format!(r#"{{"id":{i},"name":"Hero number {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.focus = true;
+        app.compact_rows = true;
+        app.st.row = Some(20);
+        app.rows_scroll_to = Some(true);
+        let mut h = harness(app);
+        h.run_steps(4);
+        // гортаємо від активного рядка вниз
+        for _ in 0..5 {
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(150.0, 400.0)));
+            h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -500.0), modifiers: Default::default() });
+            h.run_steps(2);
+        }
+        for v in 0..=4u8 {
+            HINT_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
+            h.run_steps(5);
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, 40, 70, 300, 690).to_image().save(out.join(format!("hint-H{v}-idle.png"))).unwrap();
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(334.0, 530.0)));
+            h.run_steps(8);
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, 40, 70, 300, 690).to_image().save(out.join(format!("hint-H{v}-hover.png"))).unwrap();
+        }
+        HINT_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).

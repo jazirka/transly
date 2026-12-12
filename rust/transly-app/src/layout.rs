@@ -148,6 +148,64 @@ pub(crate) fn scroll_fade<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, ui: &
     }
 }
 
+/// Як підказати, що подвійний клік по бігунку повертає до активного рядка (варіанти `HINT_VAR` для порівняння): 1 — закладка на доріжці,
+/// 2 — «приціл» замість ручки, коли активний рядок поза екраном, 3 — стрілка до активного рядка на краю смуги, 4 — бульбашка біля бігунка.
+fn hint_overlay<R>(ui: &mut egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<R>, lo: f32, hi: f32) {
+    let var = crate::hint_var();
+    let inner = out.inner_rect;
+    let content = out.content_size.y;
+    let view = inner.height();
+    if var == 0 || content <= view + 0.5 {
+        return;
+    }
+    let off = out.state.offset.y;
+    let away_up = hi < off;
+    let away_down = lo > off + view;
+    let away = away_up || away_down;
+    let frac = ((lo + hi) / 2.0 / content).clamp(0.0, 1.0);
+    let y_act = inner.top() + frac * view;
+    let t0 = inner.top() + (off / content).clamp(0.0, 1.0) * view;
+    let t1 = inner.top() + ((off + view) / content).clamp(0.0, 1.0) * view;
+    let h = (t1 - t0).max(32.0);
+    let c = ((t0 + t1) / 2.0).clamp(inner.top() + h / 2.0, inner.bottom() - h / 2.0);
+    let cx = inner.right() + crate::theme::THUMB_W / 2.0;
+    let thumb = Rect::from_center_size(pos2(cx, c), vec2(crate::theme::THUMB_W, h));
+    let hot = ui.ctx().input(|i| i.pointer.hover_pos()).is_some_and(|p| thumb.expand2(vec2(10.0, 0.0)).contains(p));
+    let acc = accent_text();
+    match var {
+        // 1: закладка: кольорова мітка на доріжці на місці активного рядка (клік по ній веде туди); коли бігунок далеко — мітка світиться
+        1 => {
+            let a = if away { 1.0 } else { 0.55 };
+            let tri = vec![pos2(cx - 9.0, y_act - 5.0), pos2(cx - 9.0, y_act + 5.0), pos2(cx - 3.0, y_act)];
+            ui.painter().add(egui::Shape::convex_polygon(tri, acc.gamma_multiply(a), Stroke::NONE));
+            ui.painter().line_segment([pos2(cx - 3.0, y_act), pos2(cx + 4.0, y_act)], Stroke::new(2.0_f32, acc.gamma_multiply(a)));
+        }
+        // 2: «приціл» на бігунку замість ручки, поки активний рядок поза екраном
+        2 if away => {
+            ui.painter().rect_filled(Rect::from_center_size(thumb.center(), vec2(16.0, 16.0)), CornerRadius::same(8), BG);
+            icons::paint(ui, Rect::from_center_size(thumb.center(), vec2(14.0, 14.0)), "locate", acc);
+        }
+        // 3: стрілка на краю смуги в бік активного рядка
+        3 if away => {
+            let y = if away_up { inner.top() + 14.0 } else { inner.bottom() - 14.0 };
+            let c = pos2(cx - 1.0, y);
+            ui.painter().circle_filled(c, 11.0, accent_solid());
+            icons::paint_rot(ui, Rect::from_center_size(c, vec2(10.0, 10.0)), "chev", Color32::WHITE, if away_up { std::f32::consts::PI } else { 0.0 });
+        }
+        // 4: бульбашка зліва від бігунка з підказкою й значком подвійного кліку
+        4 if away && hot => {
+            let g = ui.painter().layout_no_wrap("Двічі клікніть — до активного рядка".to_string(), ipw(12.0, 600), TEXT);
+            let r = Rect::from_center_size(pos2(thumb.left() - 14.0 - g.size().x / 2.0 - 14.0, c), vec2(g.size().x + 28.0, 28.0));
+            ui.painter().rect(r, CornerRadius::same(14), PANEL2, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
+            icons::paint(ui, Rect::from_center_size(pos2(r.left() + 15.0, r.center().y), vec2(14.0, 14.0)), "locate", acc);
+            ui.painter().galley(pos2(r.left() + 26.0, r.center().y - g.size().y / 2.0), g, TEXT);
+            let tip = vec![pos2(r.right() - 1.0, c - 5.0), pos2(r.right() - 1.0, c + 5.0), pos2(r.right() + 6.0, c)];
+            ui.painter().add(egui::Shape::convex_polygon(tip, PANEL2, Stroke::NONE));
+        }
+        _ => {}
+    }
+}
+
 /// «До активного рядка»: подвійний клік по смузі прокручування біля правого краю списку (кнопки більше немає). Повертає, чи клікнули двічі.
 /// Смуга реагує лише на клік, тож перетягування самого повзунка прокручування це не заважає.
 pub(crate) fn locate_double_click(ui: &mut egui::Ui, area: Rect, id: &str) -> bool {
@@ -3297,6 +3355,10 @@ impl App {
         ui.allocate_rect(area, Sense::hover());
         if let Some(h) = group_toggle {
             self.st.toggle_group(f, h);
+        }
+        if let Some(p) = cur_pos {
+            let (lo, hi) = if compact { (y_of(p), y_of(p) + SEL_H) } else { (p as f32 * row_h, (p + 1) as f32 * row_h) };
+            hint_overlay(ui, &fade_out, lo, hi);
         }
         // «до активного рядка»: подвійний клік по показнику сторінки (а без нього — по смузі прокручування)
         if cur_pos.is_some() && pages <= 1 && locate_double_click(ui, area, "rows") {

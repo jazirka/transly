@@ -3632,13 +3632,8 @@ impl App {
                         ui.add_space(8.0);
                         dashed_divider(ui, 0.0);
                         ui.add_space(8.0);
-                        let wrap = ui.available_width();
-                        let job = source_job_sized(&cont, &[], 15.0, Some(22.5));
-                        let mut job = job;
-                        job.wrap.max_width = wrap;
-                        let g = ui.fonts(|f| f.layout_job(job));
-                        let (rect, _) = ui.allocate_exact_size(g.size().max(vec2(wrap, 0.0)), Sense::hover());
-                        ui.painter().galley(rect.left_top(), g, SRC_TEXT);
+                        // продовження — теж стандартне поле лише для читання, тож його виділяють так само, як оригінал
+                        self.icon_source(ui, ui.id().with(("cont-label", r)), &cont, &[], (15.0, Some(22.5)));
                     }
                 });
                 let cont_row = self.st.note_continuation(f, r).map(|(p, _, _)| p);

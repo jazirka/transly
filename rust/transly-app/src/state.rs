@@ -3422,6 +3422,16 @@ impl AppState {
         self.words_cache.borrow().pending.is_some()
     }
 
+    /// Чи складаються два рядки з тих самих слів (без урахування регістру): різниця лише в числах, знаках чи кодах.
+    fn same_words(a: &str, b: &str) -> bool {
+        let words = |s: &str| {
+            let mut w: Vec<String> = transly_core::autofill::tokenize(s).into_iter().filter(|t| t.word).map(|t| t.text.to_lowercase()).collect();
+            w.sort();
+            w
+        };
+        words(a) == words(b)
+    }
+
     /// Ремонт збігу з пам'яті: спершу за частинами в дужках («[head]» → «[left arm]»), далі за окремими словами (глосарій, вивчені слова).
     fn repair_match(&self, new_source: &str, old_source: &str, old_target: &str) -> MatchRepair {
         if new_source.trim() == old_source.trim() {
@@ -3449,7 +3459,10 @@ impl AppState {
         let lookup = |w: &str| words.get(w).cloned().or_else(|| learned.get(w).cloned());
         match transly_core::autofill::repair_by_words(new_source, old_source, old_target, &lookup) {
             Some(t) => MatchRepair::Fixed(t),
-            None => MatchRepair::Keep,
+            // ремонт не вдався, а слова в рядках різні (Rifleman → Pillarman): переклад старого рядка був би очевидно хибним, тож підказки немає;
+            // лишається збіг лише тоді, коли рядки відрізняються не словами (числа, розділові знаки, коди, регістр)
+            None if Self::same_words(new_source, old_source) => MatchRepair::Keep,
+            None => MatchRepair::Drop,
         }
     }
 

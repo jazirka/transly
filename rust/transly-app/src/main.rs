@@ -5570,6 +5570,15 @@ mod ui_tests {
         let mut h = harness(app);
         h.run_steps(3);
         assert!(h.query_by_label_contains("Как выглядит быстрая выдержка").is_some(), "продовження в довідковій мові видно в картці довідки");
+        // продовження в картці оригіналу — виділюване поле (клік дає йому фокус), а не намальований текст
+        let cb = h.get_by_label("\"What does fast exposure look like?\"").bounding_box().unwrap();
+        let cp = pos2(cb.x0 as f32 + 20.0, ((cb.y0 + cb.y1) / 2.0) as f32);
+        h.input_mut().events.push(egui::Event::PointerMoved(cp));
+        h.run_steps(2);
+        h.input_mut().events.push(egui::Event::PointerButton { pos: cp, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+        h.input_mut().events.push(egui::Event::PointerButton { pos: cp, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+        h.run_steps(3);
+        assert!(h.ctx.memory(|mm| mm.focused()).is_some(), "продовження можна виділяти: клік дає полю фокус");
         // керування довідковими мовами: смужка «Довідки» ховає й повертає мову, вікно показує список
         h.get_by_label("Довідка RU: сховати").click();
         h.run_steps(3);
@@ -6986,14 +6995,15 @@ mod ui_tests {
         app.st.edit(0, ring, "");
         assert_eq!(app.st.row_view(0, ring).2, RowStatus::Untranslated);
         app.st.begin_frame();
-        // описи інших предметів («Take the hat off», 76 %) — слабка підказка з пам'яті (поріг 70 %), яка далі поступиться кращій
-        assert!(matches!(app.st.ghost_of(0, ring), Some(state::Ghost { from: GhostFrom::Memory(s), .. }) if s < 80));
-        app.st.import_memory("Take the ring off now\tЗніми каблучку зараз");
+        // описи інших предметів («Take the hat off», 76 %) відрізняються іншим словом: їхній переклад був би очевидно хибним, тож підказки нема
+        assert!(app.st.ghost_of(0, ring).is_none(), "інше слово в рядку: підказка з пам'яті не пропонується");
+        // рядок, що відрізняється лише розділовим знаком, — добра підказка
+        app.st.import_memory("Take the ring off.\tЗніми каблучку.");
         app.st.begin_frame();
         let g = app.st.ghost_of(0, ring).expect("примара з пам'яті");
-        assert_eq!(g.text, "Зніми каблучку зараз");
+        assert_eq!(g.text, "Зніми каблучку.");
         let GhostFrom::Memory(score) = g.from else { panic!("{g:?}") };
-        assert!((80..100).contains(&score), "{score}");
+        assert!((80..=100).contains(&score), "{score}");
         assert_eq!(g.label("Items.json"), format!("пам’ять {score} %"));
         // назва предмета («Thing 3») на перекладені описи не схожа: примари нема
         let thing = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Thing 3").unwrap();

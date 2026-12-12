@@ -8618,6 +8618,42 @@ mod ui_tests {
         PAGER_VAR.store(0, Relaxed);
     }
 
+    /// Знімки варіантів смуги гортання на справжньому інтерфейсі: `TRANSLY_SHOTS=<тека> cargo test -p transly-app scrollbar_variants_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn scrollbar_variants_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-scrollvar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=40).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.focus = true;
+        app.st.row = Some(10);
+        let mut h = harness(app);
+        h.run_steps(4);
+        for v in 0..=3u8 {
+            theme::SCROLL_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
+            theme::apply_style(&h.ctx);
+            // у спокої
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
+            h.run_steps(6);
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, 40, 70, 300, 330).to_image().save(out.join(format!("sb-S{v}-idle.png"))).unwrap();
+            // при наведенні на смугу
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(332.0, 200.0)));
+            h.run_steps(6);
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, 40, 70, 300, 330).to_image().save(out.join(format!("sb-S{v}-hover.png"))).unwrap();
+        }
+        theme::SCROLL_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
+        theme::apply_style(&h.ctx);
+    }
+
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).
     #[test]
     fn ukrainian_only_letters_can_be_typed_and_have_glyphs() {

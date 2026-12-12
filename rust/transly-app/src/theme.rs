@@ -288,22 +288,7 @@ pub fn apply_style(ctx: &egui::Context) {
     st.text_styles.insert(TextStyle::Heading, FontId::new(15.0, FontFamily::Proportional));
     st.text_styles.insert(TextStyle::Monospace, FontId::new(11.0, FontFamily::Monospace));
     // єдиний вигляд смуг гортання: тонка смуга, що видна, коли є що гортати, розширюється при наведенні й не накриває вміст (під неї лишається місце)
-    st.spacing.scroll = egui::style::ScrollStyle {
-        floating: true,
-        bar_width: 10.0,
-        handle_min_length: 32.0,
-        bar_inner_margin: 2.0,
-        bar_outer_margin: 0.0,
-        floating_width: 4.0,
-        floating_allocated_width: 6.0,
-        foreground_color: true,
-        dormant_background_opacity: 0.0,
-        active_background_opacity: 0.25,
-        interact_background_opacity: 0.55,
-        dormant_handle_opacity: 0.45,
-        active_handle_opacity: 0.75,
-        interact_handle_opacity: 1.0,
-    };
+    st.spacing.scroll = scroll_style(SCROLL_VAR.load(std::sync::atomic::Ordering::Relaxed));
     // підказки при наведенні з'являються майже одразу (за замовчуванням 0,5 с: здається, що нічого не відбувається)
     st.interaction.tooltip_delay = 0.12;
     ctx.set_style(st);
@@ -345,5 +330,35 @@ mod tests {
         // біле поверх світіння світліше за саме світіння
         let p = egui::pos2(cx, 10.0);
         assert!(over_ground_at(p, 0.07).g() > ground_at(p).g());
+    }
+}
+
+/// Варіант смуг гортання (див. `scroll_style`); 0 — поточний.
+pub static SCROLL_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Вигляд смуг гортання (варіанти для порівняння на справжньому інтерфейсі): 0 — поточна (біла, до 10 px при наведенні), 1 — тонка й м'яка,
+/// 2 — ще тонша, без розширення, 3 — постійна доріжка з бігунком.
+pub fn scroll_style(var: u8) -> egui::style::ScrollStyle {
+    let base = egui::style::ScrollStyle {
+        floating: true,
+        bar_width: 10.0,
+        handle_min_length: 32.0,
+        bar_inner_margin: 2.0,
+        bar_outer_margin: 0.0,
+        floating_width: 4.0,
+        floating_allocated_width: 6.0,
+        foreground_color: true,
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.25,
+        interact_background_opacity: 0.55,
+        dormant_handle_opacity: 0.45,
+        active_handle_opacity: 0.75,
+        interact_handle_opacity: 1.0,
+    };
+    match var {
+        1 => egui::style::ScrollStyle { bar_width: 8.0, handle_min_length: 40.0, dormant_handle_opacity: 0.28, active_handle_opacity: 0.5, interact_handle_opacity: 0.8, active_background_opacity: 0.12, interact_background_opacity: 0.3, ..base },
+        2 => egui::style::ScrollStyle { bar_width: 4.0, floating_width: 3.0, handle_min_length: 40.0, dormant_handle_opacity: 0.25, active_handle_opacity: 0.5, interact_handle_opacity: 0.75, active_background_opacity: 0.0, interact_background_opacity: 0.0, ..base },
+        3 => egui::style::ScrollStyle { floating: false, bar_width: 8.0, handle_min_length: 40.0, dormant_background_opacity: 0.35, active_background_opacity: 0.45, interact_background_opacity: 0.6, dormant_handle_opacity: 0.5, active_handle_opacity: 0.75, interact_handle_opacity: 1.0, ..base },
+        _ => base,
     }
 }

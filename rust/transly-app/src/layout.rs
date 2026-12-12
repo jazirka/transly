@@ -125,8 +125,27 @@ fn mini_icon(ui: &mut egui::Ui, center: egui::Pos2, name: &str, id: &str) -> egu
 }
 
 /// М'який край прокручуваного списку: коли вміст зрізано зверху чи знизу, край гасне в колір тла (замість різкого обрізання рядка).
-pub(crate) fn scroll_fade<R>(_out: &egui::scroll_area::ScrollAreaOutput<R>, _ui: &egui::Ui, _bg: Color32) {
-    // «димку» на краях списків прибрано: рядок, що виходить за край, просто заходить за нього (обрізається по вікну списку, див. `PainterExt::clip_in`)
+pub(crate) fn scroll_fade<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, ui: &egui::Ui, _bg: Color32) {
+    // «димку» на краях списків прибрано: рядок, що виходить за край, просто заходить за нього (як у веб-версії); натомість бігунок смуги гортання
+    // має три риски-«ручку» (скляний бігунок): положення рахується так само, як у egui (відрізок вмісту на висоті видимої частини)
+    let inner = out.inner_rect;
+    let content = out.content_size.y;
+    let view = inner.height();
+    if content <= view + 0.5 || view < 48.0 {
+        return;
+    }
+    let off = out.state.offset.y;
+    let t0 = inner.top() + (off / content).clamp(0.0, 1.0) * view;
+    let t1 = inner.top() + ((off + view) / content).clamp(0.0, 1.0) * view;
+    let c = (t0 + t1) / 2.0;
+    let h = (t1 - t0).max(32.0);
+    let c = c.clamp(inner.top() + h / 2.0, inner.bottom() - h / 2.0);
+    let cx = inner.right() + crate::theme::THUMB_W / 2.0;
+    let p = ui.painter().with_clip_rect(Rect::from_min_max(pos2(inner.right(), inner.top()), pos2(inner.right() + crate::theme::THUMB_W + 2.0, inner.bottom())));
+    for k in -1..=1 {
+        let y = c + k as f32 * 4.0;
+        p.line_segment([pos2(cx - 2.0, y), pos2(cx + 2.0, y)], Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 170)));
+    }
 }
 
 /// «До активного рядка»: подвійний клік по смузі прокручування біля правого краю списку (кнопки більше немає). Повертає, чи клікнули двічі.
@@ -134,7 +153,8 @@ pub(crate) fn scroll_fade<R>(_out: &egui::scroll_area::ScrollAreaOutput<R>, _ui:
 pub(crate) fn locate_double_click(ui: &mut egui::Ui, area: Rect, id: &str) -> bool {
     let strip = Rect::from_min_max(pos2(area.right() - 14.0, area.top()), area.right_bottom());
     let resp = ui.interact(strip, ui.id().with(("locate", id)), Sense::CLICK);
-    resp.double_clicked()
+    // підказка: що робить подвійний клік по смузі (бігунку)
+    resp.on_hover_text("Двічі клікніть: повернутися до активного рядка").double_clicked()
 }
 
 /// Значок рядка бічного списку (22×16, mono 12): однаковий для файлів і сцен. `None` у `label` — трикутник «▶» сцени.
@@ -3186,19 +3206,11 @@ impl App {
         let pages = total.div_ceil(50).max(1);
         // перемикач сторінок плаває над списком: рядки йдуть під нього й м'яко згасають у колір картки (градієнт), а не обрізаються смужкою
         let pager_h = if pages > 1 { 40.0 } else { 0.0 };
-        // смуга-карта (нова) займає окрему колонку 14 px праворуч, тож числа в рядках не накриті
-        let map_rail_on = crate::theme::SCROLL_VAR.load(std::sync::atomic::Ordering::Relaxed) >= 4;
-        let list_rect = if map_rail_on { Rect::from_min_max(area.min, pos2(area.right() - 14.0, area.bottom())) } else { area };
+        let list_rect = area;
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]).drag_to_scroll(false);
         // запит «показати активний рядок» знімається один раз; зсув рахується за тим, як влаштований список (щільний чи повні картки)
         let want_scroll = self.rows_scroll_to.take().unwrap_or(false);
-        if map_rail_on {
-            scroll = scroll.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
-        }
-        if let Some(y) = self.rail_offset.take() {
-            scroll = scroll.vertical_scroll_offset(y);
-        }
         let mut group_toggle: Option<usize> = None;
         let compact = self.compact_rows;
         const C_H: f32 = 44.0;
@@ -3283,14 +3295,11 @@ impl App {
         };
         scroll_fade(&fade_out, &lui, BG);
         ui.allocate_rect(area, Sense::hover());
-        if map_rail_on {
-            self.map_rail(ui, &fade_out, f, total, cur_pos, pager_h);
-        }
         if let Some(h) = group_toggle {
             self.st.toggle_group(f, h);
         }
         // «до активного рядка»: подвійний клік по показнику сторінки (а без нього — по смузі прокручування)
-        if !map_rail_on && cur_pos.is_some() && pages <= 1 && locate_double_click(ui, area, "rows") {
+        if cur_pos.is_some() && pages <= 1 && locate_double_click(ui, area, "rows") {
             self.rows_scroll_to = Some(true);
         }
         // сторінки по 50 рядків: «‹ 13 / 14 ›»
@@ -3317,107 +3326,23 @@ impl App {
             mesh.add_triangle(i + 1, i + 3, i + 2);
         }
         ui.painter().add(egui::Shape::mesh(mesh));
-        let var = crate::pager_var();
         let (page, pages) = (page as i64, pages as i64);
-        let go = |this: &mut Self, page_no: i64| {
-            let pos = ((page_no - 1) * 50).clamp(0, total as i64 - 1).max(0) as usize;
-            this.st.row = this.st.visible_at(f, pos);
-            this.rows_scroll_to = Some(true);
-        };
         let cy = area.bottom() - pager_h / 2.0;
+        // таблетка «‹ 13 / 14 ›» посередині знизу
+        let pill_r = Rect::from_center_size(pos2(area.center().x, cy), vec2(122.0, 31.0));
+        ui.painter().rect_filled(pill_r, CornerRadius::same(16), BG);
+        ui.painter().rect_stroke(pill_r, CornerRadius::same(16), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+        ui.painter().text(pill_r.center(), Align2::CENTER_CENTER, format!("{page} / {pages}"), ip(12.5), TEXT);
         let mut step: Option<i64> = None;
-        let mut goto: Option<i64> = None;
-        let mut locate_zone = Rect::from_center_size(pos2(area.center().x, cy), vec2(56.0, 31.0));
-        // стрілка «‹/›» 24×24 у вказаній точці; повертає -1/1 при кліку
-        let arrow = |ui: &mut egui::Ui, c: egui::Pos2, ic: &str, dir: i64, enabled: bool| -> Option<i64> {
-            let br = Rect::from_center_size(c, vec2(24.0, 24.0));
-            let resp = ui.interact(br, ui.id().with(("pager", dir, var)), Sense::click());
-            if resp.hovered() {
-                ui.painter().rect_filled(br, CornerRadius::same(R2), GHOST_HOVER);
-            }
-            icons::paint(ui, Rect::from_center_size(c, vec2(13.0, 13.0)), ic, if !enabled { DIM } else if resp.hovered() { TEXT } else { MUTE });
-            (resp.clicked() && enabled).then_some(dir)
-        };
-        match var {
-            // 1: повзунок: стрілки по краях, доріжка з бігунком і міткою «13 / 14» над ним; клік чи протягування по доріжці — на сторінку
-            1 => {
-                let (l, r) = (area.left() + 16.0, area.right() - 16.0);
-                step = arrow(ui, pos2(l + 12.0, cy), "left", -1, page > 1).or(arrow(ui, pos2(r - 12.0, cy), "right", 1, page < pages));
-                let track = Rect::from_min_max(pos2(l + 34.0, cy - 12.0), pos2(r - 34.0, cy + 12.0));
-                let tl = pos2(track.left() + 8.0, cy);
-                let tr = pos2(track.right() - 8.0, cy);
-                let frac = if pages > 1 { (page - 1) as f32 / (pages - 1) as f32 } else { 0.0 };
-                let thumb = pos2(tl.x + (tr.x - tl.x) * frac, cy);
-                ui.painter().line_segment([tl, tr], Stroke::new(4.0_f32, TRACK));
-                ui.painter().line_segment([tl, thumb], Stroke::new(4.0_f32, accent_solid()));
-                let resp = ui.interact(track, ui.id().with("pager-scrub"), Sense::click_and_drag());
-                if resp.dragged() || resp.clicked() {
-                    if let Some(p) = resp.interact_pointer_pos() {
-                        let t = ((p.x - tl.x) / (tr.x - tl.x)).clamp(0.0, 1.0);
-                        goto = Some((t * (pages - 1) as f32).round() as i64 + 1);
-                    }
-                }
-                let g = ui.painter().layout_no_wrap(format!("{page} / {pages}"), ipw(11.5, 600), TEXT);
-                let chip = Rect::from_center_size(pos2(thumb.x, cy - 18.0), vec2(g.size().x + 14.0, 18.0));
-                ui.painter().rect(chip, CornerRadius::same(9), PANEL2, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-                ui.painter().galley(pos2(chip.center().x - g.size().x / 2.0, chip.center().y - g.size().y / 2.0), g, TEXT);
-                ui.painter().circle_filled(thumb, 7.0, if resp.hovered() || resp.dragged() { accent_hover() } else { accent_solid() });
-                ui.painter().circle_stroke(thumb, 7.0, Stroke::new(2.0_f32, BG));
-                locate_zone = chip;
-            }
-            // 2: тонка смужка позиції по нижньому краю й дрібний «13 / 14» праворуч; стрілки з'являються при наведенні
-            2 => {
-                let strip = Rect::from_min_max(pos2(area.left() + 6.0, area.bottom() - 6.0), pos2(area.right() - 6.0, area.bottom() - 2.0));
-                ui.painter().rect_filled(strip, CornerRadius::same(2), TRACK);
-                let seg = strip.width() / pages as f32;
-                ui.painter().rect_filled(Rect::from_min_size(pos2(strip.left() + seg * (page - 1) as f32, strip.top()), vec2(seg.max(6.0), strip.height())), CornerRadius::same(2), accent_solid());
-                let g = ui.painter().layout_no_wrap(format!("{page} / {pages}"), ipw(11.5, 600), MUTE);
-                let zone = Rect::from_min_max(pos2(area.center().x - 70.0, area.bottom() - 36.0), pos2(area.center().x + 70.0, area.bottom() - 6.0));
-                let hot = ui.rect_contains_pointer(zone);
-                ui.painter().galley(pos2(zone.center().x - g.size().x / 2.0, zone.center().y - g.size().y / 2.0), g, if hot { TEXT } else { MUTE });
-                if hot {
-                    step = arrow(ui, pos2(zone.left() + 12.0, zone.center().y), "left", -1, page > 1).or(arrow(ui, pos2(zone.right() - 12.0, zone.center().y), "right", 1, page < pages));
-                }
-                locate_zone = Rect::from_center_size(zone.center(), vec2(56.0, 26.0));
-            }
-            // 3: дрібна таблетка «‹ 13 / 14 ›» у правому нижньому куті (не посеред списку)
-            3 => {
-                let r = Rect::from_center_size(pos2(area.right() - 62.0, cy), vec2(104.0, 26.0));
-                ui.painter().rect(r, CornerRadius::same(13), BG, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, format!("{page} / {pages}"), ipw(11.5, 600), TEXT);
-                step = arrow(ui, pos2(r.left() + 16.0, r.center().y), "left", -1, page > 1).or(arrow(ui, pos2(r.right() - 16.0, r.center().y), "right", 1, page < pages));
-                locate_zone = Rect::from_center_size(r.center(), vec2(40.0, 26.0));
-            }
-            // 4: карта сторінок: риски по ширині, поточна — кольору теми й вища; клік по рисці — на цю сторінку
-            4 => {
-                let n = pages.min(24) as usize;
-                let w = (area.width() - 32.0).min(24.0 * 12.0);
-                let x0 = area.center().x - w / 2.0;
-                let step_w = w / n as f32;
-                for i in 0..n {
-                    let pg = i as i64 + 1;
-                    let cur = pg == page;
-                    let r = Rect::from_min_size(pos2(x0 + step_w * i as f32, cy - 8.0), vec2(step_w, 16.0));
-                    let resp = ui.interact(r, ui.id().with(("pager-tick", i)), Sense::click());
-                    let h = if cur { 14.0 } else if resp.hovered() { 11.0 } else { 7.0 };
-                    ui.painter().rect_filled(Rect::from_center_size(r.center(), vec2((step_w * 0.55).max(2.0), h)), CornerRadius::same(2), if cur { accent_solid() } else if resp.hovered() { TEXT } else { EDGE });
-                    if resp.on_hover_text(format!("Сторінка {pg}")).clicked() {
-                        goto = Some(pg);
-                    }
-                }
-                let g = ui.painter().layout_no_wrap(format!("{page} / {pages}"), ipw(11.5, 600), MUTE);
-                ui.painter().galley(pos2(area.center().x - g.size().x / 2.0, cy + 10.0), g, MUTE);
-                locate_zone = Rect::from_center_size(pos2(area.center().x, cy + 16.0), vec2(56.0, 14.0));
-            }
-            // 0: таблетка «‹ 13 / 14 ›» посередині знизу (як було)
-            _ => {
-                let pill_r = Rect::from_center_size(pos2(area.center().x, cy), vec2(122.0, 31.0));
-                ui.painter().rect_filled(pill_r, CornerRadius::same(16), BG);
-                ui.painter().rect_stroke(pill_r, CornerRadius::same(16), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-                ui.painter().text(pill_r.center(), Align2::CENTER_CENTER, format!("{page} / {pages}"), ip(12.5), TEXT);
-                step = arrow(ui, pill_r.center() + vec2(-42.0, 0.0), "left", -1, true).or(arrow(ui, pill_r.center() + vec2(42.0, 0.0), "right", 1, true));
+        for (dx, ic, dir) in [(-42.0_f32, "left", -1i64), (42.0, "right", 1)] {
+            let br = Rect::from_center_size(pill_r.center() + vec2(dx, 0.0), vec2(24.0, 24.0));
+            let resp = ui.interact(br, ui.id().with(("pager", dir)), Sense::click());
+            icons::paint(ui, Rect::from_center_size(br.center(), vec2(13.0, 13.0)), ic, if resp.hovered() { TEXT } else { MUTE });
+            if resp.clicked() {
+                step = Some(dir);
             }
         }
+        let locate_zone = Rect::from_center_size(pill_r.center(), vec2(56.0, 31.0));
         // подвійний клік по номеру сторінки повертає до активного рядка
         let mid = ui.interact(locate_zone, ui.id().with("pager-locate"), Sense::CLICK);
         mid.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Сторінка: двічі клікніть, щоб повернутися до активного рядка"));
@@ -3426,130 +3351,10 @@ impl App {
         }
         if let Some(dir) = step {
             if total > 0 {
-                go(self, page + dir);
+                let pos = (((page + dir - 1) * 50).clamp(0, total as i64 - 1)) as usize;
+                self.st.row = self.st.visible_at(f, pos);
+                self.rows_scroll_to = Some(true);
             }
-        }
-        if let Some(p) = goto {
-            if total > 0 {
-                go(self, p);
-            }
-        }
-    }
-
-    /// Смуга прокручування-карта (нова): замість звичайної смуги вузька колонка по правому краю списку показує весь файл: кольорові відрізки — стан рядків
-    /// (вичитано, надіслано, чернетка, без перекладу, помилка), рамка — що видно зараз, мітка ліворуч — активний рядок. Клік і перетягування
-    /// гортають, підказка біля вказівника каже, який це рядок, подвійний клік повертає до активного рядка.
-    fn map_rail(&mut self, ui: &mut egui::Ui, out: &egui::scroll_area::ScrollAreaOutput<()>, f: usize, total: usize, cur_pos: Option<usize>, pager_h: f32) {
-        let var = crate::theme::SCROLL_VAR.load(std::sync::atomic::Ordering::Relaxed);
-        let inner = out.inner_rect;
-        let rail = Rect::from_min_max(pos2(inner.right() + 3.0, inner.top() + 6.0), pos2(inner.right() + 11.0, inner.bottom() - 6.0 - pager_h));
-        if rail.height() < 40.0 || total == 0 {
-            return;
-        }
-        let content = out.content_size.y.max(1.0);
-        let view = inner.height();
-        let off = out.state.offset.y;
-        let h = rail.height();
-        let hot_zone = rail.expand2(vec2(6.0, 0.0));
-        let dragging = ui.ctx().dragged_id() == Some(ui.id().with("map-rail"));
-        let hot = dragging || ui.rect_contains_pointer(hot_zone);
-        let thumb_h = ((view / content).clamp(0.0, 1.0) * h).max(28.0);
-        let thumb_top = (rail.top() + (off / content).clamp(0.0, 1.0) * h).min(rail.bottom() - thumb_h);
-        let cx = rail.center().x;
-        if var >= 6 {
-            // лише вигляд бігунка (без карти): справжня смуга прокручування, перемальована
-            match var {
-                // 6: тонка пігулка кольору теми з м'яким сяйвом, при наведенні товщає
-                6 => {
-                    let w = if hot { 8.0 } else { 4.0 };
-                    let r = Rect::from_center_size(pos2(cx, thumb_top + thumb_h / 2.0), vec2(w, thumb_h));
-                    ui.painter().rect_filled(r.expand(3.0), CornerRadius::same(7), accent().gamma_multiply(if hot { 0.28 } else { 0.14 }));
-                    ui.painter().rect_filled(r, CornerRadius::same(4), if hot { accent_text() } else { accent_solid() });
-                }
-                // 7: скляний бігунок із трьома рисками-«ручкою»
-                7 => {
-                    let r = Rect::from_center_size(pos2(cx, thumb_top + thumb_h / 2.0), vec2(8.0, thumb_h));
-                    ui.painter().rect(r, CornerRadius::same(4), Color32::from_rgba_unmultiplied(255, 255, 255, if hot { 70 } else { 38 }), Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, if hot { 120 } else { 60 })), StrokeKind::Inside);
-                    for k in -1..=1 {
-                        let y = r.center().y + k as f32 * 4.0;
-                        ui.painter().line_segment([pos2(cx - 2.0, y), pos2(cx + 2.0, y)], Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, if hot { 200 } else { 110 })));
-                    }
-                }
-                // 8: доріжка з крапок, бігунок — капсула з крапкою всередині
-                8 => {
-                    let mut y = rail.top();
-                    while y < rail.bottom() {
-                        ui.painter().circle_filled(pos2(cx, y), 1.0, EDGE);
-                        y += 8.0;
-                    }
-                    let r = Rect::from_center_size(pos2(cx, thumb_top + thumb_h / 2.0), vec2(8.0, thumb_h));
-                    ui.painter().rect_filled(r, CornerRadius::same(4), if hot { accent_hover() } else { accent_solid() });
-                    ui.painter().circle_filled(r.center(), 1.8, Color32::WHITE);
-                }
-                // 9: лише коротка риска кольору теми без доріжки; проявляється при наведенні
-                _ => {
-                    let r = Rect::from_center_size(pos2(cx + 2.0, thumb_top + thumb_h / 2.0), vec2(3.0, thumb_h.min(64.0)));
-                    ui.painter().rect_filled(r, CornerRadius::same(2), accent_text().gamma_multiply(if hot { 1.0 } else { 0.35 }));
-                }
-            }
-        }
-        let n = (h / 2.0).floor().max(1.0) as usize;
-        let map = if var >= 6 { Vec::new() } else { self.st.status_map(f, n) };
-        let col = |c: u8| match c {
-            4 => BAD,
-            3 => OK.gamma_multiply(0.7),
-            2 => INFO,
-            1 => WARN,
-            _ => EDGE,
-        };
-        if var < 6 {
-            ui.painter().rect_filled(rail.expand2(vec2(1.0, 0.0)), CornerRadius::same(4), over_color(BG, Color32::WHITE, 0.04));
-            if var == 4 {
-                // 4: кожен відрізок 2 px — своїм кольором
-                for (i, c) in map.iter().enumerate() {
-                    let y = rail.top() + i as f32 * 2.0;
-                    ui.painter().rect_filled(Rect::from_min_size(pos2(rail.left() + 2.0, y), vec2(rail.width() - 4.0, 2.0)), CornerRadius::ZERO, col(*c));
-                }
-            } else {
-                // 5: однакові стани зливаються в суцільні смужки із заокругленням
-                let mut i = 0;
-                while i < map.len() {
-                    let mut j = i;
-                    while j + 1 < map.len() && map[j + 1] == map[i] {
-                        j += 1;
-                    }
-                    let r = Rect::from_min_max(pos2(rail.left() + 3.0, rail.top() + i as f32 * 2.0), pos2(rail.right() - 3.0, rail.top() + (j + 1) as f32 * 2.0));
-                    ui.painter().rect_filled(r, CornerRadius::same(2), col(map[i]));
-                    i = j + 1;
-                }
-            }
-            // що видно зараз
-            let top = rail.top() + (off / content).clamp(0.0, 1.0) * h;
-            let height = ((view / content).clamp(0.0, 1.0) * h).max(16.0);
-            let win = Rect::from_min_size(pos2(rail.left() - 1.0, top.min(rail.bottom() - height)), vec2(rail.width() + 2.0, height));
-            ui.painter().rect(win, CornerRadius::same(3), Color32::from_rgba_unmultiplied(255, 255, 255, 26), Stroke::new(1.5_f32, TEXT), StrokeKind::Inside);
-            // активний рядок
-            if let Some(p) = cur_pos {
-                let y = rail.top() + p as f32 / total as f32 * h;
-                let tri = vec![pos2(rail.left() - 3.0, y - 4.0), pos2(rail.left() - 3.0, y + 4.0), pos2(rail.left() + 3.0, y)];
-                ui.painter().add(egui::Shape::convex_polygon(tri, accent_text(), Stroke::NONE));
-            }
-        }
-        let resp = ui.interact(rail.expand2(vec2(6.0, 0.0)), ui.id().with("map-rail"), Sense::click_and_drag());
-        if resp.dragged() || resp.clicked() {
-            if let Some(p) = resp.interact_pointer_pos() {
-                let t = ((p.y - rail.top()) / h).clamp(0.0, 1.0);
-                self.rail_offset = Some((t * content - view / 2.0).clamp(0.0, (content - view).max(0.0)));
-                ui.ctx().request_repaint();
-            }
-        }
-        if resp.double_clicked() && cur_pos.is_some() {
-            self.rows_scroll_to = Some(true);
-        }
-        if let Some(p) = resp.hover_pos().filter(|_| var < 6) {
-            let t = ((p.y - rail.top()) / h).clamp(0.0, 1.0);
-            let row = ((t * total as f32) as usize).min(total - 1) + 1;
-            resp.on_hover_text_at_pointer(format!("Рядок {row} з {total}"));
         }
     }
 

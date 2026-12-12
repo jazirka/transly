@@ -231,8 +231,6 @@ struct App {
     gl_del: Option<String>,
     gl_mem_asked: bool,
     rows_scroll_to: Option<bool>,
-    /// Зсув списку, заданий смугою-картою (перетягування по ній): застосовується в наступному кадрі.
-    rail_offset: Option<f32>,
     /// Виділення рядків таблиці протягуванням по номерах і рядок, від якого тягне Shift; куди прокрутити таблицю, поки вказівник біля краю.
     drag_sel: Option<layout::DragSel>,
     sel_last: Option<usize>,
@@ -557,7 +555,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, rail_offset: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -4683,13 +4681,6 @@ fn paint_qa_mark(ui: &egui::Ui, c: egui::Pos2, bad: bool) {
 /// 2 стисла в один рядок із ✕. Шапка: 0 лише статус, 1 статус і знак.
 pub(crate) static QA_VAR: [std::sync::atomic::AtomicU8; 3] = [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(1)];
 
-/// Варіант перемикача сторінок для порівняння на справжньому інтерфейсі: 0 таблетка посередині (як було), 1 повзунок, 2 тонка смужка, 3 дрібна таблетка в куті, 4 карта сторінок.
-pub(crate) static PAGER_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-
-pub(crate) fn pager_var() -> u8 {
-    PAGER_VAR.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 pub(crate) fn qa_var(i: usize) -> u8 {
     QA_VAR[i].load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -8591,159 +8582,6 @@ mod ui_tests {
         QA_VAR[2].store(1, Relaxed);
     }
 
-    /// Знімки варіантів перемикача сторінок на справжньому інтерфейсі: `TRANSLY_SHOTS=<тека> cargo test -p transly-app pager_variants_shots -- --ignored`.
-    #[test]
-    #[ignore]
-    fn pager_variants_shots() {
-        use std::sync::atomic::Ordering::Relaxed;
-        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
-        std::fs::create_dir_all(&out).unwrap();
-        let base = std::env::temp_dir().join(format!("transly-ui-pagervar-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let data = base.join("MyGame").join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let items: Vec<String> = (1..=700).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
-        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
-        let mut app = App::default();
-        app.st.open_game(&data).unwrap();
-        app.focus = true;
-        app.st.row = Some(640);
-        app.rows_scroll_to = Some(true);
-        let mut h = harness(app);
-        h.run_steps(4);
-        for v in 0..=4u8 {
-            PAGER_VAR.store(v, Relaxed);
-            h.run_steps(3);
-            let img = h.render().unwrap();
-            image::imageops::crop_imm(&img, 40, 560, 300, 210).to_image().save(out.join(format!("pg-P{v}.png"))).unwrap();
-        }
-        PAGER_VAR.store(0, Relaxed);
-    }
-
-    /// Знімки варіантів смуги гортання на справжньому інтерфейсі: `TRANSLY_SHOTS=<тека> cargo test -p transly-app scrollbar_variants_shots -- --ignored`.
-    #[test]
-    #[ignore]
-    fn scrollbar_variants_shots() {
-        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
-        std::fs::create_dir_all(&out).unwrap();
-        let base = std::env::temp_dir().join(format!("transly-ui-scrollvar-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let data = base.join("MyGame").join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let items: Vec<String> = (1..=40).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
-        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
-        let mut app = App::default();
-        app.st.open_game(&data).unwrap();
-        app.focus = true;
-        app.st.row = Some(10);
-        let mut h = harness(app);
-        h.run_steps(4);
-        for v in 0..=3u8 {
-            theme::SCROLL_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
-            theme::apply_style(&h.ctx);
-            // у спокої
-            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
-            h.run_steps(6);
-            let img = h.render().unwrap();
-            image::imageops::crop_imm(&img, 40, 70, 300, 330).to_image().save(out.join(format!("sb-S{v}-idle.png"))).unwrap();
-            // при наведенні на смугу
-            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(332.0, 200.0)));
-            h.run_steps(6);
-            let img = h.render().unwrap();
-            image::imageops::crop_imm(&img, 40, 70, 300, 330).to_image().save(out.join(format!("sb-S{v}-hover.png"))).unwrap();
-        }
-        theme::SCROLL_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
-        theme::apply_style(&h.ctx);
-    }
-
-    /// Знімки смуги-карти на справжньому інтерфейсі: `TRANSLY_SHOTS=<тека> cargo test -p transly-app map_rail_shots -- --ignored`.
-    #[test]
-    #[ignore]
-    fn map_rail_shots() {
-        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
-        std::fs::create_dir_all(&out).unwrap();
-        let base = std::env::temp_dir().join(format!("transly-ui-maprail-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let data = base.join("MyGame").join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let items: Vec<String> = (1..=120).map(|i| format!(r#"{{"id":{i},"name":"Hero number {i}","nickname":"","profile":"","note":""}}"#)).collect();
-        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
-        let mut app = App::default();
-        app.st.open_game(&data).unwrap();
-        let n = app.st.row_count(0);
-        for r in 0..n {
-            let t = format!("Герой {r}");
-            match r {
-                0..=44 => {
-                    app.st.submit(0, r, &t).unwrap();
-                    app.st.approve_row(0, r).unwrap();
-                }
-                45..=74 => app.st.submit(0, r, &t).unwrap(),
-                75..=88 => app.st.edit(0, r, &t),
-                // кілька помилок QA: переклад із зайвим керівним кодом
-                95 | 96 | 101 => app.st.edit(0, r, "\\C[2]Герой"),
-                _ => {}
-            }
-        }
-        app.focus = true;
-        app.compact_rows = true;
-        app.st.row = Some(60);
-        app.rows_scroll_to = Some(true);
-        let mut h = harness(app);
-        h.run_steps(4);
-        for v in [0u8, 4, 5] {
-            theme::SCROLL_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
-            theme::apply_style(&h.ctx);
-            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
-            h.run_steps(5);
-            let img = h.render().unwrap();
-            image::imageops::crop_imm(&img, 40, 40, 300, 740).to_image().save(out.join(format!("rail-S{v}.png"))).unwrap();
-        }
-        // при наведенні: підказка «Рядок N з M»
-        theme::SCROLL_VAR.store(4, std::sync::atomic::Ordering::Relaxed);
-        theme::apply_style(&h.ctx);
-        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(329.0, 520.0)));
-        h.run_steps(8);
-        let img = h.render().unwrap();
-        image::imageops::crop_imm(&img, 40, 40, 400, 740).to_image().save(out.join("rail-S4-hover.png")).unwrap();
-        theme::SCROLL_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
-        theme::apply_style(&h.ctx);
-    }
-
-    /// Знімки нових бігунків смуги прокручування: `TRANSLY_SHOTS=<тека> cargo test -p transly-app thumb_variants_shots -- --ignored`.
-    #[test]
-    #[ignore]
-    fn thumb_variants_shots() {
-        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
-        std::fs::create_dir_all(&out).unwrap();
-        let base = std::env::temp_dir().join(format!("transly-ui-thumbvar-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let data = base.join("MyGame").join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        let items: Vec<String> = (1..=120).map(|i| format!(r#"{{"id":{i},"name":"Hero number {i}","nickname":"","profile":"","note":""}}"#)).collect();
-        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
-        let mut app = App::default();
-        app.st.open_game(&data).unwrap();
-        app.focus = true;
-        app.compact_rows = true;
-        app.st.row = Some(60);
-        app.rows_scroll_to = Some(true);
-        let mut h = harness(app);
-        h.run_steps(4);
-        for v in [0u8, 6, 7, 8, 9] {
-            theme::SCROLL_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
-            theme::apply_style(&h.ctx);
-            for (name, p) in [("idle", egui::pos2(700.0, 500.0)), ("hover", egui::pos2(332.0, 420.0))] {
-                h.input_mut().events.push(egui::Event::PointerMoved(p));
-                h.run_steps(6);
-                let img = h.render().unwrap();
-                image::imageops::crop_imm(&img, 230, 80, 120, 680).to_image().save(out.join(format!("thumb-S{v}-{name}.png"))).unwrap();
-            }
-        }
-        theme::SCROLL_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
-        theme::apply_style(&h.ctx);
-    }
-
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).
     #[test]
     fn ukrainian_only_letters_can_be_typed_and_have_glyphs() {
@@ -9165,6 +9003,10 @@ mod ui_tests {
             h.render().unwrap().save(dir.join("30-locate.png")).unwrap();
         }
         assert!(h.query_by_label_contains("Hero 1 —").is_none(), "активний рядок поза екраном");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("60-scroll-thumb.png")).unwrap();
+        }
         // подвійний клік по смузі прокручування списку повертає до активного рядка (кнопки «до активного» більше немає)
         double_click_at(&mut h, egui::pos2(331.0, 400.0));
         assert!(h.query_by_label_contains("Hero 1 —").is_some(), "активний рядок знову видно");

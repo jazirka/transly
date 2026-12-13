@@ -8485,7 +8485,7 @@ mod ui_tests {
         app.rows_scroll_to = Some(true);
         let mut h = harness(app);
         h.run_steps(4);
-        for (k, (fh, fm)) in [(0u32, 0u32), (14, 100), (22, 100), (34, 100)].into_iter().enumerate() {
+        for (k, (fh, fm)) in [(0u32, 0u32), (36, 85), (56, 92), (76, 96)].into_iter().enumerate() {
             layout::set_pager_fade(fh, fm);
             h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
             h.run_steps(8);
@@ -8493,7 +8493,7 @@ mod ui_tests {
             image::imageops::crop_imm(&img, 40, 560, 300, 215).to_image().save(out.join(format!("fade-{k}.png"))).unwrap();
             if k == 0 { img.save(out.join("full.png")).unwrap(); }
         }
-        layout::set_pager_fade(0, 0);
+        layout::set_pager_fade(56, 92);
     }
 
     /// «Не питати» під порадою QA ховає цю пораду в усіх рядках проєкту, а «Лишити так» — лише в цьому рядку.
@@ -9224,9 +9224,9 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Бігунок смуги прокручування не заходить у смужку перемикача сторінок (раніше при кінці списку налазив на таблетку й градієнт).
+    /// Затінення біля перемикача сторінок не перекриває бігунок смуги прокручування: колір бігунка внизу той самий, що вище.
     #[test]
-    fn the_scroll_thumb_stays_above_the_pager_strip() {
+    fn the_pager_fade_does_not_cover_the_scroll_thumb() {
         let base = std::env::temp_dir().join(format!("transly-ui-thumbpager-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let data = base.join("MyGame").join("data");
@@ -9247,16 +9247,13 @@ mod ui_tests {
         }
         h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
         h.run_steps(14);
-        let pg = h.get_by_label("Сторінка: двічі клікніть, щоб повернутися до активного рядка").bounding_box().unwrap();
         let img = h.render().unwrap();
-        let (cy, left_edge) = (((pg.y0 + pg.y1) / 2.0) as u32, 325u32);
-        // смужка перемикача: праворуч від таблетки (колонка смуги прокручування) має бути суцільний фон картки
-        let reference = *img.get_pixel(300, cy);
-        for y in cy - 14..cy + 6 {
-            for x in left_edge..334 {
-                assert_eq!(*img.get_pixel(x, y), reference, "у смужці перемикача на ({x},{y}) щось намальовано");
-            }
-        }
+        // бігунок: колонка x≈334 (тонкий бігунок у спокої), видно світліші пікселі (r > 100); беремо його нижній край
+        let ys: Vec<u32> = (80..770u32).filter(|y| img.get_pixel(334, *y)[0] > 100).collect();
+        assert!(!ys.is_empty(), "бігунок видно");
+        let bottom = *ys.last().unwrap();
+        assert!(bottom > 700, "бігунок унизу списку: {bottom}");
+        assert_eq!(*img.get_pixel(334, bottom - 4), *img.get_pixel(334, bottom - 12), "біля перемикача бігунок не затемнено");
         let _ = std::fs::remove_dir_all(&base);
     }
 

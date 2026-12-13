@@ -72,7 +72,7 @@ pub(crate) fn scroll_to_span(top: f32, bottom: f32, off: f32, vh: f32) -> Option
 }
 
 /// Затінення біля перемикача сторінок: (висота в px, найбільша непрозорість 0..1). Для знімків-порівнянь його можна підмінити.
-static PAGER_FADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PAGER_FADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new((56u64 << 32) | 92);
 
 pub(crate) fn pager_fade() -> (f32, f32) {
     let v = PAGER_FADE.load(std::sync::atomic::Ordering::Relaxed);
@@ -3381,7 +3381,8 @@ impl App {
         // перемикач сторінок плаває над списком: рядки йдуть під нього й м'яко згасають у колір картки (градієнт), а не обрізаються смужкою
         let pager_h = if pages > 1 { 40.0 } else { 0.0 };
         // список закінчується над смужкою перемикача: бігунок смуги прокручування не заходить під таблетку й градієнт
-        let list_rect = Rect::from_min_max(area.min, pos2(area.right(), area.bottom() - pager_h));
+        // рядки йдуть до самого низу картки й м'яко розчиняються під перемикачем (затінення), а не обриваються над окремою смужкою
+        let list_rect = area;
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]).drag_to_scroll(false);
         // запит «показати активний рядок» знімається один раз; зсув рахується за тим, як влаштований список (щільний чи повні картки)
@@ -3396,7 +3397,7 @@ impl App {
         // активний рядок виходить приблизно на середину видимої частини
         let lead_rows = ((self.page_rows as f32) / 2.0 - 0.5).max(1.0);
         // коли є смуга прокручування, картки не заходять під неї: від краю картки до бігунка стільки ж (3), скільки від бігунка до межі, — тож справа 3 + 8 + 3
-        let content_h = if compact { total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 } + 6.0 } else { total as f32 * row_h };
+        let content_h = if compact { total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 } + 6.0 + pager_h } else { total as f32 * row_h };
         let right_gap = if content_h > list_rect.height() { 14.0_f32 } else { 6.0 };
         // куди треба прокрутити, щоб активний рядок опинився приблизно посередині
         let target = cur_pos.map(|p| if compact { (y_of(p) - lead_rows * C_H).max(0.0) } else { (p as f32 * row_h - lead_rows * row_h).max(0.0) });
@@ -3430,7 +3431,7 @@ impl App {
                 let origin = ui.cursor().min;
                 let w = ui.available_width();
                 self.page_rows = ((vp.height() / C_H) as usize).max(3);
-                ui.set_min_height(total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 } + 6.0);
+                ui.set_min_height(total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 } + 6.0 + pager_h);
                 let mut first = (vp.min.y / SEL_H) as usize;
                 while first < total && y_of(first) + if Some(first) == cur_pos { SEL_H } else { C_H } < vp.min.y {
                     first += 1;

@@ -81,6 +81,11 @@ fn collect(ctx: &egui::Context) -> Vec<(String, Vec<Item>)> {
     res
 }
 
+/// Таблетка перемикача сторінок («‹ 1 / 3 ›», 122×31): рядки списку навмисно йдуть під неї й розчиняються затіненням, тому зіткненням це не вважається.
+fn pager_pill(items: &[Item]) -> Option<Rect> {
+    items.iter().find(|i| matches!(i.kind, Kind::Fill(_)) && (i.vis.width() - 122.0).abs() < 1.0 && (i.vis.height() - 31.0).abs() < 1.0).map(|i| i.vis)
+}
+
 fn area(r: Rect) -> f32 {
     r.width().max(0.0) * r.height().max(0.0)
 }
@@ -99,6 +104,7 @@ fn analyze(layers: &[(String, Vec<Item>)], screen: Rect, state: &str, found: &mu
         // фонові смуги й картки на пів вікна не беремо: вони накривають усе й нічого не означають
         let big = |r: Rect| area(r) > 0.35 * area(screen);
         let n = items.len().min(2500);
+        let pill = pager_pill(items);
         for i in 0..n {
             let a = &items[i];
             // 5. виліт за вікно (з допуском на тінь і рамки)
@@ -114,6 +120,9 @@ fn analyze(layers: &[(String, Vec<Item>)], screen: Rect, state: &str, found: &mu
             for b in items.iter().take(n).skip(i + 1) {
                 let inter = a.vis.intersect(b.vis);
                 if inter.width() <= 0.0 || inter.height() <= 0.0 {
+                    continue;
+                }
+                if pill.is_some_and(|p| p.intersects(a.vis) || p.intersects(b.vis)) {
                     continue;
                 }
                 match (&a.kind, &b.kind) {
@@ -179,8 +188,12 @@ fn covered_frac(items: &[Item], i: usize) -> f32 {
 /// Напис, який зверху частково закрито непрозорими заливками (разом): видно лише шматок літер.
 fn covered_text(layers: &[(String, Vec<Item>)], screen: Rect, state: &str, found: &mut BTreeSet<String>) {
     for (_, items) in layers {
+        let pill = pager_pill(items);
         for (i, t) in items.iter().enumerate() {
             let Kind::Text(txt) = &t.kind else { continue };
+            if pill.is_some_and(|p| p.intersects(t.vis)) {
+                continue;
+            }
             let covers: Vec<Rect> = items[i + 1..].iter().filter(|f| matches!(f.kind, Kind::Fill(a) if a >= 200) && area(f.vis) < 0.35 * area(screen) && f.vis.intersects(t.vis)).map(|f| f.vis).collect();
             if covers.is_empty() {
                 continue;

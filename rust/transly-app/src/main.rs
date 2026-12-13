@@ -1113,6 +1113,58 @@ fn inbox_item(ui: &mut egui::Ui, icon: Option<&str>, title: &str, sub: &str) -> 
     resp
 }
 
+/// Вигляд головних меню (для порівняння на справжньому інтерфейсі): 0 — як було, 1 — скорочені (без дублів) у тому самому вигляді,
+/// 2 — скорочені з розділами, значками й поясненнями під назвою.
+pub(crate) static MENU_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub(crate) fn menu_var() -> u8 {
+    MENU_VAR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Пункт меню в одному з двох виглядів: простий (`mi`) чи багатий (значок, назва, пояснення під нею, сполучення клавіш справа).
+fn menu_item(ui: &mut egui::Ui, fancy: bool, icon: &str, title: &str, sub: &str, key: &str, enabled: bool) -> egui::Response {
+    if !fancy {
+        return mi(ui, if key.is_empty() { title.to_string() } else { format!("{title}  ({key})") }, enabled);
+    }
+    let w = ui.available_width();
+    let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), if enabled { TEXT } else { DIM }, w - 20.0 - 24.0 - 56.0);
+    let sg = (!sub.is_empty()).then(|| ui.painter().layout(sub.to_string(), ip(12.0), MUTE, w - 20.0 - 24.0));
+    let title_h = tg.size().y.max(16.0);
+    let sub_h = sg.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 8.0 + title_h + sub_h + 8.0), if enabled { Sense::click() } else { Sense::hover() });
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, title));
+    if enabled && resp.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.07));
+    }
+    let top = rect.top() + 8.0;
+    if !icon.is_empty() {
+        icons::paint(ui, Rect::from_min_size(pos2(rect.left() + 10.0, top + (title_h - 16.0) / 2.0), vec2(16.0, 16.0)), icon, if enabled { MUTE } else { DIM });
+    }
+    ui.painter().galley(pos2(rect.left() + 10.0 + 24.0, top + (title_h - tg.size().y) / 2.0), tg, TEXT);
+    if let Some(g) = sg {
+        ui.painter().galley(pos2(rect.left() + 10.0 + 24.0, top + title_h + 2.0), g, MUTE);
+    }
+    if !key.is_empty() {
+        let kg = ui.painter().layout_no_wrap(key.to_string(), mp(11.0), MUTE);
+        let kr = Rect::from_min_size(pos2(rect.right() - 12.0 - kg.size().x - 10.0, top + (title_h - 18.0) / 2.0), vec2(kg.size().x + 10.0, 18.0));
+        ui.painter().rect(kr, CornerRadius::same(R1), PANEL2, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+        ui.painter().galley(pos2(kr.left() + 5.0, kr.center().y - kg.size().y / 2.0), kg, MUTE);
+    }
+    resp
+}
+
+/// Розділ меню: у багатому вигляді — приглушений заголовок, у простому — лише лінія між групами.
+fn menu_group(ui: &mut egui::Ui, fancy: bool, first: bool, title: &str) {
+    if fancy {
+        if !first {
+            menu_sep(ui);
+        }
+        inbox_head(ui, title);
+    } else if !first {
+        menu_sep(ui);
+    }
+}
+
 /// Вигляд випадних меню, як `.mdd`/`.mi` у вебі: ширина від 260, пункти без проміжків, наведення — біле 7 %, без рамок і заливки.
 pub(crate) fn menu_style(ui: &mut egui::Ui) {
     ui.set_min_width(260.0);
@@ -1880,6 +1932,9 @@ impl App {
 
     fn menu_file(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
+        if menu_var() > 0 {
+            return self.menu_file2(ui, menu_var() == 2);
+        }
         if self.update_ready() {
             let busy = self.upd.rx.is_some();
             let (label, tip) = if self.update_downloaded() {
@@ -2370,6 +2425,9 @@ impl App {
 
     fn menu_view(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
+        if menu_var() > 0 {
+            return self.menu_view2(ui, menu_var() == 2);
+        }
             // три режими (ті самі назви, що в шапці полотна); поточний — недоступний пункт з позначкою
             let cur_mode = if self.scene_mode { 2 } else { usize::from(self.focus) };
             for (i, label) in ["Таблиця  (F1)", "Редагування  (F2)", "Сцена  (F3)"].into_iter().enumerate() {
@@ -2423,6 +2481,9 @@ impl App {
 
     fn menu_tools(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
+        if menu_var() > 0 {
+            return self.menu_tools2(ui, menu_var() == 2);
+        }
             if mi(ui, "Глосарій…  (F4)", self.st.is_open()).clicked() {
                 self.lex_open = true;
                 ui.close_menu();
@@ -2485,6 +2546,158 @@ impl App {
                 self.act_plugins();
                 ui.close_menu();
             }
+    }
+
+    /// Меню «Файл» (скорочене): лише дії з файлами гри й проєкту; налаштування, імпорт, довідкові мови й «Повернути оригінали» — в «Налаштуваннях» і палітрі.
+    fn menu_file2(&mut self, ui: &mut egui::Ui, fancy: bool) {
+        if self.update_ready() {
+            let busy = self.upd.rx.is_some();
+            let (label, sub) = if self.update_downloaded() { ("Перезапустити й оновити", "Нова версія вже завантажена") } else if busy { ("Оновлюю застосунок…", "Нова версія завантажується") } else { ("Оновити застосунок", "Є нова версія: завантажити й перезапустити") };
+            if menu_item(ui, fancy, "refresh", label, sub, "", !busy || self.update_downloaded()).clicked() {
+                self.update_download();
+                ui.close_menu();
+            }
+            menu_sep(ui);
+        }
+        let open = self.st.is_open();
+        menu_group(ui, fancy, true, "ГРА І ПРОЄКТ");
+        if menu_item(ui, fancy, "game", "Відкрити гру…", "Папка гри (data)", "", true).clicked() {
+            self.open_dialog();
+            ui.close_menu();
+        }
+        let recent: Vec<std::path::PathBuf> = self.st.recent.iter().filter(|p| self.st.dir.as_deref() != Some(p.as_path())).cloned().collect();
+        if !recent.is_empty() {
+            let mut pick: Option<std::path::PathBuf> = None;
+            ui.menu_button("Недавні ігри", |ui| {
+                menu_style(ui);
+                for p in &recent {
+                    if mi(ui, state::game_title(p), true).on_hover_text(p.to_string_lossy()).clicked() {
+                        pick = Some(p.clone());
+                        ui.close_menu();
+                    }
+                }
+            });
+            if let Some(p) = pick {
+                self.open_dir(&p);
+                ui.close_menu();
+            }
+        }
+        if menu_item(ui, fancy, "file", "Відкрити проєкт із файлу…", "Наприклад, збережений зі старого застосунку", "", open).clicked() {
+            if let Some(p) = rfd::FileDialog::new().add_filter("Проєкт Transly", &["json"]).pick_file() {
+                self.message = self.st.open_project_file(&p).unwrap_or_else(|e| e);
+                self.draft_for = None;
+            }
+            ui.close_menu();
+        }
+        if menu_item(ui, fancy, "check", "Зберегти проєкт", "Зберігається й сам; тут — одразу", "", open).clicked() {
+            self.message = self.st.save_project().map(|p| format!("Збережено: {p}")).unwrap_or_else(|e| e);
+            ui.close_menu();
+        }
+        if menu_item(ui, fancy, "branch", "Злити з іншим проєктом…", "Об'єднати переклади з файлу", "", open).clicked() {
+            self.act_merge();
+            ui.close_menu();
+        }
+        menu_group(ui, fancy, false, "НАЛАШТУВАННЯ");
+        if menu_item(ui, fancy, "sliders", "Налаштування…", "Проєкт і застосунок: мови, імпорт, правила QA, гілки, синхронізація", "", open).clicked() {
+            self.app_set = self.st.settings_view();
+            ui.close_menu();
+        }
+    }
+
+    /// Меню «Вигляд» (скорочене): режими, панелі й усе, що стосується таблиці, зібрано в групи; перемикач заголовка вікна — у «Налаштуваннях → Вигляд».
+    fn menu_view2(&mut self, ui: &mut egui::Ui, fancy: bool) {
+        let open = self.st.is_open();
+        menu_group(ui, fancy, true, "РЕЖИМ");
+        let cur_mode = if self.scene_mode { 2 } else { usize::from(self.focus) };
+        for (i, (icon, label, sub, key)) in [("table", "Таблиця", "Усі рядки файлу", "F1"), ("edit", "Редагування", "Один рядок із довідками й полем", "F2"), ("scene", "Сцена", "Діалог так, як його видно в грі", "F3")].into_iter().enumerate() {
+            let title = if i == cur_mode && !fancy { format!("● {label}") } else if fancy && i == cur_mode { format!("{label}  ●") } else { label.to_string() };
+            if menu_item(ui, fancy, icon, &title, sub, key, open && i != cur_mode).clicked() {
+                self.focus = i == 1;
+                self.scene_mode = i == 2;
+                self.pane = Pane::Centre;
+                ui.close_menu();
+            }
+        }
+        menu_group(ui, fancy, false, "ПАНЕЛІ");
+        if menu_item(ui, fancy, "rows", if self.bottom_open { "Сховати нижню панель" } else { "Показати нижню панель" }, "Журнал збірки й повідомлення", "", true).clicked() {
+            self.bottom_open = !self.bottom_open;
+            ui.close_menu();
+        }
+        menu_group(ui, fancy, false, "ТАБЛИЦЯ");
+        if menu_item(ui, fancy, "copies", if self.st.group_same { "Не групувати повтори" } else { "Групувати повтори" }, "Рядки з однаковим оригіналом — одним рядком", "", open).clicked() {
+            self.st.group_same = !self.st.group_same;
+            ui.close_menu();
+        }
+        if menu_item(ui, fancy, "json", if self.show_keys { "Не показувати ключі" } else { "Показувати ключі" }, "Службова назва рядка в таблиці", "", open).clicked() {
+            self.show_keys = !self.show_keys;
+            ui.close_menu();
+        }
+        if menu_item(ui, fancy, "pencil", if self.show_counts { "Не показувати кількість знаків" } else { "Показувати кількість знаків" }, "Довжина оригіналу й перекладу", "", open).clicked() {
+            self.show_counts = !self.show_counts;
+            ui.close_menu();
+        }
+        if self.st.group_same {
+            if let Some(f) = self.st.file {
+                if menu_item(ui, fancy, "expand", "Розгорнути всі групи", "", "", open).clicked() {
+                    self.st.set_all_groups(f, true);
+                    ui.close_menu();
+                }
+                if menu_item(ui, fancy, "minus", "Згорнути всі групи", "", "", open).clicked() {
+                    self.st.set_all_groups(f, false);
+                    ui.close_menu();
+                }
+            }
+        }
+    }
+
+    /// Меню «Інструменти» (скорочене): лише окремі інструменти. Правила QA, перенесення рядків, гілки, розширення, GitHub і власний сервер
+    /// відкриваються з «Налаштувань» (і палітри Ctrl+K), гілки — ще й із верхньої стрічки; «Оновити за глосарієм» з'являється, лише коли є що оновлювати.
+    fn menu_tools2(&mut self, ui: &mut egui::Ui, fancy: bool) {
+        let open = self.st.is_open();
+        menu_group(ui, fancy, true, "ТЕРМІНИ Й ТЕКСТИ");
+        if menu_item(ui, fancy, "book", "Глосарій…", "Терміни, правила, переклад зі слів", "F4", open).clicked() {
+            self.lex_open = true;
+            ui.close_menu();
+        }
+        if menu_item(ui, fancy, "wrap", "Конструкції…", "Звороти на кшталт «take … off»", "", open).clicked() {
+            self.mine_win = true;
+            ui.close_menu();
+        }
+        if self.st.last_term_change.is_some() && menu_item(ui, fancy, "refresh", "Оновити за глосарієм…", "Рядки зі старою формою терміна", "", open).clicked() {
+            self.open_term_sync();
+            ui.close_menu();
+        }
+        if menu_item(ui, fancy, "plug", "Тексти плагінів…", "Текст, який гра бере з плагінів, а не з вікон", "", open).clicked() {
+            let (names, asked) = self.st.plugin_choice();
+            let mut chosen: std::collections::BTreeSet<String> = names.into_iter().collect();
+            if !asked {
+                chosen.extend(self.st.plugin_candidates().into_iter().filter(|c| c.likely).map(|c| c.name));
+            }
+            if self.st.note_descriptions_on() {
+                chosen.insert(NOTE_FLAG.to_string());
+            }
+            self.plug_win = Some(chosen);
+            ui.close_menu();
+        }
+        menu_group(ui, fancy, false, "РЯДКИ");
+        if menu_item(ui, fancy, "rows", "Групи рядків…", "Розділи гри для фільтрів і звітів", "", open).clicked() {
+            self.groups_win = Some(String::new());
+            ui.close_menu();
+        }
+        if menu_item(ui, fancy, "person", "Мовці…", "Імена персонажів у діалогах", "", open).clicked() {
+            self.spk_win = Some(self.st.speaker_candidates());
+            ui.close_menu();
+        }
+        ui.menu_button("Масові дії", |ui| self.menu_actions(ui));
+        menu_group(ui, fancy, false, "КОМАНДА");
+        if menu_item(ui, fancy, "history", "Активність…", "Хто, коли й що змінював", "", open).clicked() {
+            self.activity_win = true;
+            ui.close_menu();
+        }
+        if menu_item(ui, fancy, "cloud", if self.st.syncing() { "Синхронізація триває…" } else { "Синхронізація…" }, "GitHub чи власний сервер", "", open).clicked() {
+            self.act_sync();
+            ui.close_menu();
+        }
     }
 
     /// Список сповіщень (`#inboxpop`): «Потребує уваги», «Нове від інших» і «Позначити нове прочитаним»; порожній — «Усе гаразд». Клік по пункту показує його рядки.
@@ -8616,6 +8829,45 @@ mod ui_tests {
             image::imageops::crop_imm(&img, 296, 70, 52, 690).to_image().save(out.join(format!("grip-{k}.png"))).unwrap();
         }
         let _ = n;
+    }
+
+    /// Знімки трьох виглядів головних меню: `TRANSLY_SHOTS=<тека> cargo test -p transly-app menu_variants_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn menu_variants_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let data = game("menuvar");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = Harness::builder().with_size(egui::vec2(1000.0, 760.0)).build_state(|ctx, app: &mut App| {
+            theme::apply(ctx);
+            app.frame(ctx);
+        }, app);
+        h.run();
+        h.run();
+        for v in 0..=2u8 {
+            MENU_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
+            for (k, label) in ["Меню Файл", "Меню Вигляд", "Меню Інструменти"].into_iter().enumerate() {
+                if h.query_by_label("Головне меню").is_some() {
+                    h.get_by_label("Головне меню").click();
+                    h.run();
+                    h.run();
+                }
+                let p = center_of(&h, label);
+                press_at(&mut h, p);
+                h.run();
+                h.run();
+                let img = h.render().unwrap();
+                image::imageops::crop_imm(&img, 0, 0, 520, 740).to_image().save(out.join(format!("menu-M{v}-{k}.png"))).unwrap();
+                press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+                h.run();
+                h.run();
+                h.run();
+            }
+        }
+        MENU_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).

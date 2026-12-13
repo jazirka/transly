@@ -19,6 +19,8 @@ mod secret;
 mod state;
 mod theme;
 mod winchrome;
+#[cfg(test)]
+mod overlap_audit;
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect, RichText, Sense, Stroke, StrokeKind};
 use state::{AppState, Filter, RowStatus};

@@ -2637,7 +2637,8 @@ impl App {
                     } else if let Some(g) = &ghost {
                         let mut job = egui::text::LayoutJob::default();
                         job.append(&g.text.replace('\n', " "), 0.0, egui::TextFormat { font_id: font.clone(), color: GHOST_INK, italics: true, ..Default::default() });
-                        job.wrap.max_width = tr_w - 16.0;
+                        // у правому верхньому куті клітинки стоїть позначка довіри («98%»): текст підказки її обходить
+                        job.wrap.max_width = (tr_w - 16.0 - 54.0).max(40.0);
                         job.wrap.max_rows = max_rows;
                         job.wrap.overflow_character = Some('…');
                         (Some(ui.fonts(|fo| fo.layout_job(job))), None)

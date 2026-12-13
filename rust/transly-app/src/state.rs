@@ -3163,6 +3163,36 @@ impl AppState {
         out
     }
 
+    /// Шрифт гри: у `fonts/gamefont.css` (RPG Maker MV/MZ) назва файлу в `url(…)`. Підтримуються TTF і OTF (egui не читає WOFF);
+    /// шукається в обраній теці, в `www` усередині неї й у батьківській. Повертає назву файлу і його байти.
+    pub fn game_font(&self) -> Option<(String, Vec<u8>)> {
+        let dir = self.dir.as_ref()?;
+        let mut bases: Vec<PathBuf> = vec![dir.clone(), dir.join("www")];
+        if let Some(p) = dir.parent() {
+            bases.push(p.to_path_buf());
+            bases.push(p.join("www"));
+        }
+        for b in &bases {
+            let b_s = b.to_string_lossy().to_string();
+            let Ok(css) = transly_platform::read_image(&self.roots, &b_s, "fonts/gamefont.css") else { continue };
+            let css = String::from_utf8_lossy(&css).to_string();
+            let mut rest = css.as_str();
+            while let Some(p) = rest.find("url(") {
+                rest = &rest[p + 4..];
+                let end = rest.find(')').unwrap_or(rest.len());
+                let name = rest[..end].trim().trim_matches(|c| c == '"' || c == '\'');
+                let lower = name.to_lowercase();
+                if lower.ends_with(".ttf") || lower.ends_with(".otf") {
+                    if let Ok(bytes) = transly_platform::read_image(&self.roots, &b_s, &format!("fonts/{name}")) {
+                        return Some((name.to_string(), bytes));
+                    }
+                }
+                rest = &rest[end.min(rest.len())..];
+            }
+        }
+        None
+    }
+
     /// PNG із теки гри (`img/…`). Шукає в теці, яку відкрито, і в її батьківській (для MV файли лежать у `www`). Зашифровані картинки
     /// RPG Maker (`.rpgmvp` MV, `.png_` MZ) розшифровуються без ключа: після 16 байтів заголовка перші 16 байтів PNG замінено, а вони в усіх PNG однакові.
     pub fn game_image(&self, rel: &str) -> Option<Vec<u8>> {

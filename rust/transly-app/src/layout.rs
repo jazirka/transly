@@ -3866,6 +3866,12 @@ impl App {
                         self.icon_source(ui, ui.id().with(("cont-label", r)), &cont, &[], (15.0, Some(22.5)));
                     }
                 });
+                // «Як у грі» для оригіналу: шрифт, кольори й піктограми гри (з'являється, коли в тексті є коди чи форми за родом)
+                let src_full = self.st.source_of(f, r);
+                if crate::gameview::needs_view(&src_full) {
+                    ui.add_space(8.0);
+                    self.game_view(ui, ui.id().with(("gv-src", r)), "оригіналу", &src_full);
+                }
                 let cont_row = self.st.note_continuation(f, r).map(|(p, _, _)| p);
                 let all_refs = self.st.references_of(f, r);
                 // смужка «Довідки»: кожна мова вмикається й вимикається (запам'ятовується); шестерня відкриває керування мовами
@@ -4246,17 +4252,11 @@ impl App {
                         }
                     }
                 }
-                // як у грі: кольори й імена з керівних кодів, коли вони є в оригіналі чи перекладі
-                if self.draft.contains('\\') || src.contains('\\') {
+                // «Як у грі» для перекладу: так само, як для оригіналу (шрифт гри, кольори, піктограми, форми за родом)
+                if !self.draft.trim().is_empty() && (crate::gameview::needs_view(&self.draft) || crate::gameview::needs_view(&src)) {
                     ui.add_space(8.0);
-                    let who = |n: usize| self.st.actor_name(n);
-                    let shown = if self.draft.trim().is_empty() { src.clone() } else { self.draft.clone() };
-                    let job = game_job(&shown, 14.0, &who);
-                    egui::Frame::new().fill(Color32::from_rgb(0x10, 0x10, 0x18)).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new("ЯК У ГРІ").size(crate::theme::snap(11.0)).color(MUTE));
-                        ui.label(job);
-                    });
+                    let draft = self.draft.clone();
+                    self.game_view(ui, ui.id().with(("gv-tr", r)), "перекладу", &draft);
                 }
                 // примітки QA одразу під полем (помилку виправляють у полі, тож вона має бути поруч), далі повтори й внески
                 let iss = self.st.issues(f, r, &self.draft);

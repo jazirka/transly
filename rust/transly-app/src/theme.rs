@@ -216,7 +216,31 @@ fn install_fonts(ctx: &egui::Context) {
         chain.extend(proportional.iter().cloned());
         fonts.families.insert(FontFamily::Name(name.into()), chain);
     }
+    // шрифт самої гри (з її `fonts/gamefont.css`): для «Як у грі»; запасним лишається Inter, коли в ньому немає потрібних літер
+    if let Some(bytes) = GAME_FONT.lock().ok().and_then(|g| g.clone()) {
+        fonts.font_data.insert("GameFont".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes.as_ref().clone())));
+        let mut chain = vec!["GameFont".to_string()];
+        chain.extend(proportional.iter().cloned());
+        fonts.families.insert(FontFamily::Name("GameFont".into()), chain);
+    }
     ctx.set_fonts(fonts);
+}
+
+/// Байти шрифту поточної гри (TTF/OTF); `None` — гра свого шрифту не дала.
+static GAME_FONT: std::sync::Mutex<Option<std::sync::Arc<Vec<u8>>>> = std::sync::Mutex::new(None);
+
+/// Ставить (чи знімає) шрифт гри; нові шрифти egui застосує з наступного кадру.
+pub fn set_game_font(ctx: &egui::Context, bytes: Option<Vec<u8>>) {
+    if let Ok(mut g) = GAME_FONT.lock() {
+        *g = bytes.map(std::sync::Arc::new);
+    }
+    install_fonts(ctx);
+}
+
+/// Шрифт тексту гри заданого розміру: власний шрифт гри, коли його встановлено, інакше шрифт інтерфейсу.
+pub fn game_font(ctx: &egui::Context, size: f32) -> FontId {
+    let has = ctx.fonts(|f| f.families().contains(&FontFamily::Name("GameFont".into())));
+    if has { FontId::new(size, FontFamily::Name("GameFont".into())) } else { FontId::proportional(snap(size)) }
 }
 
 thread_local! {

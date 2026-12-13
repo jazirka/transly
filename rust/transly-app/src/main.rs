@@ -1153,6 +1153,38 @@ fn menu_group(ui: &mut egui::Ui, first: bool) {
     }
 }
 
+/// Рядок підменю, оформлений як решта пунктів меню (значок у колонці, назва, стрілка там, де в інших сполучення клавіш).
+fn submenu_row(ui: &mut egui::Ui, icon: &str, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    let text_color = ui.visuals().override_text_color;
+    ui.scope(|ui| {
+        {
+            // власний текст і стрілку егуі робимо прозорими (малюємо свої), а вкладений список повертає звичайний колір тексту
+            let v = ui.visuals_mut();
+            for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+                w.weak_bg_fill = Color32::TRANSPARENT;
+                w.bg_fill = Color32::TRANSPARENT;
+                w.fg_stroke = Stroke::new(1.0_f32, Color32::TRANSPARENT);
+            }
+            v.override_text_color = Some(Color32::TRANSPARENT);
+        }
+        let sp = ui.spacing_mut();
+        sp.button_padding = vec2(40.0, 0.0);
+        sp.interact_size.y = 32.0;
+        let r = ui.menu_button(title, |ui| {
+            ui.visuals_mut().override_text_color = text_color;
+            add(ui);
+        });
+        let rect = r.response.rect;
+        if r.response.hovered() || r.inner.is_some() {
+            ui.painter().rect_filled(Rect::from_min_max(pos2(rect.left() + 4.0, rect.top() + 1.0), pos2(rect.right() - 4.0, rect.bottom() - 1.0)), CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.07));
+        }
+        icons::paint(ui, Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(16.0, 16.0)), icon, MUTE);
+        let tg = ui.painter().layout_no_wrap(title.to_string(), ip(13.0), TEXT);
+        ui.painter().galley(pos2(rect.left() + 40.0, rect.center().y - tg.size().y / 2.0), tg, TEXT);
+        icons::paint(ui, Rect::from_center_size(pos2(rect.right() - 20.0, rect.center().y), vec2(12.0, 12.0)), "right", MUTE);
+    });
+}
+
 /// Вигляд випадних меню, як `.mdd`/`.mi` у вебі: ширина від 260, пункти без проміжків, наведення — біле 7 %, без рамок і заливки.
 pub(crate) fn menu_style(ui: &mut egui::Ui) {
     ui.set_min_width(260.0);
@@ -1841,9 +1873,6 @@ impl App {
                 ui.add_space(10.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    if icons::button(ui, "keys", "Гарячі клавіші", false, MUTE).clicked() {
-                        self.keys_win = !self.keys_win;
-                    }
                     // сповіщення: як у старому дзвоник між «Запустити» і «Дії», з числом пунктів
                     let bell = icons::button(ui, "bell", "Сповіщення: що потребує уваги й що змінили інші", false, MUTE);
                     let (count, bad) = self.st.inbox.badge();
@@ -1953,7 +1982,8 @@ impl App {
         let hits = if only_cmds { state::SearchHits::default() } else { self.st.search_all(&q, 8) };
         let opened = self.st.is_open();
         let cmds: Vec<(&'static str, &'static str, u8)> = if cmd_q.is_empty() && !only_cmds {
-            Vec::new()
+            // порожній запит: найуживаніші команди з гарячими клавішами (раніше показувались лише файли)
+            [0u8, 4, 5, 11, 2, 18].iter().filter_map(|id| PALETTE_COMMANDS.iter().find(|c| c.2 == *id)).filter(|(_, _, id)| opened || *id == 1).copied().collect()
         } else {
             PALETTE_COMMANDS.iter().filter(|(t, _, id)| (opened || *id == 1) && t.to_lowercase().contains(&cmd_q)).copied().collect()
         };
@@ -2362,17 +2392,14 @@ impl App {
         let recent: Vec<std::path::PathBuf> = self.st.recent.iter().filter(|p| self.st.dir.as_deref() != Some(p.as_path())).cloned().collect();
         if !recent.is_empty() {
             let mut pick: Option<std::path::PathBuf> = None;
-            ui.scope(|ui| {
-                ui.spacing_mut().button_padding.x = 40.0;
-                ui.menu_button("Недавні ігри", |ui| {
-                    menu_style(ui);
-                    for p in &recent {
-                        if mi(ui, state::game_title(p), true).on_hover_text(p.to_string_lossy()).clicked() {
-                            pick = Some(p.clone());
-                            ui.close_menu();
-                        }
+            submenu_row(ui, "files", "Недавні ігри", |ui| {
+                menu_style(ui);
+                for p in &recent {
+                    if mi(ui, state::game_title(p), true).on_hover_text(p.to_string_lossy()).clicked() {
+                        pick = Some(p.clone());
+                        ui.close_menu();
                     }
-                });
+                }
             });
             if let Some(p) = pick {
                 self.open_dir(&p);
@@ -2397,6 +2424,10 @@ impl App {
         menu_group(ui, false);
         if menu_item(ui, "sliders", "Налаштування…", "", open).clicked() {
             self.app_set = self.st.settings_view();
+            ui.close_menu();
+        }
+        if menu_item(ui, "keys", "Гарячі клавіші", "", true).clicked() {
+            self.keys_win = true;
             ui.close_menu();
         }
     }
@@ -2474,10 +2505,7 @@ impl App {
             ui.close_menu();
         }
         // «Масові дії» — підменю: текст вирівняно з назвами інших пунктів (значок + 24)
-        ui.scope(|ui| {
-            ui.spacing_mut().button_padding.x = 40.0;
-            ui.menu_button("Масові дії", |ui| self.menu_actions(ui));
-        });
+        submenu_row(ui, "play", "Масові дії", |ui| self.menu_actions(ui));
         menu_group(ui, false);
         if menu_item(ui, "history", "Історія масових дій…", "", open).clicked() {
             self.activity_win = true;
@@ -2678,8 +2706,6 @@ impl App {
                     ui.spacing_mut().item_spacing.x = 14.0;
                     if self.st.is_open() {
                         self.qa_chip(ui);
-                        let mins = ((now as i64 - self.st.session_start) / 60000).max(0);
-                        ui.label(small(format!("Сесія: {} змін · {mins} хв", self.st.session_edits), MUTE));
                         if let Some(f) = self.st.file {
                             let n = self.st.row_count(f);
                             let c = self.st.filter_counts(f);
@@ -2719,6 +2745,9 @@ impl App {
                     if let Some(f) = self.st.file {
                         save_tip = format!("{}{}{}", self.st.format_label(f), if save_tip.is_empty() { "" } else { " · " }, save_tip);
                     }
+                    // службовий облік сесії — лише в підказці (раніше окремий напис унизу, що постійно змінювався)
+                    let mins = ((now as i64 - self.st.session_start) / 60000).max(0);
+                    save_tip = format!("{save_tip}\nСесія: {} {} · {mins} хв", self.st.session_edits, transly_core::plural::plural_form(self.st.session_edits as i64, ["зміна", "зміни", "змін"]));
                     let build = match self.st.last_build() {
                         Some((at, rows)) => if rows > 0 { format!("Збірка {} · {} рядків", transly_core::stamps::ago(at as f64, now), fmt_n(rows)) } else { format!("Збірка {}", transly_core::stamps::ago(at as f64, now)) },
                         None => "Збірки ще не було".to_string(),
@@ -6695,8 +6724,8 @@ mod ui_tests {
         assert_eq!(close, (1320.0, 6.0, 1360.0, 34.0), "закрити 40×28 до самого краю");
         assert_eq!(max, (1282.0, 6.0, 1318.0, 34.0), "розгорнути 36×28, проміжок 2");
         assert_eq!(min, (1244.0, 6.0, 1280.0, 34.0));
-        // решта панелі закінчується до кнопок: найправіша кнопка «Гарячі клавіші» не далі за 1360 − 128
-        let keys = rect(&h, "Гарячі клавіші");
+        // решта панелі закінчується до кнопок: найправіша кнопка («Сповіщення») не далі за 1360 − 128
+        let keys = rect(&h, "Сповіщення: що потребує уваги й що змінили інші");
         assert!(keys.2 <= 1360.0 - winchrome::WCTL_W + 0.5, "{keys:?}");
         // кнопки шлють команди вікна
         h.get_by_label("Згорнути вікно").click();

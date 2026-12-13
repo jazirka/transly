@@ -885,16 +885,44 @@ impl App {
 
     fn card_gloss(&mut self, ui: &mut egui::Ui) {
         self.win_head(ui, 3, "Глосарій", None);
-        // увесь глосарій тепер на окремому екрані (F4): тут лише короткий підсумок і вхід
-        let terms = self.st.glossary_terms().len();
+        // терміни проєкту прямо в панелі (раніше — абзац пояснення й велика кнопка); усе решта — на окремому екрані (F4)
+        let terms = self.st.glossary_terms();
         let rules = self.st.lex_rules().len();
         let area = ui.available_rect_before_wrap();
-        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(area.shrink(14.0)));
-        cui.spacing_mut().item_spacing.y = 8.0;
-        cui.label(RichText::new(format!("{} · {}", transly_core::plural::plural(terms as i64, ["запис", "записи", "записів"]), transly_core::plural::plural(rules as i64, ["правило", "правила", "правил"]))).color(MUTE));
-        cui.label(RichText::new("Записи, правила, пропозиції, пам’ять перекладів, однакові рядки й розбіжності — на окремому екрані.").size(crate::theme::snap(12.5)).color(DIM));
-        if crate::glossary_panel::button28(&mut cui, "Відкрити глосарій  (F4)", true).clicked() {
-            self.lex_open = true;
+        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(area.shrink2(vec2(0.0, 0.0))));
+        cui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        let summary = format!("{} · {}", transly_core::plural::plural(terms.len() as i64, ["запис", "записи", "записів"]), transly_core::plural::plural(rules as i64, ["правило", "правила", "правил"]));
+        egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 8, bottom: 6 }).show(&mut cui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.label(RichText::new(summary).font(ip(12.5)).color(MUTE));
+            if crate::plain_button(ui, "Відкрити глосарій  (F4)").on_hover_text("Окремий екран глосарія: записи, правила, пропозиції, пам’ять перекладів, однакові рядки й розбіжності").clicked() {
+                self.lex_open = true;
+            }
+        });
+        if terms.is_empty() {
+            crate::stshell::hint(&mut cui, "Глосарій порожній: додайте термін у панелі «Пов’язане» або на екрані глосарія.");
+        } else {
+            egui::ScrollArea::vertical().id_salt("gloss-left").auto_shrink([false; 2]).show(&mut cui, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                for (i, t) in terms.iter().enumerate() {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(rect.shrink2(vec2(6.0, 0.0)), CornerRadius::same(8), GHOST_HOVER);
+                    }
+                    ui.painter().circle_filled(pos2(rect.left() + 18.0, rect.center().y), 3.5, crate::TERM_COLORS[i % crate::TERM_COLORS.len()]);
+                    let uses = self.st.usage_counts(t).map(|u| u.rows);
+                    let right = uses.map_or(String::new(), |n| format!("{n}"));
+                    let rg = ui.painter().layout_no_wrap(right, ip(11.0), DIM);
+                    ui.painter().galley(pos2(rect.right() - 14.0 - rg.size().x, rect.center().y - rg.size().y / 2.0), rg.clone(), DIM);
+                    let room = (rect.width() - 30.0 - 14.0 - rg.size().x - 8.0).max(40.0);
+                    let line = crate::fit_font(ui, &format!("{} → {}", t.en, t.uk), room, ip(12.5));
+                    ui.painter().text(pos2(rect.left() + 30.0, rect.center().y), Align2::LEFT_CENTER, line, ip(12.5), TEXT);
+                    if resp.on_hover_text(format!("{} → {}", t.en, t.uk)).clicked() {
+                        self.lex_open = true;
+                    }
+                }
+            });
         }
         ui.allocate_rect(area, Sense::hover());
     }
@@ -1260,8 +1288,27 @@ impl App {
             // коли всі три не вміщаються, мінімуми стискаються разом (раніше всі отримували порівну й «Обговорення» стискалось до заголовка й поля)
             let mins = [150.0_f32, 150.0, 260.0];
             let avail = area.height() - gap * (on.len() as f32 - 1.0);
-            let need: f32 = on.iter().map(|s| mins[*s]).sum();
-            let heights: Vec<f32> = on.iter().map(|s| if need <= avail { mins[*s] + (avail - need) / on.len() as f32 } else { mins[*s] * avail / need }).collect();
+            // порожні розділи («Брак активності», «Брак коментарів») не займають своєї частини: лишається заголовок і рядок, а місце віддається тим, де є що читати
+            let (act_empty, com_empty) = match (self.st.file, self.st.row) {
+                (Some(f), Some(r)) => (self.st.history(f, r).is_empty(), self.st.threads(f, r).is_empty()),
+                _ => (true, true),
+            };
+            let small = [64.0_f32, 150.0, 190.0];
+            let collapsed = |s: usize| (s == 0 && act_empty) || (s == 2 && com_empty);
+            let all_collapsed = on.iter().all(|s| collapsed(*s));
+            let fixed: f32 = if all_collapsed { 0.0 } else { on.iter().filter(|s| collapsed(**s)).map(|s| small[*s]).sum() };
+            let flex: Vec<usize> = on.iter().copied().filter(|s| all_collapsed || !collapsed(*s)).collect();
+            let rest = (avail - fixed).max(0.0);
+            let need: f32 = flex.iter().map(|s| mins[*s]).sum();
+            let heights: Vec<f32> = on.iter().map(|s| {
+                if !all_collapsed && collapsed(*s) {
+                    small[*s]
+                } else if need <= rest {
+                    mins[*s] + (rest - need) / flex.len().max(1) as f32
+                } else {
+                    mins[*s] * rest / need.max(1.0)
+                }
+            }).collect();
             let mut top_y = area.top();
             for (n, sec) in on.iter().enumerate() {
                 let each = heights[n];
@@ -2384,13 +2431,20 @@ impl App {
         ui.painter().rect_filled(fin, CornerRadius::same(8), BG);
         ui.painter().rect_stroke(fin, CornerRadius::same(8), Stroke::new(1.0_f32, if focused_now { accent_ring() } else { LINE }), StrokeKind::Inside);
         icons::paint(ui, Rect::from_center_size(pos2(fin.left() + 15.0, fin.center().y), vec2(12.0, 12.0)), "search", MUTE);
-        // «+ фільтр» праворуч
-        let add_g = ui.painter().layout_no_wrap("+ фільтр".to_string(), ipw(12.5, 500), accent_text());
-        let add_r = Rect::from_min_size(pos2(fin.right() - 8.0 - add_g.size().x - 8.0, fin.top() + 1.0), vec2(add_g.size().x + 8.0, fin.height() - 2.0));
+        // фільтри — значок воронки праворуч від пошуку; число на ньому — скільки фільтрів увімкнено (підпису «+ фільтр» більше немає: поле й так «Пошук»)
+        let add_r = Rect::from_min_size(pos2(fin.right() - 6.0 - 26.0, fin.top() + 1.0), vec2(26.0, fin.height() - 2.0));
         let add_resp = ui.interact(add_r, ui.id().with("tf-add"), Sense::click());
         add_resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Додати фільтр"));
-        ui.painter().galley(pos2(add_r.left() + 4.0, add_r.center().y - add_g.size().y / 2.0), add_g, accent_text());
-        let add_resp = add_resp.on_hover_text("Фільтр за статусом, мовцем чи довжиною");
+        if add_resp.hovered() {
+            ui.painter().rect_filled(add_r.shrink2(vec2(0.0, 1.0)), CornerRadius::same(crate::theme::R2), GHOST_HOVER);
+        }
+        icons::paint(ui, Rect::from_center_size(add_r.center(), vec2(14.0, 14.0)), "sliders", if tks.is_empty() { MUTE } else { accent_text() });
+        if !tks.is_empty() {
+            let bc = pos2(add_r.right() - 3.0, add_r.top() + 5.0);
+            ui.painter().circle_filled(bc, 6.5, accent_solid());
+            ui.painter().text(bc, Align2::CENTER_CENTER, tks.len().to_string(), ipw(11.0, 600), Color32::WHITE);
+        }
+        let add_resp = add_resp.on_hover_text("Фільтри: за статусом, мовцем чи довжиною");
         let mut clear: Option<u8> = None;
         let clip = Rect::from_min_max(fin.min, pos2(add_r.left() - 4.0, fin.max.y));
         let pt = ui.painter().clip_in(clip);
@@ -2420,8 +2474,8 @@ impl App {
         let text_rect = Rect::from_min_max(pos2(cx + 2.0, fin.top() + 2.0), pos2((add_r.left() - 4.0).max(cx + 40.0), fin.bottom() - 2.0));
         // підказка не обрізається посеред слова: повна, коли вміщається, інакше коротка «Пошук»
         let avail = add_r.left() - 8.0 - (cx + 2.0);
-        let long_w = ui.painter().layout_no_wrap("Пошук і фільтри".to_string(), ip(12.5), DIM).size().x;
-        let hint_text = if tks.is_empty() && long_w <= avail { "Пошук і фільтри" } else { "Пошук" };
+        let long_w = ui.painter().layout_no_wrap("Пошук у файлі".to_string(), ip(12.5), DIM).size().x;
+        let hint_text = if tks.is_empty() && long_w <= avail { "Пошук у файлі" } else { "Пошук" };
         if open {
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
             let hint = if tks.is_empty() { hint_text } else { "" };
@@ -3689,7 +3743,8 @@ impl App {
                 let kind = self.st.kind_label(f, r);
                 let kind_w = if kind.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(kind.to_string(), ip(12.5), MUTE).size().x + 24.0 };
                 let room = (pr.left() - cr.left() - 14.0 - kind_w).max(40.0);
-                let crumb = format!("{name} › {} › {}", src.replace('\n', " "), short_key(&self.st.key_of(f, r)));
+                // оригінал у заголовку не повторюємо: він одразу під ним у великому полі
+                let crumb = format!("{name} › {}", short_key(&self.st.key_of(f, r)));
                 let g = ui.painter().layout_no_wrap(fit_font(ui, &crumb, room, mp(12.5)), mp(12.5), MUTE);
                 let gw = g.size().x;
                 ui.painter().galley(pos2(cr.left(), cr.center().y - g.size().y / 2.0), g, MUTE);

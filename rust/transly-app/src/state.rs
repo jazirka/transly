@@ -5126,7 +5126,7 @@ impl AppState {
                 self.dirty = true;
             }
             let none = if done.included == 0 { ". Жодного перекладеного рядка в гру не потрапило: перекладів ще нема або їх відхилено" } else { "" };
-            let built = format!("Збірка: записано {n} файлів, рядків у грі {}, поза збіркою {}{unsupported}{none}", done.included, done.skipped);
+            let built = format!("Збірка: записано {n} файлів у {}, рядків у грі {}, поза збіркою {}{unsupported}{none}", dir.display(), done.included, done.skipped);
             match job.then {
                 AfterBuild::Nothing => Ok(built),
                 AfterBuild::Play | AfterBuild::Jump(..) => {

@@ -18,6 +18,18 @@ pub(crate) struct Skin {
     colors: Vec<Color32>,
 }
 
+/// Як позначати межу вікна гри: 0 — пунктири (права й нижня), 1 — тонка суцільна лінія справа, 2 — затемнення за межею, 3 — лише засічки, 4 — нічого.
+static GUIDE_STYLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(4);
+
+pub(crate) fn guide_style() -> u8 {
+    GUIDE_STYLE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+pub(crate) fn set_guide_style(v: u8) {
+    GUIDE_STYLE.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Через скільки секунд форма за родом змінюється на другу в режимі чергування.
 const FLIP_SECS: f64 = 2.5;
 
@@ -202,13 +214,33 @@ pub(crate) fn finish_decor(painter: &egui::Painter, d: &GameDecor, galley: &std:
     let top = pos.y - 4.0;
     let ink = Color32::from_white_alpha(46);
     let mut shapes: Vec<egui::Shape> = Vec::new();
-    // права межа: пунктир від верху тексту до нижньої межі (чи нижче, коли текст довший)
     let low = if lines.is_some() { bottom.max(pos.y + galley.size().y) + 4.0 } else { pos.y + galley.size().y + 4.0 };
-    shapes.extend(egui::Shape::dashed_line(&[pos2(right + 2.0, top), pos2(right + 2.0, low)], Stroke::new(1.0_f32, ink), 3.0, 3.0));
-    // нижня межа вікна
-    if lines.is_some() {
-        let bottom_ink = if over { WARN.gamma_multiply(0.8) } else { ink };
-        shapes.extend(egui::Shape::dashed_line(&[pos2(pos.x - 2.0, bottom + 2.0), pos2(right + 2.0, bottom + 2.0)], Stroke::new(1.0_f32, bottom_ink), 3.0, 3.0));
+    match guide_style() {
+        0 => {
+            // пунктир: права межа й (для перекладу) нижня межа вікна
+            shapes.extend(egui::Shape::dashed_line(&[pos2(right + 2.0, top), pos2(right + 2.0, low)], Stroke::new(1.0_f32, ink), 3.0, 3.0));
+            if lines.is_some() {
+                let bottom_ink = if over { WARN.gamma_multiply(0.8) } else { ink };
+                shapes.extend(egui::Shape::dashed_line(&[pos2(pos.x - 2.0, bottom + 2.0), pos2(right + 2.0, bottom + 2.0)], Stroke::new(1.0_f32, bottom_ink), 3.0, 3.0));
+            }
+        }
+        1 => {
+            // тонка суцільна лінія справа, ледь помітна
+            shapes.push(egui::Shape::line_segment([pos2(right + 2.0, top), pos2(right + 2.0, low)], Stroke::new(1.0_f32, Color32::from_white_alpha(22))));
+        }
+        2 => {
+            // усе за правою межею трохи темніше: поле «звужується» до вікна гри
+            let clip = painter.clip_rect();
+            let r = Rect::from_min_max(pos2(right + 2.0, clip.top()), pos2(clip.right(), clip.bottom()));
+            shapes.push(egui::Shape::rect_filled(r, CornerRadius::ZERO, Color32::from_black_alpha(34)));
+        }
+        3 => {
+            // лише дві засічки: вгорі й унизу правої межі
+            let t = Stroke::new(1.0_f32, Color32::from_white_alpha(70));
+            shapes.push(egui::Shape::line_segment([pos2(right + 2.0, top), pos2(right + 2.0, top + 7.0)], t));
+            shapes.push(egui::Shape::line_segment([pos2(right + 2.0, low - 7.0), pos2(right + 2.0, low)], t));
+        }
+        _ => {}
     }
     painter.set(d.guides, egui::Shape::Vec(shapes));
     // контур літер: чорний, напівпрозорий (у грі 4 px; тут пропорційно шрифту)

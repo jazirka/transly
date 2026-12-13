@@ -10297,6 +10297,45 @@ mod ui_tests {
         h.render().unwrap().save(out.join("gameview.png")).unwrap();
     }
 
+    /// Знімки способів позначити межу вікна гри: `TRANSLY_SHOTS=<тека> cargo test -p transly-app guide_style_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn guide_style_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-guides-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let lines = ["\\>\\i[73]\\}ANITOR\\{\\<\n\"No one expects you to! You are a stupid fucking human after \nall!\"", "Another line"];
+        let mut list: Vec<serde_json::Value> = Vec::new();
+        for t in lines {
+            list.push(serde_json::json!({"code":101,"indent":0,"parameters":["",0,0,2,""]}));
+            list.push(serde_json::json!({"code":401,"indent":0,"parameters":[t]}));
+        }
+        list.push(serde_json::json!({"code":0,"indent":0,"parameters":[]}));
+        let map = serde_json::json!({"displayName":"Лабораторія","events":[null,{"id":1,"name":"lab","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map134.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        app.st.file = Some(0);
+        app.st.row = Some(1);
+        app.draft = "\\>\\i[1005]\\}ОЗОРЕЦЬ\\{\\<\n«Та ніхто й не чекає, що ти зрозумієш! Зрештою ти тупа йобана людина, яка нічого не розуміє в цьому житті.»".into();
+        app.dr = Some((0, 1));
+        app.draft_for = Some((0, 1));
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        for k in 0..5u8 {
+            gameview::set_guide_style(k);
+            h.run_steps(3);
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, 470, 125, 730, 310).to_image().save(out.join(format!("guide-{k}.png"))).unwrap();
+        }
+        gameview::set_guide_style(0);
+    }
+
     /// Знімок найменшого вікна (1000×600) з довгою назвою проєкту: перемикач режимів видно й він на місці. `TRANSLY_SHOTS=<тека> cargo test -p transly-app small_window -- --ignored`.
     #[test]
     #[ignore]

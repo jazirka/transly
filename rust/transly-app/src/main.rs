@@ -309,6 +309,8 @@ struct App {
     pic_full: Option<(String, egui::TextureHandle)>,
     /// Вікно «Тексти плагінів»: вибрані назви команд.
     plug_win: Option<std::collections::BTreeSet<String>>,
+    /// Команди плагінів гри з текстом, знайдені один раз на час відкритої сторінки «Мови» (скан файлів дорогий).
+    lang_cands: Option<Vec<transly_core::plugins::PluginCandidate>>,
     upd: UpdUi,
     /// Перекладач попросив перезапуститись для оновлення (виконується на початку наступного кадру).
     update_install_now: bool,
@@ -554,7 +556,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1382,8 +1384,6 @@ impl App {
             || self.merge_win.is_some()
             || self.rename_win.is_some()
             || self.groups_win.is_some()
-            || self.ref_win.is_some()
-            || self.spk_win.is_some()
             || self.import_win.is_some()
             || self.build_win.is_some()
             || self.hints_open
@@ -1391,7 +1391,6 @@ impl App {
             || self.find_win.is_some()
             || self.settings.is_some()
             || self.app_set.is_some()
-            || self.plug_win.is_some()
             || self.mine_win
             || self.search_win.is_some()
             || self.pic_view.is_some()
@@ -1545,7 +1544,6 @@ impl App {
         self.settings_window(ctx);
         self.app_settings_window(ctx);
         self.relay_auto();
-        self.plug_window(ctx);
         self.update_window(ctx);
         self.find_window(ctx);
         self.pic_viewer(ctx);
@@ -1553,8 +1551,6 @@ impl App {
         self.links_window(ctx);
         self.build_window(ctx);
         self.import_window(ctx);
-        self.speakers_window(ctx);
-        self.reference_window(ctx);
         self.groups_window(ctx);
         self.branches_window(ctx);
         self.merge_window(ctx);
@@ -1962,8 +1958,7 @@ impl App {
             11 => self.find_win = Some((String::new(), String::new(), false, false)),
             12 => self.br_win = Some(String::new()),
             13 => self.groups_win = Some(String::new()),
-            14 => self.spk_win = Some(self.st.speaker_candidates()),
-            15 => self.ref_win = Some(String::new()),
+            14 | 15 => self.act_lang(),
             16 => self.hints_open = self.st.file.is_some(),
             17 => self.act_wrap(),
             18 => self.keys_win = true,
@@ -2484,15 +2479,7 @@ impl App {
             ui.close_menu();
         }
         if menu_item(ui, "plug", "Тексти плагінів…", "", open).clicked() {
-            let (names, asked) = self.st.plugin_choice();
-            let mut chosen: std::collections::BTreeSet<String> = names.into_iter().collect();
-            if !asked {
-                chosen.extend(self.st.plugin_candidates().into_iter().filter(|c| c.likely).map(|c| c.name));
-            }
-            if self.st.note_descriptions_on() {
-                chosen.insert(NOTE_FLAG.to_string());
-            }
-            self.plug_win = Some(chosen);
+            self.act_lang();
             ui.close_menu();
         }
         menu_group(ui, false);
@@ -2501,7 +2488,7 @@ impl App {
             ui.close_menu();
         }
         if menu_item(ui, "person", "Мовці…", "", open).clicked() {
-            self.spk_win = Some(self.st.speaker_candidates());
+            self.act_lang();
             ui.close_menu();
         }
         // «Масові дії» — підменю: текст вирівняно з назвами інших пунктів (значок + 24)
@@ -2658,6 +2645,25 @@ impl App {
     fn act_sync(&mut self) {
         self.settings = self.st.settings_view();
         self.nav_proj.cur = "github";
+    }
+
+    /// «Мови»: сторінка налаштувань проєкту з мовами гри, текстами плагінів, мовцями й довідковими мовами (окремих вікон більше немає).
+    fn act_lang(&mut self) {
+        self.settings = self.st.settings_view();
+        self.nav_proj.cur = "lang";
+    }
+
+    /// Початковий вибір команд плагінів на сторінці «Мови»: збережений; якщо про це ще не питали — ще й ті, що схожі на текст для гравця; прапорець продовження описів.
+    fn plug_default(&self, cands: &[transly_core::plugins::PluginCandidate]) -> std::collections::BTreeSet<String> {
+        let (names, asked) = self.st.plugin_choice();
+        let mut chosen: std::collections::BTreeSet<String> = names.into_iter().collect();
+        if !asked {
+            chosen.extend(cands.iter().filter(|c| c.likely).map(|c| c.name.clone()));
+        }
+        if self.st.note_descriptions_on() {
+            chosen.insert(NOTE_FLAG.to_string());
+        }
+        chosen
     }
 
     /// «Перенесення рядків…»: сторінка «Перенесення рядків» налаштувань проєкту (окремого вікна більше немає).
@@ -2857,19 +2863,6 @@ impl App {
         match g {
             "project" => self.settings = self.st.settings_view(),
             "folder" => self.open_dialog(),
-            "plug" => {
-                let (names, asked) = self.st.plugin_choice();
-                let mut chosen: std::collections::BTreeSet<String> = names.into_iter().collect();
-                if !asked {
-                    chosen.extend(self.st.plugin_candidates().into_iter().filter(|c| c.likely).map(|c| c.name));
-                }
-                if self.st.note_descriptions_on() {
-                    chosen.insert(NOTE_FLAG.to_string());
-                }
-                self.plug_win = Some(chosen);
-            }
-            "spk" => self.spk_win = Some(self.st.speaker_candidates()),
-            "ref" => self.ref_win = Some(String::new()),
             "qa" => self.act_qa_rules(),
             "wrap" => self.act_wrap(),
             "branches" => self.br_win = Some(String::new()),
@@ -2904,14 +2897,19 @@ impl App {
 
     /// «Налаштування проєкту»: вікно `.st-dlg` зі сторінками «Назва й вигляд», «Гілки», «Папка гри», «GitHub», «Мови», «Небезпечна зона»; «Зберегти / Застосувати / Скасувати».
     fn settings_window(&mut self, ctx: &egui::Context) {
-        let Some(mut v) = self.settings.clone() else { return };
+        let Some(mut v) = self.settings.clone() else {
+            // вікно закрито: буфери сторінки «Мови» не живуть далі
+            self.spk_win = None;
+            self.plug_win = None;
+            self.lang_cands = None;
+            return;
+        };
         let saved = self.st.settings_view();
         let dirty = saved.as_ref().is_some_and(|s| s.project_differs(&v));
         let (title, letters, hue) = self.st.settings_preview(&v);
         let auto_letters = self.st.settings_preview(&state::SettingsView { icon_text: String::new(), ..v.clone() }).1;
         let branches: Vec<(String, usize, bool, String)> = self.st.branches_view().into_iter().map(|(n, r, c)| { let from = self.st.branch_from(&n); (n, r, c, from) }).collect();
         let folder = self.st.dir.as_ref().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-        let refs = self.st.reference_langs();
         let syncing = self.st.syncing();
         let mut token = std::mem::take(&mut self.token);
         let mut nav = std::mem::replace(&mut self.nav_proj, stshell::StNav::new("look"));
@@ -2928,6 +2926,26 @@ impl App {
         let (mut wr_w, mut wr_sample, mut wr_face) = self.wrap_edit.take().unwrap_or_else(|| (self.st.wrap_settings(), WRAP_SAMPLE.to_string(), false));
         let wr_before = wr_w.clone();
         let wr_preview = if nav.cur == "wrap" { self.st.wrap_preview(&wr_sample, wr_face) } else { (String::new(), 0) };
+        // «Мови» теж прямо на сторінці: довідкові мови, мовці й команди плагінів. Дані готуємо до замикання (скан файлів — один раз), дії застосовуємо після
+        let on_lang = nav.cur == "lang";
+        let ref_have = if on_lang { self.st.reference_info() } else { Vec::new() };
+        let ref_shown: Vec<bool> = ref_have.iter().map(|(c, _)| !self.st.reference_hidden(c)).collect();
+        let mut ref_lang = self.ref_win.take().unwrap_or_default();
+        let (mut ref_toggle, mut ref_remove): (Option<String>, Option<String>) = (None, None);
+        let mut ref_pick: Option<(String, bool)> = None;
+        let mut spk: Option<Vec<(transly_core::speakers::SpeakerCandidate, String)>> = if on_lang { Some(self.spk_win.take().unwrap_or_else(|| self.st.speaker_candidates())) } else { None };
+        let mut spk_save = false;
+        if !on_lang {
+            self.lang_cands = None;
+        } else if self.lang_cands.is_none() {
+            self.lang_cands = Some(self.st.plugin_candidates());
+        }
+        let plug_cands = self.lang_cands.clone().unwrap_or_default();
+        let (plug_saved, _) = self.st.plugin_choice();
+        let plug_known: std::collections::HashSet<String> = plug_cands.iter().map(|c| c.name.clone()).collect();
+        let plug_keep: Vec<String> = plug_saved.iter().filter(|n| !plug_known.contains(n.as_str())).cloned().collect();
+        let mut plug_chosen: Option<std::collections::BTreeSet<String>> = if on_lang { Some(self.plug_win.take().unwrap_or_else(|| self.plug_default(&plug_cands))) } else { None };
+        let mut plug_apply = false;
         let (mut apply, mut save, mut cancel) = (false, false, false);
         let mut branch_act: Option<(String, u8)> = None;
         let mut new_branch = false;
@@ -3106,27 +3124,114 @@ impl App {
                         });
                     });
                     stshell::sub(ui, "Тексти плагінів", false, |ui| {
-                        stshell::hint(ui, "Частина ігор показує текст командами плагінів, а не вікнами повідомлень.");
-                        stshell::acts(ui, |ui| {
-                            if plain_button(ui, "Обрати команди з текстом…").clicked() {
-                                go = Some("plug");
+                        stshell::hint(ui, "Частина ігор показує текст не вікнами повідомлень, а командами плагінів (спливаючі репліки, пункти меню). Позначте команди, чий текст треба перекладати.");
+                        if let Some(chosen) = plug_chosen.as_mut() {
+                            if plug_cands.is_empty() {
+                                ui.label(RichText::new("У цій грі не знайдено команд плагінів із текстом.").color(MUTE));
                             }
-                        });
+                            egui::ScrollArea::vertical().id_salt("plug-cands").auto_shrink([false, true]).max_height(240.0).show(ui, |ui| {
+                                for c in &plug_cands {
+                                    let mut on = chosen.contains(&c.name);
+                                    ui.horizontal(|ui| {
+                                        if stshell::check(ui, &mut on, "").changed() {
+                                            if on {
+                                                chosen.insert(c.name.clone());
+                                            } else {
+                                                chosen.remove(&c.name);
+                                            }
+                                        }
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(&c.name).strong().color(TEXT));
+                                            ui.label(RichText::new(format!("{} з текстом{}{}", c.with_text, if c.with_text < c.count { format!(" із {}", c.count) } else { String::new() }, if c.likely { " · схоже на текст для гравця" } else { "" })).size(crate::theme::snap(11.0)).color(MUTE));
+                                            for x in c.samples.iter().take(3) {
+                                                ui.label(RichText::new(format!("«{}»", x.replace('\n', " "))).size(crate::theme::snap(11.0)).color(DIM));
+                                            }
+                                        });
+                                    });
+                                    ui.add_space(4.0);
+                                }
+                            });
+                            if !plug_keep.is_empty() {
+                                ui.label(RichText::new(format!("Також увімкнено раніше: {}.", plug_keep.join(", "))).color(MUTE));
+                            }
+                            let mut note_on = chosen.contains(NOTE_FLAG);
+                            if stshell::check(ui, &mut note_on, "Продовження описів із приміток предметів, зброї, броні й навичок").changed() {
+                                if note_on {
+                                    chosen.insert(NOTE_FLAG.to_string());
+                                } else {
+                                    chosen.remove(NOTE_FLAG);
+                                }
+                            }
+                            stshell::hint(ui, "Якщо в грі опис предмета довший за два рядки, його продовження лежить на початку примітки (до першого рядка з «<»). Тоді воно з'являється окремим рядком «продовження опису».");
+                            stshell::acts(ui, |ui| {
+                                if crate::primary_button(ui, "Застосувати вибір").on_hover_text("Рядки гри читаються заново: тексти цих команд з'являться в таблиці, переклади лишаться на місцях").clicked() {
+                                    plug_apply = true;
+                                }
+                            });
+                        }
                     });
                     stshell::sub(ui, "Мовці", false, |ui| {
-                        stshell::hint(ui, "Імен мовців у грі на RPG Maker MV немає. Їх можна визначити за обличчям персонажа й подією.");
-                        stshell::acts(ui, |ui| {
-                            if plain_button(ui, "Визначити мовців…").clicked() {
-                                go = Some("spk");
+                        if let Some(list) = spk.as_mut() {
+                            if list.is_empty() {
+                                stshell::hint(ui, "Усі діалоги вже мають мовця. Тут з'являться імена, які можна визначити за текстом, обличчям, позначкою розробника чи подією.");
+                            } else {
+                                stshell::hint(ui, "Дайте ім'я тому, хто говорить: за ім'ям у тексті, обличчям, позначкою розробника чи подією. Імен мовців у грі на RPG Maker MV немає.");
+                                egui::ScrollArea::vertical().id_salt("spk-cands").auto_shrink([false, true]).max_height(260.0).show(ui, |ui| {
+                                    for (c, name) in list.iter_mut() {
+                                        ui.horizontal(|ui| {
+                                            let kind = match c.kind {
+                                                transly_core::speakers::CandKind::Hdr => "імʼя в тексті",
+                                                transly_core::speakers::CandKind::Face => "обличчя",
+                                                transly_core::speakers::CandKind::Note => "позначка",
+                                                transly_core::speakers::CandKind::Event => "подія",
+                                            };
+                                            ui.vertical(|ui| {
+                                                ui.label(RichText::new(format!("{}  ({kind}, рядків: {})", c.label, c.count)).color(TEXT));
+                                                ui.label(RichText::new(&c.sample).size(crate::theme::snap(11.0)).color(MUTE));
+                                            });
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                stshell::input(ui, name, "ім'я", 160.0);
+                                            });
+                                        });
+                                        ui.separator();
+                                    }
+                                });
+                                stshell::acts(ui, |ui| {
+                                    if crate::primary_button(ui, "Зберегти імена").clicked() {
+                                        spk_save = true;
+                                    }
+                                });
                             }
-                        });
+                        }
                     });
                     stshell::sub(ui, "Довідкові мови", true, |ui| {
-                        stshell::hint(ui, "Додайте ту саму гру іншими мовами (наприклад, російською, польською): кожна з’явиться під оригіналом як підказка. Мов можна додати скільки завгодно. Рядки вирівнюються автоматично, навіть якщо в тій версії є додані чи прибрані репліки.");
-                        ui.label(RichText::new(if refs.is_empty() { "Довідок ще немає".to_string() } else { refs.join(", ").to_uppercase() }).size(crate::theme::snap(12.5)).color(MUTE));
+                        stshell::hint(ui, "Додайте ту саму гру іншими мовами (наприклад, російською, польською): кожна з’явиться під оригіналом як довідка. Рядки вирівнюються автоматично, навіть якщо в тій версії є додані чи прибрані репліки.");
+                        if ref_have.is_empty() {
+                            ui.label(RichText::new("Довідкових мов ще немає.").color(MUTE));
+                        }
+                        for (i, (code, n)) in ref_have.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                let mut on = ref_shown[i];
+                                if stshell::check(ui, &mut on, &format!("{} · {n} рядків", code.to_uppercase())).changed() {
+                                    ref_toggle = Some(code.clone());
+                                }
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if plain_button(ui, "Прибрати").on_hover_text("Прибрати цю довідкову мову з проєкту (її можна додати знову)").clicked() {
+                                        ref_remove = Some(code.clone());
+                                    }
+                                    if plain_button(ui, "Оновити…").on_hover_text("Зчитати цю мову з папки заново (потрібно, щоб зʼявились нові типи рядків)").clicked() {
+                                        ref_pick = Some((code.clone(), false));
+                                    }
+                                });
+                            });
+                        }
+                        stshell::grid_row(ui, "Код мови нової довідки", |ui| {
+                            let w = ui.available_width();
+                            stshell::input(ui, &mut ref_lang, "ru", w.min(120.0));
+                        });
                         stshell::acts(ui, |ui| {
-                            if plain_button(ui, "Додати мову: обрати папку довідкової версії…").clicked() {
-                                go = Some("ref");
+                            if ui.add_enabled(!ref_lang.trim().is_empty(), egui::Button::new(RichText::new("Додати: обрати папку…").color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
+                                ref_pick = Some((ref_lang.clone(), true));
                             }
                         });
                     });
@@ -3319,6 +3424,45 @@ impl App {
                 }
             },
         );
+        // мови: довідкові, мовці, команди плагінів
+        if let Some(code) = ref_toggle {
+            self.st.toggle_reference(&code);
+        }
+        if let Some(code) = ref_remove {
+            self.message = self.st.remove_reference(&code);
+        }
+        if let Some((code, is_new)) = ref_pick {
+            if let Some(dir) = rfd::FileDialog::new().set_title("Папка гри іншою мовою (data)").pick_folder() {
+                self.message = self.st.import_reference(&dir, &code).unwrap_or_else(|e| e);
+                if is_new {
+                    ref_lang.clear();
+                }
+            }
+        }
+        self.ref_win = Some(ref_lang);
+        if spk_save {
+            if let Some(list) = &spk {
+                let names: Vec<(String, String)> = list.iter().map(|(c, n)| (c.key.clone(), n.clone())).collect();
+                self.message = self.st.set_speakers(&names);
+            }
+        }
+        self.spk_win = spk;
+        if plug_apply {
+            if let Some(mut chosen) = plug_chosen.take() {
+                let note_on = chosen.remove(NOTE_FLAG);
+                let mut names = plug_keep.clone();
+                names.extend(chosen.iter().cloned());
+                self.message = self.st.set_plugin_commands(&names);
+                if note_on != self.st.note_descriptions_on() {
+                    self.message = self.st.set_note_descriptions(note_on);
+                }
+                self.draft_for = None;
+                self.cell_edit = None;
+                // вибір перечитується зі збереженого при наступному кадрі
+            }
+        } else {
+            self.plug_win = plug_chosen;
+        }
         // правила QA: зміни застосовуються одразу
         if let Some((id, lv)) = qa_set {
             self.st.set_rule_level(&id, lv);
@@ -3851,83 +3995,6 @@ impl App {
     }
 
     /// «Тексти плагінів»: команди плагінів (код 356), що трапляються в грі; позначені несуть текст для гравця й потрапляють у таблицю.
-    fn plug_window(&mut self, ctx: &egui::Context) {
-        let Some(mut chosen) = self.plug_win.clone() else { return };
-        let cands = self.st.plugin_candidates();
-        let (saved, _) = self.st.plugin_choice();
-        let known: std::collections::HashSet<&str> = cands.iter().map(|c| c.name.as_str()).collect();
-        let keep: Vec<String> = saved.iter().filter(|n| !known.contains(n.as_str())).cloned().collect();
-        let mut open = true;
-        let (mut apply, mut cancel) = (false, false);
-        dlg("Тексти плагінів").open(&mut open).collapsible(false).default_width(520.0).default_height(440.0).show(ctx, |ui| {
-            ui.label(RichText::new("Деякі ігри показують текст не у вікнах повідомлень, а командами плагінів (спливаючі репліки, пункти меню). Позначте команди, чий текст треба перекладати. Що саме в них, видно з прикладів.").color(MUTE));
-            ui.add_space(6.0);
-            if cands.is_empty() {
-                ui.label(RichText::new("У цій грі не знайдено команд плагінів із текстом.").color(MUTE));
-            }
-            egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(300.0).show(ui, |ui| {
-                for c in &cands {
-                    let mut on = chosen.contains(&c.name);
-                    ui.horizontal(|ui| {
-                        if stshell::check(ui, &mut on, "").changed() {
-                            if on {
-                                chosen.insert(c.name.clone());
-                            } else {
-                                chosen.remove(&c.name);
-                            }
-                        }
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&c.name).strong().color(TEXT));
-                            ui.label(RichText::new(format!("{} з текстом{}{}", c.with_text, if c.with_text < c.count { format!(" із {}", c.count) } else { String::new() }, if c.likely { " · схоже на текст для гравця" } else { "" })).size(crate::theme::snap(11.0)).color(MUTE));
-                            for x in c.samples.iter().take(3) {
-                                ui.label(RichText::new(format!("«{}»", x.replace('\n', " "))).size(crate::theme::snap(11.0)).color(DIM));
-                            }
-                        });
-                    });
-                    ui.add_space(4.0);
-                }
-            });
-            if !keep.is_empty() {
-                ui.label(RichText::new(format!("Також увімкнено раніше: {}.", keep.join(", "))).color(MUTE));
-            }
-            // продовження описів у примітках: у деяких іграх плагін дописує до опису предмета рядки примітки до першого тегу `<…>` (редактор MV дає в описі лише два рядки)
-            ui.add_space(8.0);
-            let mut note_on = chosen.contains(NOTE_FLAG);
-            if stshell::check(ui, &mut note_on, "Продовження описів із приміток предметів, зброї, броні й навичок").changed() {
-                if note_on {
-                    chosen.insert(NOTE_FLAG.to_string());
-                } else {
-                    chosen.remove(NOTE_FLAG);
-                }
-            }
-            stshell::hint(ui, "Якщо в грі опис предмета довший за два рядки, його продовження лежить на початку примітки (до першого рядка з «<»). Тоді воно з'являється окремим рядком «продовження опису».");
-            dlg_footer(ui, |ui| {
-                if primary_button(ui, "Застосувати").clicked() {
-                    apply = true;
-                }
-                if plain_button(ui, "Скасувати").clicked() {
-                    cancel = true;
-                }
-            });
-        });
-        if apply {
-            let note_on = chosen.remove(NOTE_FLAG);
-            let mut names = keep.clone();
-            names.extend(chosen.iter().cloned());
-            self.message = self.st.set_plugin_commands(&names);
-            if note_on != self.st.note_descriptions_on() {
-                self.message = self.st.set_note_descriptions(note_on);
-            }
-            self.draft_for = None;
-            self.cell_edit = None;
-            self.plug_win = None;
-        } else if cancel || !open {
-            self.plug_win = None;
-        } else {
-            self.plug_win = Some(chosen);
-        }
-    }
-
     fn find_window(&mut self, ctx: &egui::Context) {
         let Some((mut find, mut repl, mut case, mut word)) = self.find_win.clone() else { return };
         let mut open = true;
@@ -4167,121 +4234,6 @@ impl App {
         }
         if !close && open {
             self.import_win = Some((kind, text));
-        }
-    }
-
-    fn speakers_window(&mut self, ctx: &egui::Context) {
-        let Some(mut list) = self.spk_win.take() else { return };
-        let mut open = true;
-        let (mut save, mut close) = (false, false);
-        dlg("Мовці").open(&mut open).collapsible(false).default_width(640.0).default_height(460.0).show(ctx, |ui| {
-            if list.is_empty() {
-                stshell::dlg_empty(ui, "person", "Усі діалоги вже мають мовця", "Тут зʼявляться імена, які можна визначити за текстом, обличчям чи подією.");
-            } else {
-                ui.label(RichText::new("Дайте ім'я тому, хто говорить: за ім'ям у тексті, обличчям, позначкою розробника чи подією. Ім'я з'явиться в таблиці й сцені.").size(crate::theme::snap(11.0)).color(MUTE));
-                egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
-                    for (c, name) in list.iter_mut() {
-                        ui.horizontal(|ui| {
-                            let kind = match c.kind {
-                                transly_core::speakers::CandKind::Hdr => "імʼя в тексті",
-                                transly_core::speakers::CandKind::Face => "обличчя",
-                                transly_core::speakers::CandKind::Note => "позначка",
-                                transly_core::speakers::CandKind::Event => "подія",
-                            };
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(format!("{}  ({kind}, рядків: {})", c.label, c.count)).color(TEXT));
-                                ui.label(RichText::new(&c.sample).size(crate::theme::snap(11.0)).color(MUTE));
-                            });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                stshell::input(ui, name, "ім'я", 160.0);
-                            });
-                        });
-                        ui.separator();
-                    }
-                });
-            }
-            dlg_footer(ui, |ui| {
-                if !list.is_empty() && primary_button(ui, "Зберегти").clicked() {
-                    save = true;
-                }
-                if plain_button(ui, "Закрити").clicked() {
-                    close = true;
-                }
-            });
-        });
-        if save {
-            let names: Vec<(String, String)> = list.iter().map(|(c, n)| (c.key.clone(), n.clone())).collect();
-            self.message = self.st.set_speakers(&names);
-        }
-        if !close && open && !save {
-            self.spk_win = Some(list);
-        }
-    }
-
-    fn reference_window(&mut self, ctx: &egui::Context) {
-        let Some(mut lang) = self.ref_win.take() else { return };
-        let mut open = true;
-        let (mut go, mut close) = (false, false);
-        let mut refresh: Option<String> = None;
-        let mut remove: Option<String> = None;
-        let mut toggle: Option<String> = None;
-        let have = self.st.reference_info();
-        dlg("Довідкові мови").open(&mut open).collapsible(false).resizable(false).default_width(480.0).show(ctx, |ui| {
-            ui.label(RichText::new("Тексти тієї самої гри іншими мовами (наприклад, офіційна російська чи польська версія) показуються в редагуванні як довідка.").size(crate::theme::snap(11.0)).color(MUTE));
-            ui.add_space(8.0);
-            if have.is_empty() {
-                ui.label(RichText::new("Довідкових мов ще немає.").color(MUTE));
-            }
-            for (code, n) in &have {
-                ui.horizontal(|ui| {
-                    let shown = !self.st.reference_hidden(code);
-                    let mut on = shown;
-                    if stshell::check(ui, &mut on, &format!("{} · {n} рядків", code.to_uppercase())).changed() {
-                        toggle = Some(code.clone());
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if plain_button(ui, "Прибрати").on_hover_text("Прибрати цю довідкову мову з проєкту (її можна додати знову)").clicked() {
-                            remove = Some(code.clone());
-                        }
-                        if plain_button(ui, "Оновити…").on_hover_text("Зчитати цю мову з папки заново (потрібно, щоб зʼявились нові типи рядків, наприклад продовження описів)").clicked() {
-                            refresh = Some(code.clone());
-                        }
-                    });
-                });
-            }
-            ui.add_space(10.0);
-            ui.label(RichText::new("Додати мову").strong().size(crate::theme::snap(12.5)));
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label("Код мови");
-                stshell::input(ui, &mut lang, "ru", 80.0);
-            });
-            dlg_footer(ui, |ui| {
-                if ui.add_enabled(!lang.trim().is_empty(), egui::Button::new(RichText::new("Обрати папку…").color(Color32::WHITE)).fill(accent_solid()).min_size(vec2(0.0, 28.0))).clicked() {
-                    go = true;
-                }
-                if plain_button(ui, "Закрити").clicked() {
-                    close = true;
-                }
-            });
-        });
-        if let Some(code) = toggle {
-            self.st.toggle_reference(&code);
-        }
-        if let Some(code) = remove {
-            self.message = self.st.remove_reference(&code);
-        }
-        let pick = if go { Some(lang.clone()) } else { refresh };
-        if let Some(code) = pick {
-            if let Some(dir) = rfd::FileDialog::new().set_title("Папка гри іншою мовою (data)").pick_folder() {
-                self.message = self.st.import_reference(&dir, &code).unwrap_or_else(|e| e);
-                if go {
-                    close = true;
-                }
-            }
-        }
-        if !close && open {
-            self.ref_win = Some(lang);
         }
     }
 
@@ -5284,16 +5236,17 @@ mod ui_tests {
         assert!(app.st.last_note.contains("GabText"), "{}", app.st.last_note);
         let cands = app.st.plugin_candidates();
         assert!(cands.iter().any(|c| c.name == "GabText" && c.with_text == 4), "{:?}", cands.iter().map(|c| (&c.name, c.with_text)).collect::<Vec<_>>());
-        // у вікні вибір можна зняти: тексти команди йдуть із таблиці
+        // на сторінці «Мови» вибір можна зняти: тексти команди йдуть із таблиці
+        app.act_lang();
         app.plug_win = Some(Default::default());
         let mut h = harness(app);
         h.run();
-        h.get_by_label("Застосувати").click();
+        h.get_by_label("Застосувати вибір").click();
         h.run();
         assert!(rows(h.state()) < with, "без команди її текстів у таблиці менше");
         h.state_mut().plug_win = Some(["GabText".to_string()].into_iter().collect());
         h.run();
-        h.get_by_label("Застосувати").click();
+        h.get_by_label("Застосувати вибір").click();
         h.run();
         assert_eq!(rows(h.state()), with);
         // після повторного відкриття вибір лишається (він у налаштуваннях проєкту)
@@ -5535,7 +5488,7 @@ mod ui_tests {
             std::fs::create_dir_all(&dir).unwrap();
             h.render().unwrap().save(dir.join("51-ref-manage.png")).unwrap();
         }
-        h.state_mut().ref_win = None;
+        h.state_mut().settings = None;
         h.run_steps(2);
         h.state_mut().st.remove_reference("ru");
         h.run_steps(2);
@@ -7245,9 +7198,9 @@ mod ui_tests {
         h.state_mut().act_wrap();
         frame(&mut h, "сторінка «Перенесення рядків»");
         h.state_mut().settings = None;
-        h.state_mut().spk_win = Some(h.state().st.speaker_candidates());
-        frame(&mut h, "діалог «Мовці»");
-        h.state_mut().spk_win = None;
+        h.state_mut().act_lang();
+        frame(&mut h, "сторінка «Мови»");
+        h.state_mut().settings = None;
         h.state_mut().groups_win = Some(String::new());
         frame(&mut h, "діалог «Добірки рядків»");
         h.state_mut().groups_win = None;
@@ -7722,19 +7675,12 @@ mod ui_tests {
             h.state_mut().search_win = Some((String::new(), 0));
             shot(&mut h, "wb-search");
             h.state_mut().search_win = None;
-            h.state_mut().ref_win = Some(String::new());
-            shot(&mut h, "we-refs");
-            h.state_mut().ref_win = None;
-            let spk = h.state().st.speaker_candidates();
-            h.state_mut().spk_win = Some(spk);
-            shot(&mut h, "wf-speakers");
-            h.state_mut().spk_win = None;
+            h.state_mut().act_lang();
+            shot(&mut h, "we-lang");
+            h.state_mut().settings = None;
             h.state_mut().hints_open = true;
             shot(&mut h, "wg-autofill");
             h.state_mut().hints_open = false;
-            h.state_mut().plug_win = Some(Default::default());
-            shot(&mut h, "wh-plugins");
-            h.state_mut().plug_win = None;
             let rr = h.state().focus;
             let _ = rr;
             let (f0, r0) = (h.state().st.file.unwrap(), h.state().st.row.unwrap());
@@ -10043,9 +9989,9 @@ mod ui_tests {
         h.state_mut().act_wrap();
         shot(&mut h, "d17-wrap");
         h.state_mut().settings = None;
-        h.state_mut().ref_win = Some(String::new());
+        h.state_mut().act_lang();
         shot(&mut h, "d18-ref");
-        h.state_mut().ref_win = None;
+        h.state_mut().settings = None;
         h.state_mut().settings = h.state().st.settings_view();
         h.state_mut().nav_proj.cur = "github";
         shot(&mut h, "d19-proj-github");

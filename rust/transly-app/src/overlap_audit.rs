@@ -463,9 +463,6 @@ fn audit(sizes: &[(f32, f32, &str)], extended: bool) -> (BTreeSet<String>, usize
         h.state_mut().keys_win = true;
         snap(&mut h, "гарячі клавіші", &mut found, &mut states);
         h.state_mut().keys_win = false;
-        h.state_mut().ref_win = Some(String::new());
-        snap(&mut h, "довідки", &mut found, &mut states);
-        h.state_mut().ref_win = None;
         // меню
         for (label, name) in [("Головне меню", "головне меню")] {
             if h.query_by_label(label).is_some() {

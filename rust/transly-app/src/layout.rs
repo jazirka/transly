@@ -3848,7 +3848,7 @@ impl App {
                         icons::paint(ui, Rect::from_center_size(rect.center(), vec2(14.0, 14.0)), "sliders", if resp.hovered() { TEXT } else { MUTE });
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Керувати довідковими мовами"));
                         if resp.on_hover_text("Керувати довідковими мовами: додати, оновити, прибрати").clicked() {
-                            self.ref_win = Some(String::new());
+                            self.act_lang();
                         }
                     });
                 }

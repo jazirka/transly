@@ -3933,8 +3933,9 @@ impl App {
                 if transly_core::gender::has_forms(&self.st.source_of(f, r)) || transly_core::gender::has_forms(&self.draft) {
                     let cw = crate::gameview::sex_chip_w(ui);
                     let cr = Rect::from_center_size(pos2((x0 + x1) / 2.0, hr.center().y), vec2(cw, 20.0));
-                    if crate::gameview::sex_chip(ui, cr, self.preview_female, ui.id().with(("sex-chip", r))) {
-                        self.preview_female = !self.preview_female;
+                    let female = self.preview_is_female(ui.ctx());
+                    if crate::gameview::sex_chip(ui, cr, self.preview_sex, female, ui.id().with(("sex-chip", r))) {
+                        self.preview_sex = (self.preview_sex + 1) % 3;
                     }
                 }
                 ui.add_space(6.0);

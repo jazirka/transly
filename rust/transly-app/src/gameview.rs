@@ -5,6 +5,9 @@
 use super::*;
 use transly_core::gender;
 
+/// Через скільки секунд форма за родом змінюється на другу в режимі чергування.
+const FLIP_SECS: f64 = 2.5;
+
 /// Чи є що показувати «як у грі»: керівні коди чи форми за родом.
 pub(crate) fn needs_view(text: &str) -> bool {
     text.contains('\\') || gender::has_forms(text)
@@ -81,6 +84,19 @@ impl App {
         (job, slots)
     }
 
+    /// Для якого роду зараз показувати форми: обраний рід, а в режимі чергування — то чоловічий, то жіночий (кожні 2,5 с).
+    pub(crate) fn preview_is_female(&self, ctx: &egui::Context) -> bool {
+        match self.preview_sex {
+            1 => false,
+            2 => true,
+            _ => {
+                let t = ctx.input(|i| i.time);
+                ctx.request_repaint_after(std::time::Duration::from_millis(((FLIP_SECS - t.rem_euclid(FLIP_SECS)) * 1000.0) as u64 + 30));
+                (t / FLIP_SECS) as u64 % 2 == 1
+            }
+        }
+    }
+
     /// Макет «як у грі» для поля: без перенесення (його задає поле) і з розрахованими місцями під піктограми. `None`, коли в тексті немає ні кодів, ні форм.
     pub(crate) fn game_field_job(&mut self, ctx: &egui::Context, text: &str, size: f32) -> Option<(egui::text::LayoutJob, Vec<(usize, egui::TextureHandle)>)> {
         if !needs_view(text) {
@@ -88,23 +104,33 @@ impl App {
         }
         let font = theme::game_font(ctx, size);
         let space_w = ctx.fonts(|f| f.glyph_width(&font, '\u{a0}'));
-        let female = self.preview_female;
+        let female = self.preview_is_female(ctx);
         Some(self.game_layout(ctx, text, female, &font, space_w, f32::INFINITY))
     }
 }
 
-/// Перемикач роду героя для перегляду «як у грі» (один на весь застосунок). Малює кнопку в `r`; повертає, чи натиснули.
-pub(crate) fn sex_chip(ui: &mut egui::Ui, r: Rect, female: bool, id: egui::Id) -> bool {
-    let label = if female { "♀ Жінка" } else { "♂ Чоловік" };
+/// Перемикач роду героя для перегляду «як у грі» (один на весь застосунок): чергування → чоловік → жінка → чергування. Малює кнопку в `r`; повертає, чи натиснули.
+pub(crate) fn sex_chip(ui: &mut egui::Ui, r: Rect, mode: u8, female: bool, id: egui::Id) -> bool {
+    let label = sex_chip_label(mode, female);
     let resp = ui.interact(r, id, Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Рід героя для перегляду: {}", if female { "жінка" } else { "чоловік" })));
+    let state = match mode {
+        1 => "чоловік",
+        2 => "жінка",
+        _ => "чергуються",
+    };
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Рід героя для перегляду: {state}")));
     ui.painter().rect(r, CornerRadius::same(6), if resp.hovered() { BTN_HOVER } else { PANEL2 }, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-    let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), TEXT);
+    let g = ui.painter().layout_no_wrap(label, ip(12.0), TEXT);
     ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, TEXT);
-    resp.on_hover_text("Для якого героя показувати рядок «як у грі»: форми за родом (клік — перемкнути)").clicked()
+    resp.on_hover_text("Для якого героя показувати рядок «як у грі»: форми чергуються самі; клік — лише чоловік, ще клік — лише жінка, ще клік — знову чергуються").clicked()
 }
 
-/// Ширина кнопки роду.
+fn sex_chip_label(mode: u8, female: bool) -> String {
+    let cur = if female { "♀ Жінка" } else { "♂ Чоловік" };
+    if mode == 0 { format!("{cur} · авто") } else { cur.to_string() }
+}
+
+/// Ширина кнопки роду (під найдовший напис, щоб вона не стрибала).
 pub(crate) fn sex_chip_w(ui: &egui::Ui) -> f32 {
-    ui.painter().layout_no_wrap("♂ Чоловік".to_string(), ip(12.0), TEXT).size().x + 20.0
+    ui.painter().layout_no_wrap(sex_chip_label(0, false), ip(12.0), TEXT).size().x + 20.0
 }

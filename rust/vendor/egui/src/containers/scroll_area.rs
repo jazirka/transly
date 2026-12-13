@@ -1266,15 +1266,9 @@ impl Prepared {
                         .gamma_multiply(background_opacity),
                 ));
 
-                // Handle:
-                ui.painter().add(epaint::Shape::rect_filled(
-                    handle_rect,
-                    visuals.corner_radius,
-                    handle_color.gamma_multiply(handle_opacity),
-                ));
-
-                // TRANSLY-PATCH: три риски-«ручка» на розгорнутому бігунку (темні на світлому бігунку, щоб було видно). Чим далі видима частина від «активного» відрізка
+                // TRANSLY-PATCH: три риски-«ручка» на розгорнутому бігунку — це ВИРІЗИ (проміжки між частинами бігунка), крізь які видно фон. Чим далі видима частина від «активного» відрізка
                 // (його програма кладе в `id.with("transly-grip-active")` як (початок, кінець) у координатах вмісту), тим далі риски одна від одної; а коли він на екрані — докупи.
+                let handle_fill = handle_color.gamma_multiply(handle_opacity);
                 if d == 1 && wide_t > 0.05 && handle_rect.height() >= 26.0 && handle_rect.width() > 5.0 {
                     let (lo, hi) = ui
                         .ctx()
@@ -1297,14 +1291,27 @@ impl Prepared {
                         .animate_value_with_time(id.with("transly-grip-spread"), target, 0.18)
                         .min((handle_rect.height() / 2.0 - 5.0).max(4.0));
                     let c = handle_rect.center();
-                    let alpha = (wide_t * 215.0) as u8;
+                    let gap = 1.8 * wide_t;
+                    let r = visuals.corner_radius;
+                    let mut edges = vec![handle_rect.top()];
                     for k in -1..=1 {
                         let y = c.y + k as f32 * spread;
-                        ui.painter().line_segment(
-                            [pos2(handle_rect.left() + 0.5, y), pos2(handle_rect.right() - 0.5, y)],
-                            epaint::Stroke::new(1.3, epaint::Color32::from_rgba_unmultiplied(18, 19, 22, alpha)),
-                        );
+                        edges.push(y - gap / 2.0);
+                        edges.push(y + gap / 2.0);
                     }
+                    edges.push(handle_rect.bottom());
+                    for (i, w) in edges.chunks(2).enumerate() {
+                        let part = Rect::from_min_max(pos2(handle_rect.left(), w[0]), pos2(handle_rect.right(), w[1]));
+                        let radius = epaint::CornerRadius {
+                            nw: if i == 0 { r.nw } else { 0 },
+                            ne: if i == 0 { r.ne } else { 0 },
+                            sw: if i == 3 { r.sw } else { 0 },
+                            se: if i == 3 { r.se } else { 0 },
+                        };
+                        ui.painter().add(epaint::Shape::rect_filled(part, radius, handle_fill));
+                    }
+                } else {
+                    ui.painter().add(epaint::Shape::rect_filled(handle_rect, visuals.corner_radius, handle_fill));
                 }
             }
         }

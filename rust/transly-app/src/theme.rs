@@ -319,7 +319,7 @@ pub fn scroll_style(_var: u8) -> egui::style::ScrollStyle {
         bar_width: THUMB_W,
         handle_min_length: 32.0,
         bar_inner_margin: 0.0,
-        bar_outer_margin: 1.0,
+        bar_outer_margin: 3.0,
         floating_width: 3.0,
         // місце під смугу лишається завжди: вміст не накривається, і ширина не стрибає, коли бігунок розгортається
         floating_allocated_width: THUMB_W + 1.0,
@@ -328,8 +328,8 @@ pub fn scroll_style(_var: u8) -> egui::style::ScrollStyle {
         active_background_opacity: 0.0,
         interact_background_opacity: 0.0,
         dormant_handle_opacity: 0.6,
-        active_handle_opacity: 0.75,
-        interact_handle_opacity: 0.9,
+        active_handle_opacity: 0.6,
+        interact_handle_opacity: 0.6,
     }
 }
 

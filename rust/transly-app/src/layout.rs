@@ -245,18 +245,18 @@ pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2,
 }
 
 /// Мала позначка повторів «×N ▾» під номером рядка в списку: лише текст кольору теми, при наведенні — тло. Клік розгортає чи згортає групу.
-pub(crate) fn group_mini(ui: &mut egui::Ui, id: egui::Id, center: egui::Pos2, g: &state::SameGroup, tip: &str) -> bool {
-    let r = Rect::from_center_size(center, vec2(38.0, 18.0));
+pub(crate) fn group_mini(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2, g: &state::SameGroup, tip: &str) -> bool {
+    let tg = ui.painter().layout_no_wrap(format!("×{}", g.n), ipw(11.0, 600), accent_text());
+    let w = tg.size().x + 3.0 + 7.0;
+    let r = Rect::from_min_max(pos2(right_mid.x - w - 4.0, right_mid.y - 9.0), pos2(right_mid.x + 3.0, right_mid.y + 9.0));
     let resp = ui.interact(r, id, Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Повтори: {} — {}", g.n, if g.open { "згорнути" } else { "розгорнути" })));
     if resp.hovered() {
         ui.painter().rect_filled(r, CornerRadius::same(5), BTN_HOVER);
     }
-    let tg = ui.painter().layout_no_wrap(format!("×{}", g.n), ipw(11.0, 600), accent_text());
-    let w = tg.size().x + 3.0 + 7.0;
-    let x0 = center.x - w / 2.0;
-    ui.painter().galley(pos2(x0, center.y - tg.size().y / 2.0), tg.clone(), accent_text());
-    icons::paint_rot(ui, Rect::from_center_size(pos2(x0 + tg.size().x + 3.0 + 3.5, center.y), vec2(7.0, 7.0)), "chev", accent_text(), if g.open { 0.0 } else { -std::f32::consts::FRAC_PI_2 });
+    let x0 = right_mid.x - w;
+    ui.painter().galley(pos2(x0, right_mid.y - tg.size().y / 2.0), tg.clone(), accent_text());
+    icons::paint_rot(ui, Rect::from_center_size(pos2(x0 + tg.size().x + 3.0 + 3.5, right_mid.y), vec2(7.0, 7.0)), "chev", accent_text(), if g.open { 0.0 } else { -std::f32::consts::FRAC_PI_2 });
     resp.on_hover_text(tip).clicked()
 }
 
@@ -3244,7 +3244,8 @@ impl App {
         let (src, tgt, st) = self.st.row_view(f, r);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, format!("{src} — {tgt}")));
         // ліва колонка: номер, під ним «×N» (повтори); крапка стану — праворуч угорі
-        let ncx = card.right() - 25.0;
+        let nr = card.right() - 9.0; // правий край номера: стільки ж від краю, скільки крапка зліва
+        let nw = ui.painter().layout_no_wrap("9".repeat(self.st.row_count(f).max(1).to_string().len()), ip(11.5), MUTE).size().x.max(26.0);
         self.paint_group_band(ui, f, r, rect, card, gi);
         if sel {
             let (fill, ring) = self.chosen(Pane::Rows);
@@ -3258,17 +3259,17 @@ impl App {
         let top = card.top() + 7.0 + 8.4;
         paint_state(ui, pos2(card.left() + 14.0, top), st, bad_rows.get(&r).copied());
         let ng = ui.painter().layout_no_wrap(format!("{}", r + 1), ip(12.0), MUTE);
-        ui.painter().galley(pos2(ncx - ng.size().x / 2.0, top - ng.size().y / 2.0), ng, MUTE);
+        ui.painter().galley(pos2(nr - ng.size().x, top - ng.size().y / 2.0), ng, MUTE);
         let kind = ui.painter().layout_no_wrap(self.st.kind_label(f, r).to_string(), ipw(12.5, 500), accent_text());
         let kind_end = tx + kind.size().x;
         ui.painter().galley(pos2(tx, top - kind.size().y / 2.0), kind, accent_text());
         // ключ праворуч скорочується «…» або зникає, коли в вузькій панелі не лишається місця поруч із назвою
-        let room = card.right() - 48.0 - (kind_end + 12.0);
+        let room = nr - nw - 10.0 - (kind_end + 12.0);
         if room >= 28.0 {
             let key = crate::fit_font(ui, &short_key(&self.st.key_of(f, r)), room, mp(12.5));
-            ui.painter().text(pos2(card.right() - 48.0, top), Align2::RIGHT_CENTER, key, mp(12.5), MUTE);
+            ui.painter().text(pos2(nr - nw - 10.0, top), Align2::RIGHT_CENTER, key, mp(12.5), MUTE);
         }
-        let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 46.0, card.bottom()));
+        let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(nr - nw - 10.0, card.bottom()));
         let p = ui.painter().clip_in(clip);
         // довгий текст закінчується «…», а не обривається посеред слова
         let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
@@ -3278,7 +3279,7 @@ impl App {
             self.paint_target_line(ui, &p, pos2(tx, top + 35.65), &tgt, clip.width());
         }
         if let Some(g) = gi.filter(|g| g.head == r) {
-            if group_mini(ui, ui.id().with(("grp-chip", r)), pos2(ncx, top + 20.0), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
+            if group_mini(ui, ui.id().with(("grp-chip", r)), pos2(nr, top + 20.0), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
                 *group_toggle = Some(r);
             }
         }
@@ -3318,7 +3319,8 @@ impl App {
     fn paint_row_compact(&mut self, ui: &mut egui::Ui, f: usize, r: usize, rect: Rect, card: Rect, resp: &egui::Response, gi: Option<state::SameGroup>, bad_rows: &std::collections::HashMap<usize, bool>, group_toggle: &mut Option<usize>) {
         let (src, tgt, st) = self.st.row_view(f, r);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, false, format!("{src} — {tgt}")));
-        let ncx = card.right() - 25.0;
+        let nr = card.right() - 9.0; // правий край номера: стільки ж від краю, скільки крапка зліва
+        let nw = ui.painter().layout_no_wrap("9".repeat(self.st.row_count(f).max(1).to_string().len()), ip(11.5), MUTE).size().x.max(26.0);
         let head = gi.is_some_and(|g| g.head == r && g.n > 1);
         self.paint_group_band(ui, f, r, rect, card, gi);
         if resp.hovered() {
@@ -3332,8 +3334,8 @@ impl App {
         paint_state(ui, pos2(card.left() + 14.0, card.center().y), st, bad_rows.get(&r).copied());
         let tx = card.left() + 30.0;
         let ng = ui.painter().layout_no_wrap(format!("{}", r + 1), ip(11.5), MUTE);
-        ui.painter().galley(pos2(ncx - ng.size().x / 2.0, ny - ng.size().y / 2.0), ng, MUTE);
-        let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 46.0, card.bottom()));
+        ui.painter().galley(pos2(nr - ng.size().x, ny - ng.size().y / 2.0), ng, MUTE);
+        let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(nr - nw - 10.0, card.bottom()));
         let p = ui.painter().clip_in(clip);
         let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
         p.text(pos2(tx, y1), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
@@ -3341,7 +3343,7 @@ impl App {
             self.paint_target_line(ui, &p, pos2(tx, card.top() + 31.0), &tgt, clip.width());
         }
         if let Some(g) = gi.filter(|g| g.head == r && g.n > 1) {
-            if group_mini(ui, ui.id().with(("grp-chip", r)), pos2(ncx, card.top() + 29.0), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
+            if group_mini(ui, ui.id().with(("grp-chip", r)), pos2(nr, card.top() + 29.0), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
                 *group_toggle = Some(r);
             }
         }
@@ -3380,14 +3382,34 @@ impl App {
         let y_of = |i: usize| i as f32 * C_H + if cur_pos.is_some_and(|c| i > c) { extra } else { 0.0 };
         // активний рядок виходить приблизно на середину видимої частини
         let lead_rows = ((self.page_rows as f32) / 2.0 - 0.5).max(1.0);
-        if let (true, Some(p), false) = (want_scroll, cur_pos, compact) {
-            scroll = scroll.vertical_scroll_offset((p as f32 * row_h - lead_rows * row_h).max(0.0));
+        // куди треба прокрутити, щоб активний рядок опинився приблизно посередині
+        let target = cur_pos.map(|p| if compact { (y_of(p) - lead_rows * C_H).max(0.0) } else { (p as f32 * row_h - lead_rows * row_h).max(0.0) });
+        // «до активного рядка» з жесту (подвійний клік по бігунку чи номеру сторінки, кроки сторінок) гортається плавно; решта (стрілки, пошук) стрибає одразу
+        let now = ui.input(|i| i.time);
+        let animate = std::mem::take(&mut self.rows_anim_req);
+        if let (true, true, Some(t)) = (want_scroll, animate, target) {
+            self.rows_anim = Some((self.rows_off, t, now));
+        }
+        let mut offset: Option<f32> = if want_scroll && !animate { target } else { None };
+        if let Some((from, to, t0)) = self.rows_anim {
+            let k = ((now - t0) / 0.38).clamp(0.0, 1.0) as f32;
+            // колесо миші чи перетягування бігунка зупиняють анімацію
+            let user = ui.input(|i| i.raw_scroll_delta.y != 0.0) || (now - t0 > 0.12 && ui.input(|i| i.pointer.any_down()));
+            if k >= 1.0 || user {
+                self.rows_anim = None;
+                if k >= 1.0 && !user {
+                    offset = Some(to);
+                }
+            } else {
+                let e = 1.0 - (1.0 - k).powi(3);
+                offset = Some(from + (to - from) * e);
+                ui.ctx().request_repaint();
+            }
+        }
+        if let Some(o) = offset {
+            scroll = scroll.vertical_scroll_offset(o);
         }
         let fade_out = if compact {
-            let scroll = match (cur_pos, want_scroll) {
-                (Some(p), true) => scroll.vertical_scroll_offset((y_of(p) - lead_rows * C_H).max(0.0)),
-                _ => scroll,
-            };
             scroll.show_viewport(&mut lui, |ui, vp| {
                 let origin = ui.cursor().min;
                 let w = ui.available_width();
@@ -3448,6 +3470,7 @@ impl App {
             }
         })
         };
+        self.rows_off = fade_out.state.offset.y;
         let active = cur_pos.map(|p| if compact { (y_of(p), y_of(p) + SEL_H) } else { (p as f32 * row_h, (p + 1) as f32 * row_h) });
         let bar_dbl = scroll_grip(&fade_out, &lui, active);
         ui.allocate_rect(area, Sense::hover());
@@ -3458,6 +3481,7 @@ impl App {
         // (і при кількох сторінках: двічі по смузі — до активного рядка, як і двічі по номеру сторінки)
         if cur_pos.is_some() && bar_dbl {
             self.rows_scroll_to = Some(true);
+            self.rows_anim_req = true;
         }
         // сторінки по 50 рядків: «‹ 13 / 14 ›»
         if pages <= 1 {
@@ -3506,12 +3530,14 @@ impl App {
         mid.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Сторінка: двічі клікніть, щоб повернутися до активного рядка"));
         if mid.on_hover_text("Двічі клікніть: повернутися до активного рядка").double_clicked() && cur_pos.is_some() {
             self.rows_scroll_to = Some(true);
+            self.rows_anim_req = true;
         }
         if let Some(dir) = step {
             if total > 0 {
                 let pos = (((page + dir - 1) * 50).clamp(0, total as i64 - 1)) as usize;
                 self.st.row = self.st.visible_at(f, pos);
                 self.rows_scroll_to = Some(true);
+                self.rows_anim_req = true;
             }
         }
     }

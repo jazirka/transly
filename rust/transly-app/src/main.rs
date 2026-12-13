@@ -1113,9 +1113,9 @@ fn inbox_item(ui: &mut egui::Ui, icon: Option<&str>, title: &str, sub: &str) -> 
     resp
 }
 
-/// Вигляд головних меню (для порівняння на справжньому інтерфейсі): 0 — як було, 1 — скорочені (без дублів) у тому самому вигляді,
+/// Вигляд головних меню (варіант 2 — основний; інші лишено для порівняння): 0 — як було, 1 — скорочені (без дублів) у тому самому вигляді,
 /// 2 — скорочені з розділами, значками й поясненнями під назвою.
-pub(crate) static MENU_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub(crate) static MENU_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 
 pub(crate) fn menu_var() -> u8 {
     MENU_VAR.load(std::sync::atomic::Ordering::Relaxed)
@@ -1126,23 +1126,24 @@ fn menu_item(ui: &mut egui::Ui, fancy: bool, icon: &str, title: &str, sub: &str,
     if !fancy {
         return mi(ui, if key.is_empty() { title.to_string() } else { format!("{title}  ({key})") }, enabled);
     }
+    // відступи: зліва/справа 12, зверху й знизу 6, між назвою й поясненням 1; значок у колонці 22; підсвітка відступає від країв меню на 4
     let w = ui.available_width();
-    let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), if enabled { TEXT } else { DIM }, w - 20.0 - 24.0 - 56.0);
-    let sg = (!sub.is_empty()).then(|| ui.painter().layout(sub.to_string(), ip(12.0), MUTE, w - 20.0 - 24.0));
+    let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), if enabled { TEXT } else { DIM }, w - 12.0 - 24.0 - 64.0);
+    let sg = (!sub.is_empty()).then(|| ui.painter().layout(sub.to_string(), ip(11.5), MUTE, w - 12.0 - 24.0 - 12.0));
     let title_h = tg.size().y.max(16.0);
-    let sub_h = sg.as_ref().map_or(0.0, |g| 2.0 + g.size().y);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 8.0 + title_h + sub_h + 8.0), if enabled { Sense::click() } else { Sense::hover() });
+    let sub_h = sg.as_ref().map_or(0.0, |g| 1.0 + g.size().y);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 6.0 + title_h + sub_h + 6.0), if enabled { Sense::click() } else { Sense::hover() });
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, title));
     if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.07));
+        ui.painter().rect_filled(rect.shrink2(vec2(4.0, 1.0)), CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.07));
     }
-    let top = rect.top() + 8.0;
+    let top = rect.top() + 6.0;
     if !icon.is_empty() {
-        icons::paint(ui, Rect::from_min_size(pos2(rect.left() + 10.0, top + (title_h - 16.0) / 2.0), vec2(16.0, 16.0)), icon, if enabled { MUTE } else { DIM });
+        icons::paint(ui, Rect::from_min_size(pos2(rect.left() + 12.0, top + (title_h - 16.0) / 2.0), vec2(16.0, 16.0)), icon, if enabled { MUTE } else { DIM });
     }
-    ui.painter().galley(pos2(rect.left() + 10.0 + 24.0, top + (title_h - tg.size().y) / 2.0), tg, TEXT);
+    ui.painter().galley(pos2(rect.left() + 12.0 + 24.0, top + (title_h - tg.size().y) / 2.0), tg, TEXT);
     if let Some(g) = sg {
-        ui.painter().galley(pos2(rect.left() + 10.0 + 24.0, top + title_h + 2.0), g, MUTE);
+        ui.painter().galley(pos2(rect.left() + 12.0 + 24.0, top + title_h + 1.0), g, MUTE);
     }
     if !key.is_empty() {
         let kg = ui.painter().layout_no_wrap(key.to_string(), mp(11.0), MUTE);
@@ -1155,14 +1156,22 @@ fn menu_item(ui: &mut egui::Ui, fancy: bool, icon: &str, title: &str, sub: &str,
 
 /// Розділ меню: у багатому вигляді — приглушений заголовок, у простому — лише лінія між групами.
 fn menu_group(ui: &mut egui::Ui, fancy: bool, first: bool, title: &str) {
-    if fancy {
+    if !fancy {
         if !first {
             menu_sep(ui);
         }
-        inbox_head(ui, title);
-    } else if !first {
-        menu_sep(ui);
+        return;
     }
+    // тонка лінія з відступами 12 між групами, заголовок великими літерами: зверху 8 (6 у першій групі), знизу 3
+    if !first {
+        ui.add_space(5.0);
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().hline((r.left() + 12.0)..=(r.right() - 12.0), r.center().y, Stroke::new(1.0_f32, crate::theme::MENU_SEP));
+    }
+    let g = crate::layout::spaced(ui, &title.to_uppercase(), 10.5, MUTE, 0.07);
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if first { 6.0 } else { 9.0 } + g.size().y + 3.0), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, title));
+    ui.painter().galley(pos2(r.left() + 12.0, r.top() + if first { 6.0 } else { 9.0 }), g, MUTE);
 }
 
 /// Вигляд випадних меню, як `.mdd`/`.mi` у вебі: ширина від 260, пункти без проміжків, наведення — біле 7 %, без рамок і заливки.
@@ -2550,9 +2559,12 @@ impl App {
 
     /// Меню «Файл» (скорочене): лише дії з файлами гри й проєкту; налаштування, імпорт, довідкові мови й «Повернути оригінали» — в «Налаштуваннях» і палітрі.
     fn menu_file2(&mut self, ui: &mut egui::Ui, fancy: bool) {
+        if fancy {
+            ui.set_min_width(340.0);
+        }
         if self.update_ready() {
             let busy = self.upd.rx.is_some();
-            let (label, sub) = if self.update_downloaded() { ("Перезапустити й оновити", "Нова версія вже завантажена") } else if busy { ("Оновлюю застосунок…", "Нова версія завантажується") } else { ("Оновити застосунок", "Є нова версія: завантажити й перезапустити") };
+            let (label, sub) = if self.update_downloaded() { ("Перезапустити й оновити", "Нова версія вже завантажена: проєкт буде збережено") } else if busy { ("Оновлюю застосунок…", "Нова версія завантажується") } else { ("Оновити застосунок до нової версії", "Завантажити нову збірку й перезапустити") };
             if menu_item(ui, fancy, "refresh", label, sub, "", !busy || self.update_downloaded()).clicked() {
                 self.update_download();
                 ui.close_menu();
@@ -2598,7 +2610,7 @@ impl App {
             ui.close_menu();
         }
         menu_group(ui, fancy, false, "НАЛАШТУВАННЯ");
-        if menu_item(ui, fancy, "sliders", "Налаштування…", "Проєкт і застосунок: мови, імпорт, правила QA, гілки, синхронізація", "", open).clicked() {
+        if menu_item(ui, fancy, "sliders", "Налаштування…", "Проєкт, застосунок, мови, імпорт, правила QA", "", open).clicked() {
             self.app_set = self.st.settings_view();
             ui.close_menu();
         }
@@ -2606,11 +2618,16 @@ impl App {
 
     /// Меню «Вигляд» (скорочене): режими, панелі й усе, що стосується таблиці, зібрано в групи; перемикач заголовка вікна — у «Налаштуваннях → Вигляд».
     fn menu_view2(&mut self, ui: &mut egui::Ui, fancy: bool) {
+        if fancy {
+            ui.set_min_width(340.0);
+        }
         let open = self.st.is_open();
         menu_group(ui, fancy, true, "РЕЖИМ");
         let cur_mode = if self.scene_mode { 2 } else { usize::from(self.focus) };
         for (i, (icon, label, sub, key)) in [("table", "Таблиця", "Усі рядки файлу", "F1"), ("edit", "Редагування", "Один рядок із довідками й полем", "F2"), ("scene", "Сцена", "Діалог так, як його видно в грі", "F3")].into_iter().enumerate() {
-            let title = if i == cur_mode && !fancy { format!("● {label}") } else if fancy && i == cur_mode { format!("{label}  ●") } else { label.to_string() };
+            // поточний режим — галочка на місці значка (без крапок біля назви), пункт недоступний
+            let title = if i == cur_mode && !fancy { format!("● {label}") } else { label.to_string() };
+            let icon = if fancy && i == cur_mode { "check" } else { icon };
             if menu_item(ui, fancy, icon, &title, sub, key, open && i != cur_mode).clicked() {
                 self.focus = i == 1;
                 self.scene_mode = i == 2;
@@ -2653,6 +2670,9 @@ impl App {
     /// Меню «Інструменти» (скорочене): лише окремі інструменти. Правила QA, перенесення рядків, гілки, розширення, GitHub і власний сервер
     /// відкриваються з «Налаштувань» (і палітри Ctrl+K), гілки — ще й із верхньої стрічки; «Оновити за глосарієм» з'являється, лише коли є що оновлювати.
     fn menu_tools2(&mut self, ui: &mut egui::Ui, fancy: bool) {
+        if fancy {
+            ui.set_min_width(340.0);
+        }
         let open = self.st.is_open();
         menu_group(ui, fancy, true, "ТЕРМІНИ Й ТЕКСТИ");
         if menu_item(ui, fancy, "book", "Глосарій…", "Терміни, правила, переклад зі слів", "F4", open).clicked() {
@@ -2688,7 +2708,13 @@ impl App {
             self.spk_win = Some(self.st.speaker_candidates());
             ui.close_menu();
         }
-        ui.menu_button("Масові дії", |ui| self.menu_actions(ui));
+        // «Масові дії» — підменю: текст вирівняно з назвами інших пунктів (значок + 24)
+        ui.scope(|ui| {
+            if fancy {
+                ui.spacing_mut().button_padding.x = 36.0;
+            }
+            ui.menu_button("Масові дії", |ui| self.menu_actions(ui));
+        });
         menu_group(ui, fancy, false, "КОМАНДА");
         if menu_item(ui, fancy, "history", "Активність…", "Хто, коли й що змінював", "", open).clicked() {
             self.activity_win = true;
@@ -8847,7 +8873,7 @@ mod ui_tests {
         }, app);
         h.run();
         h.run();
-        for v in 0..=2u8 {
+        for v in [2u8] {
             MENU_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
             for (k, label) in ["Меню Файл", "Меню Вигляд", "Меню Інструменти"].into_iter().enumerate() {
                 if h.query_by_label("Головне меню").is_some() {
@@ -8860,14 +8886,14 @@ mod ui_tests {
                 h.run();
                 h.run();
                 let img = h.render().unwrap();
-                image::imageops::crop_imm(&img, 0, 0, 520, 740).to_image().save(out.join(format!("menu-M{v}-{k}.png"))).unwrap();
+                image::imageops::crop_imm(&img, 0, 0, 640, 740).to_image().save(out.join(format!("menu-M{v}-{k}.png"))).unwrap();
                 press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
                 h.run();
                 h.run();
                 h.run();
             }
         }
-        MENU_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
+        MENU_VAR.store(2, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).
@@ -9929,14 +9955,14 @@ mod ui_tests {
         press_at(&mut h, p);
         h.run();
         h.run();
-        assert!(h.query_by_label("Правила QA…").is_some(), "меню Інструменти відкрилось");
-        let p = center_of(&h, "Правила QA…");
+        assert!(h.query_by_label("Групи рядків…").is_some(), "меню Інструменти відкрилось");
+        let p = center_of(&h, "Групи рядків…");
         h.input_mut().events.push(egui::Event::PointerMoved(p));
         h.run();
         press_at(&mut h, p);
         h.run();
         h.run();
-        assert!(h.state().qar_win, "пункт «Правила QA…» спрацював від кліку мишею");
+        assert!(h.state().groups_win.is_some(), "пункт «Групи рядків…» спрацював від кліку мишею");
         h.run();
         h.run();
         assert!(!h.state().menu_row && h.query_by_label("Головне меню").is_some(), "після вибору пункту стрічка повернулась до бургера");

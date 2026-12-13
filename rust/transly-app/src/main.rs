@@ -9668,6 +9668,42 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Бігунок смуги прокручування не заходить у смужку перемикача сторінок (раніше при кінці списку налазив на таблетку й градієнт).
+    #[test]
+    fn the_scroll_thumb_stays_above_the_pager_strip() {
+        let base = std::env::temp_dir().join(format!("transly-ui-thumbpager-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=150).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.focus = true;
+        app.compact_rows = true;
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run_steps(3);
+        for _ in 0..14 {
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(150.0, 400.0)));
+            h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -900.0), modifiers: Default::default() });
+            h.run_steps(2);
+        }
+        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
+        h.run_steps(14);
+        let pg = h.get_by_label("Сторінка: двічі клікніть, щоб повернутися до активного рядка").bounding_box().unwrap();
+        let img = h.render().unwrap();
+        let (cy, left_edge) = (((pg.y0 + pg.y1) / 2.0) as u32, 325u32);
+        // смужка перемикача: праворуч від таблетки (колонка смуги прокручування) має бути суцільний фон картки
+        let reference = *img.get_pixel(300, cy);
+        for y in cy - 14..cy + 6 {
+            for x in left_edge..334 {
+                assert_eq!(*img.get_pixel(x, y), reference, "у смужці перемикача на ({x},{y}) щось намальовано");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.
     #[test]
     fn rows_are_selected_with_the_keyboard() {

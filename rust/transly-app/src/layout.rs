@@ -3222,7 +3222,8 @@ impl App {
         let pages = total.div_ceil(50).max(1);
         // перемикач сторінок плаває над списком: рядки йдуть під нього й м'яко згасають у колір картки (градієнт), а не обрізаються смужкою
         let pager_h = if pages > 1 { 40.0 } else { 0.0 };
-        let list_rect = area;
+        // список закінчується над смужкою перемикача: бігунок смуги прокручування не заходить під таблетку й градієнт
+        let list_rect = Rect::from_min_max(area.min, pos2(area.right(), area.bottom() - pager_h));
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]).drag_to_scroll(false);
         // запит «показати активний рядок» знімається один раз; зсув рахується за тим, як влаштований список (щільний чи повні картки)
@@ -3248,7 +3249,7 @@ impl App {
                 let origin = ui.cursor().min;
                 let w = ui.available_width();
                 self.page_rows = ((vp.height() / C_H) as usize).max(3);
-                ui.set_min_height(total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 } + pager_h + 6.0);
+                ui.set_min_height(total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 } + 6.0);
                 let mut first = (vp.min.y / SEL_H) as usize;
                 while first < total && y_of(first) + if Some(first) == cur_pos { SEL_H } else { C_H } < vp.min.y {
                     first += 1;
@@ -3283,8 +3284,7 @@ impl App {
                 }
             })
         } else {
-        // зайвий порожній «рядок» унизу, щоб останні рядки можна було прогорнути вище за перемикач сторінок
-        scroll.show_rows(&mut lui, row_h, total + usize::from(pager_h > 0.0), |ui, range| {
+        scroll.show_rows(&mut lui, row_h, total, |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(0.0);
             for i in range {
@@ -3325,17 +3325,18 @@ impl App {
         }
         let page = cur_pos.map_or(0, |p| p / 50) + 1;
         // градієнт під перемикачем: від прозорого до кольору картки
-        let fade_h = 64.0;
-        let (y0, y1) = (area.bottom() - fade_h - 1.0, area.bottom() - 1.0);
+        let fade_h = 28.0;
+        let (y0, y1) = (list_rect.bottom() - fade_h, list_rect.bottom());
+        let fade_right = fade_out.inner_rect.right();
         let mut mesh = egui::Mesh::default();
         let steps = 8;
         for k in 0..=steps {
             let t = k as f32 / steps as f32;
-            let a = (t * 1.2).min(1.0);
+            let a = t;
             let col = Color32::from_rgba_unmultiplied(BG.r(), BG.g(), BG.b(), (a * 255.0) as u8);
             let y = y0 + (y1 - y0) * t;
             mesh.colored_vertex(pos2(area.left() + 4.0, y), col);
-            mesh.colored_vertex(pos2(area.right() - 4.0, y), col);
+            mesh.colored_vertex(pos2(fade_right, y), col);
         }
         for k in 0..steps as u32 {
             let i = k * 2;

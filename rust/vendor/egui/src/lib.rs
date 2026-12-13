@@ -403,6 +403,9 @@
 
 #![allow(clippy::float_cmp)]
 #![allow(clippy::manual_range_contains)]
+// TRANSLY-PATCH: чужий код (vendor) не лінтується нашим `clippy -D warnings`: нова версія компілятора додає до нього нові попередження, які не наші
+#![allow(warnings)]
+#![allow(clippy::all)]
 
 mod animation_manager;
 pub mod cache;

@@ -8,6 +8,9 @@
 //!
 
 #![allow(clippy::manual_range_contains)]
+// TRANSLY-PATCH: див. vendor/egui
+#![allow(warnings)]
+#![allow(clippy::all)]
 
 #[cfg(feature = "accesskit")]
 pub use accesskit_winit;

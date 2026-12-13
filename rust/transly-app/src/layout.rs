@@ -2219,7 +2219,7 @@ impl App {
                         }
                         self.message = format!("Сцену вичитано: {ok} реплік{}", if bad > 0 { format!(", {bad} не пройшли перевірку") } else { String::new() });
                     }
-                    if plain_button(ui, "Як у грі").clicked() {
+                    if plain_button(ui, "Запустити з цієї сцени").clicked() {
                         if self.st.game_exe().is_none() {
                             if let Some(p) = rfd::FileDialog::new().set_title("Оберіть програму гри (Game.exe)").add_filter("Програма", &["exe"]).pick_file() {
                                 self.st.set_game_exe(&p);
@@ -2286,12 +2286,22 @@ impl App {
             let nbsp14 = ui.fonts(|f| f.glyph_width(&ip(14.0), '\u{a0}'));
             let buf_snap = buf.clone();
             let sc_view = if sc_raw { crate::pictures::IconView::none(&buf_snap) } else { self.icon_view(ui.ctx(), &buf_snap, nbsp14) };
+            // поле не активне: переклад «як у грі» (шрифт, кольори, піктограми); активне — звичайний текст із кодами
+            let sc_game = if sc_raw { None } else { self.game_field_job(&ui.ctx().clone(), &buf_snap, 14.0) };
+            let sc_game_w = self.game_text_width(14.0);
             let mut lay = |ui: &egui::Ui, text: &str, wrap: f32| {
+                if let (Some((job, _)), true) = (&sc_game, text == buf_snap) {
+                    let mut job = job.clone();
+                    job.wrap.max_width = wrap.min(sc_game_w);
+                    return ui.fonts(|f| f.layout_job(job));
+                }
                 let shown = if !sc_view.is_empty() && text == buf_snap { sc_view.text.clone() } else { text.to_owned() };
                 ui.fonts(|f| f.layout_job(egui::text::LayoutJob::simple(shown, ip(14.0), TEXT, wrap)))
             };
             let teo = egui::TextEdit::multiline(&mut buf).hint_text(crate::theme::hint("Переклад")).desired_rows(2).desired_width(f32::INFINITY).font(ip(14.0)).layouter(&mut lay).margin(vec2(12.0, 10.0)).show(ui);
-            if !sc_view.is_empty() {
+            if let Some((_, slots)) = &sc_game {
+                crate::pictures::paint_icon_slots(ui.painter(), &teo.galley, teo.galley_pos, slots);
+            } else if !sc_view.is_empty() {
                 crate::pictures::paint_icon_slots(ui.painter(), &teo.galley, teo.galley_pos, &sc_view.slots);
             }
             let te = teo.response;
@@ -2817,8 +2827,9 @@ impl App {
                         job.wrap.overflow_character = Some('…');
                         (Some(ui.fonts(|fo| fo.layout_job(job))), None)
                     } else {
+                        // порожній переклад — порожня клітинка (без «—»), як і в списку
                         let (t, c) = if tgt.is_empty() {
-                            ("—".to_string(), DIM)
+                            (String::new(), DIM)
                         } else {
                             let (t, icons) = self.with_icon_slots(ui.ctx(), &tgt.replace('\n', " "), nbsp_w);
                             tgt_icons = icons;
@@ -3027,7 +3038,7 @@ impl App {
                     }
                     // кількість знаків: переклад / оригінал, відхилення підсвічується
                     if len_w > 0.0 {
-                        let ltxt = if tgt.is_empty() { "—".to_string() } else { format!("{}/{}", tgt.chars().count(), src.chars().count()) };
+                        let ltxt = if tgt.is_empty() { String::new() } else { format!("{}/{}", tgt.chars().count(), src.chars().count()) };
                         let dev = if tgt.is_empty() { 0 } else { transly_core::qa::length_deviation(&src, &tgt).abs() };
                         ui.painter().text(pos2(rect.left() + xs[6] + len_w - 10.0, rect.top() + 14.0), Align2::RIGHT_CENTER, ltxt, mp(12.5), if dev > 40 { BAD } else if dev > 15 { WARN } else { MUTE });
                     }

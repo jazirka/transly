@@ -530,11 +530,16 @@ impl App {
         let space_w = ui.fonts(|f| f.glyph_width(&font, '\u{a0}'));
         let view = if raw { IconView::none(text) } else { self.icon_view(ui.ctx(), text, space_w) };
         let shown_marks = if view.is_empty() { marks.to_vec() } else { view.remap_marks(marks) };
-        let mut job = source_job_sized(&view.text, &shown_marks, size, line_height);
-        job.wrap.max_width = ui.available_width();
+        // підпис не активний: текст «як у грі» (шрифт гри, кольори, піктограми); щойно вказівник — звичайний текст із кодами
+        let game = if raw { None } else { self.game_field_job(&ui.ctx().clone(), text, size) };
+        let mut job = match &game {
+            Some((j, _)) => j.clone(),
+            None => source_job_sized(&view.text, &shown_marks, size, line_height),
+        };
+        job.wrap.max_width = if game.is_some() { ui.available_width().min(self.game_text_width(size)) } else { ui.available_width() };
         let galley = ui.fonts(|f| f.layout_job(job.clone()));
         let lr = ui.add(egui::Label::new(job).selectable(selectable));
-        paint_icon_slots(ui.painter(), &galley, lr.rect.min, &view.slots);
+        paint_icon_slots(ui.painter(), &galley, lr.rect.min, game.as_ref().map_or(&view.slots[..], |(_, s)| &s[..]));
         let hover = ui.rect_contains_pointer(lr.rect.expand(2.0));
         ui.ctx().memory_mut(|m| m.data.insert_temp(id, hover));
         (lr, galley, !view.is_empty())

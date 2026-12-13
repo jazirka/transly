@@ -10336,6 +10336,51 @@ mod ui_tests {
         gameview::set_guide_style(0);
     }
 
+    /// Знімки таблиці й сцен для огляду: `TRANSLY_SHOTS=<тека> cargo test -p transly-app table_scene_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn table_scene_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-tsshots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let lines = ["You find \\c[2]Telelectroscope and a note\\c[0] in the box", "There are some documents laid out on the table", "\"Separate backup generator for the lab\"", "Sealed metal boxes.", "Sealed metal boxes.", "A sealed metal box.", "This bizarre creature is struggling against the straps", "This bizarre creature is struggling against the straps", "\\i[326] Logic", "Use \\c[2]Brain flower\\c[0]", "Search", "Leave"];
+        let mut list: Vec<serde_json::Value> = Vec::new();
+        for (i, t) in lines.iter().enumerate() {
+            if i % 3 == 0 {
+                list.push(serde_json::json!({"code":101,"indent":0,"parameters":["Face1",i % 8,0,2,"Janitor"]}));
+            }
+            list.push(serde_json::json!({"code":401,"indent":0,"parameters":[t]}));
+            if i % 4 == 2 {
+                list.push(serde_json::json!({"code":102,"indent":0,"parameters":[["Take it","Leave it"],1,0,2,0]}));
+            }
+        }
+        list.push(serde_json::json!({"code":0,"indent":0,"parameters":[]}));
+        let map = serde_json::json!({"displayName":"Лабораторія","events":[null,{"id":1,"name":"lab","x":1,"y":1,"pages":[{"conditions":{},"list":list}]},{"id":2,"name":"door","x":3,"y":1,"pages":[{"conditions":{},"list":[{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":["The door is locked."]},{"code":0,"indent":0,"parameters":[]}]}]}]});
+        std::fs::write(data.join("Map134.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        for r in (0..app.st.row_count(0)).step_by(2) {
+            let _ = app.st.submit(0, r, "Переклад цього рядка українською мовою");
+        }
+        app.st.file = Some(0);
+        app.st.row = Some(3);
+        app.compact_rows = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        h.render().unwrap().save(out.join("ts-table.png")).unwrap();
+        h.state_mut().scene_mode = true;
+        h.run_steps(6);
+        h.render().unwrap().save(out.join("ts-scene.png")).unwrap();
+        h.state_mut().scene_mode = false;
+        h.state_mut().focus = true;
+        h.run_steps(6);
+        h.render().unwrap().save(out.join("ts-edit.png")).unwrap();
+    }
+
     /// Знімок найменшого вікна (1000×600) з довгою назвою проєкту: перемикач режимів видно й він на місці. `TRANSLY_SHOTS=<тека> cargo test -p transly-app small_window -- --ignored`.
     #[test]
     #[ignore]

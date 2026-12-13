@@ -3491,26 +3491,9 @@ impl App {
             return; // як у старому: одну сторінку без перемикача
         }
         let page = cur_pos.map_or(0, |p| p / 50) + 1;
-        // градієнт під перемикачем: від прозорого до кольору картки
-        let fade_h = 28.0;
-        let (y0, y1) = (list_rect.bottom() - fade_h, list_rect.bottom());
+        // без затінення: список просто закінчується над смужкою перемикача тонкою лінією
         let fade_right = fade_out.inner_rect.right();
-        let mut mesh = egui::Mesh::default();
-        let steps = 8;
-        for k in 0..=steps {
-            let t = k as f32 / steps as f32;
-            let a = t;
-            let col = Color32::from_rgba_unmultiplied(BG.r(), BG.g(), BG.b(), (a * 255.0) as u8);
-            let y = y0 + (y1 - y0) * t;
-            mesh.colored_vertex(pos2(area.left() + 4.0, y), col);
-            mesh.colored_vertex(pos2(fade_right, y), col);
-        }
-        for k in 0..steps as u32 {
-            let i = k * 2;
-            mesh.add_triangle(i, i + 1, i + 2);
-            mesh.add_triangle(i + 1, i + 3, i + 2);
-        }
-        ui.painter().add(egui::Shape::mesh(mesh));
+        ui.painter().line_segment([pos2(area.left() + 6.0, list_rect.bottom() + 0.5), pos2(fade_right - 6.0, list_rect.bottom() + 0.5)], Stroke::new(1.0_f32, LINE));
         let (page, pages) = (page as i64, pages as i64);
         let cy = area.bottom() - pager_h / 2.0;
         // таблетка «‹ 13 / 14 ›» посередині знизу

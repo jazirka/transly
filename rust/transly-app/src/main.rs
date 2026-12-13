@@ -8452,6 +8452,11 @@ mod ui_tests {
             image::imageops::crop_imm(&img, 296, 70, 52, 690).to_image().save(out.join(format!("grip-hover-{k}.png"))).unwrap();
         }
         let _ = n;
+        // низ списку з перемикачем сторінок
+        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
+        h.run_steps(6);
+        let img = h.render().unwrap();
+        image::imageops::crop_imm(&img, 30, 640, 320, 130).to_image().save(out.join("pager.png")).unwrap();
     }
 
     /// «Не питати» під порадою QA ховає цю пораду в усіх рядках проєкту, а «Лишити так» — лише в цьому рядку.

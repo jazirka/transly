@@ -500,7 +500,7 @@ pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) 
                         if resp.hovered() {
                             ui.painter().rect_filled(r, CornerRadius::same(8), GHOST_HOVER);
                         }
-                        icons::paint(ui, Rect::from_center_size(r.center(), vec2(14.0, 14.0)), "dots", if resp.hovered() { TEXT } else { MUTE });
+                        icons::paint(ui, Rect::from_center_size(r.center(), vec2(16.0, 16.0)), "dots", if resp.hovered() { Color32::WHITE } else { TEXT });
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Дії з приміткою: {h}")));
                         let resp = resp.on_hover_text("Лишити так або більше не питати про цей тип");
                         crate::pop(ui, &resp, &format!("qa-note-{k}"), |ui| {

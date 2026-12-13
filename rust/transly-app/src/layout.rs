@@ -3929,15 +3929,6 @@ impl App {
                 let (x0, x1) = (hr.left() + lw + 10.0, hr.right() - rw - 18.0);
                 ui.painter().hline(x0..=x1, hr.center().y, Stroke::new(1.0_f32, crate::theme::EDGE));
                 ui.painter().add(egui::Shape::convex_polygon(vec![pos2(x1, hr.center().y - 3.5), pos2(x1 + 7.0, hr.center().y), pos2(x1, hr.center().y + 3.5)], crate::theme::EDGE, Stroke::NONE));
-                // рід героя для «як у грі»: потрібен, лише коли в оригіналі чи перекладі є форми за родом
-                if transly_core::gender::has_forms(&self.st.source_of(f, r)) || transly_core::gender::has_forms(&self.draft) {
-                    let cw = crate::gameview::sex_chip_w(ui);
-                    let cr = Rect::from_center_size(pos2((x0 + x1) / 2.0, hr.center().y), vec2(cw, 20.0));
-                    let female = self.preview_is_female(ui.ctx());
-                    if crate::gameview::sex_chip(ui, cr, self.preview_sex, female, ui.id().with(("sex-chip", r))) {
-                        self.preview_sex = (self.preview_sex + 1) % 3;
-                    }
-                }
                 ui.add_space(6.0);
                 // примара порожнього рядка: підказка в полі (сірим), Tab вставляє
                 let ghost = if self.draft.trim().is_empty() { self.st.ghost_of(f, r) } else { None };

@@ -234,8 +234,6 @@ struct App {
     gl_del: Option<String>,
     gl_mem_asked: bool,
     rows_scroll_to: Option<bool>,
-    /// Рід героя для «як у грі»: 0 — форми чергуються самі, 1 — чоловік, 2 — жінка
-    preview_sex: u8,
     /// Тека гри, для якої вже встановлено її шрифт
     game_font_for: Option<std::path::PathBuf>,
     /// Прокрутку «до активного рядка» зроблено жестом: гортати плавно (а не стрибком)
@@ -508,7 +506,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, preview_sex: 0, game_font_for: None, rows_anim_req: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, rows_anim_req: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -5653,48 +5651,10 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(root.parent().unwrap());
     }
 
-    /// Рід героя для «як у грі» з'являється, лише коли в оригіналі чи перекладі є форми за родом; сам чергує форми, а клік фіксує чоловіка, потім жінку й знову чергування.
-    #[test]
-    fn the_gender_chip_shows_only_for_texts_with_forms_and_cycles_the_modes() {
-        let base = std::env::temp_dir().join(format!("transly-ui-gameview-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let data = base.join("MyGame").join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Hero","nickname":"","profile":"","note":""}]"#).unwrap();
-        let mut app = App::default();
-        app.st.open_game(&data).unwrap();
-        app.st.file = Some(0);
-        app.st.row = Some(0);
-        app.focus = true;
-        let mut h = harness(app);
-        h.run();
-        h.run();
-        assert!(h.query_by_label_contains("Рід героя для перегляду").is_none(), "форм за родом немає — перемикача немає");
-        h.state_mut().draft = r"Герой \SEX[пішов|пішла]".into();
-        h.state_mut().dr = Some((0, 0));
-        h.state_mut().draft_for = Some((0, 0));
-        h.run();
-        h.run();
-        assert_eq!(h.state().preview_sex, 0, "спершу форми чергуються самі");
-        h.get_by_label_contains("Рід героя для перегляду: чергуються").click();
-        h.run();
-        h.run();
-        assert_eq!(h.state().preview_sex, 1);
-        h.get_by_label("Рід героя для перегляду: чоловік").click();
-        h.run();
-        h.run();
-        assert_eq!(h.state().preview_sex, 2);
-        h.get_by_label("Рід героя для перегляду: жінка").click();
-        h.run();
-        h.run();
-        assert_eq!(h.state().preview_sex, 0, "після жінки знову чергування");
-        let _ = std::fs::remove_dir_all(&base);
-    }
-
-    /// У режимі чергування «як у грі» щоразу показує то чоловічу, то жіночу форму.
+    /// «Як у грі» щоразу показує то чоловічу, то жіночу форму (чергуються самі).
     #[test]
     fn the_auto_mode_alternates_the_form_over_time() {
-        let mut app = App::default();
+        let app = App::default();
         let ctx = egui::Context::default();
         let mut seen = std::collections::BTreeSet::new();
         for k in 0..8 {
@@ -5704,10 +5664,6 @@ mod ui_tests {
             });
         }
         assert_eq!(seen.len(), 2, "за кілька секунд були обидві форми");
-        app.preview_sex = 1;
-        let _ = ctx.run(egui::RawInput::default(), |ctx| assert!(!app.preview_is_female(ctx)));
-        app.preview_sex = 2;
-        let _ = ctx.run(egui::RawInput::default(), |ctx| assert!(app.preview_is_female(ctx)));
     }
 
     /// Перевірка на справжній грі (нічого не пише в теку гри й проєкт): `TRANSLY_GAME=<тека> cargo test -p transly-app --release real_game_deep -- --ignored --nocapture`.

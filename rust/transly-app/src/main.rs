@@ -1113,9 +1113,9 @@ fn inbox_item(ui: &mut egui::Ui, icon: Option<&str>, title: &str, sub: &str) -> 
     resp
 }
 
-/// Вигляд головних меню (варіант 2 — основний; інші лишено для порівняння): 0 — як було, 1 — скорочені (без дублів) у тому самому вигляді,
-/// 2 — скорочені з розділами, значками й поясненнями під назвою.
-pub(crate) static MENU_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+/// Вигляд головних меню (варіант 3 — основний, як у IDE; інші лишено для порівняння): 0 — як було, 1 — скорочені (без дублів) у тому самому вигляді,
+/// 2 — скорочені з розділами, значками й поясненнями під назвою, 3 — класичне компактне меню: один рядок, галочка стану ліворуч, сполучення клавіш справа.
+pub(crate) static MENU_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(3);
 
 /// Як у меню показано стан пункту (поточний режим, перемикачі) — для порівняння на справжньому інтерфейсі: 0 нічого, 1 колір значка й назви, 2 смужка зліва,
 /// 3 заливка-пігулка, 4 крапка справа (режим) і перемикач-повзунок (прапорці), 5 слово справа («зараз», «увімк.»).
@@ -1137,6 +1137,30 @@ fn menu_item(ui: &mut egui::Ui, fancy: bool, icon: &str, title: &str, sub: &str,
 /// Те саме зі станом пункту: `mark` 1 — поточний (режим), 2 — увімкнено, 3 — вимкнено (вигляд — `MARK_VAR`).
 #[allow(clippy::too_many_arguments)]
 fn menu_item_m(ui: &mut egui::Ui, fancy: bool, icon: &str, title: &str, sub: &str, key: &str, enabled: bool, mark: u8) -> egui::Response {
+    // варіант 3 — класичне компактне меню (як у IDE): один рядок, ліворуч колонка під значок чи галочку, сполучення клавіш простим сірим текстом справа
+    if menu_var() == 3 {
+        let w = ui.available_width();
+        let tg = ui.painter().layout_no_wrap(title.to_string(), ip(13.0), if enabled { TEXT } else { DIM });
+        let kg = ui.painter().layout_no_wrap(key.to_string(), ip(12.5), if enabled { MUTE } else { DIM });
+        let need = 12.0 + 28.0 + tg.size().x + if key.is_empty() { 0.0 } else { 28.0 + kg.size().x } + 14.0;
+        let (rect, resp) = ui.allocate_exact_size(vec2(w.max(need), 32.0), if enabled { Sense::click() } else { Sense::hover() });
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, title));
+        if enabled && resp.hovered() {
+            ui.painter().rect_filled(rect.shrink2(vec2(4.0, 1.0)), CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.07));
+        }
+        let c = pos2(rect.left() + 12.0 + 8.0, rect.center().y);
+        // галочка — поточний режим чи увімкнений прапорець; інакше значок дії (якщо є)
+        if mark == 1 || mark == 2 {
+            icons::paint(ui, Rect::from_center_size(c, vec2(14.0, 14.0)), "check", TEXT);
+        } else if !icon.is_empty() && mark == 0 {
+            icons::paint(ui, Rect::from_center_size(c, vec2(16.0, 16.0)), icon, if enabled { MUTE } else { DIM });
+        }
+        ui.painter().galley(pos2(rect.left() + 12.0 + 28.0, rect.center().y - tg.size().y / 2.0), tg, TEXT);
+        if !key.is_empty() {
+            ui.painter().galley(pos2(rect.right() - 14.0 - kg.size().x, rect.center().y - kg.size().y / 2.0), kg, MUTE);
+        }
+        return resp;
+    }
     if !fancy {
         return mi(ui, if key.is_empty() { title.to_string() } else { format!("{title}  ({key})") }, enabled);
     }
@@ -2627,14 +2651,19 @@ impl App {
         let recent: Vec<std::path::PathBuf> = self.st.recent.iter().filter(|p| self.st.dir.as_deref() != Some(p.as_path())).cloned().collect();
         if !recent.is_empty() {
             let mut pick: Option<std::path::PathBuf> = None;
-            ui.menu_button("Недавні ігри", |ui| {
-                menu_style(ui);
-                for p in &recent {
-                    if mi(ui, state::game_title(p), true).on_hover_text(p.to_string_lossy()).clicked() {
-                        pick = Some(p.clone());
-                        ui.close_menu();
-                    }
+            ui.scope(|ui| {
+                if fancy || menu_var() == 3 {
+                    ui.spacing_mut().button_padding.x = if fancy { 36.0 } else { 40.0 };
                 }
+                ui.menu_button("Недавні ігри", |ui| {
+                    menu_style(ui);
+                    for p in &recent {
+                        if mi(ui, state::game_title(p), true).on_hover_text(p.to_string_lossy()).clicked() {
+                            pick = Some(p.clone());
+                            ui.close_menu();
+                        }
+                    }
+                });
             });
             if let Some(p) = pick {
                 self.open_dir(&p);
@@ -2648,7 +2677,7 @@ impl App {
             }
             ui.close_menu();
         }
-        if menu_item(ui, fancy, "check", "Зберегти проєкт", "Зберігається й сам; тут — одразу", "", open).clicked() {
+        if menu_item(ui, fancy, "db", "Зберегти проєкт", "Зберігається й сам; тут — одразу", "", open).clicked() {
             self.message = self.st.save_project().map(|p| format!("Збережено: {p}")).unwrap_or_else(|e| e);
             ui.close_menu();
         }
@@ -2673,7 +2702,7 @@ impl App {
         let cur_mode = if self.scene_mode { 2 } else { usize::from(self.focus) };
         for (i, (icon, label, sub, key)) in [("table", "Таблиця", "Усі рядки файлу", "F1"), ("edit", "Редагування", "Один рядок із довідками й полем", "F2"), ("scene", "Сцена", "Діалог так, як його видно в грі", "F3")].into_iter().enumerate() {
             // поточний режим позначається за `MARK_VAR` (пункт лишається доступним: повторний вибір нічого не змінює)
-            let title = if i == cur_mode && !fancy { format!("● {label}") } else { label.to_string() };
+            let title = if i == cur_mode && !fancy && menu_var() != 3 { format!("● {label}") } else { label.to_string() };
             let mk = u8::from(i == cur_mode);
             if menu_item_m(ui, fancy, icon, &title, sub, key, open, mk).clicked() {
                 self.focus = i == 1;
@@ -2688,7 +2717,7 @@ impl App {
             ui.close_menu();
         }
         menu_group(ui, fancy, false, "ТАБЛИЦЯ");
-        let flip = mark_var() < 4;
+        let flip = mark_var() < 4 && menu_var() != 3;
         if menu_item_m(ui, fancy, "copies", if flip && self.st.group_same { "Не групувати повтори" } else { "Групувати повтори" }, "Рядки з однаковим оригіналом — одним рядком", "", open, if flip { 0 } else if self.st.group_same { 2 } else { 3 }).clicked() {
             self.st.group_same = !self.st.group_same;
             ui.close_menu();
@@ -2758,8 +2787,8 @@ impl App {
         }
         // «Масові дії» — підменю: текст вирівняно з назвами інших пунктів (значок + 24)
         ui.scope(|ui| {
-            if fancy {
-                ui.spacing_mut().button_padding.x = 36.0;
+            if fancy || menu_var() == 3 {
+                ui.spacing_mut().button_padding.x = if fancy { 36.0 } else { 40.0 };
             }
             ui.menu_button("Масові дії", |ui| self.menu_actions(ui));
         });
@@ -8921,7 +8950,7 @@ mod ui_tests {
         }, app);
         h.run();
         h.run();
-        for v in [2u8] {
+        for v in [3u8] {
             MENU_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
             for (k, label) in ["Меню Файл", "Меню Вигляд", "Меню Інструменти"].into_iter().enumerate() {
                 if h.query_by_label("Головне меню").is_some() {
@@ -8941,7 +8970,7 @@ mod ui_tests {
                 h.run();
             }
         }
-        MENU_VAR.store(2, std::sync::atomic::Ordering::Relaxed);
+        MENU_VAR.store(3, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Знімки способів показати стан пункту в меню «Вигляд»: `TRANSLY_SHOTS=<тека> cargo test -p transly-app menu_mark_shots -- --ignored`.

@@ -172,7 +172,7 @@ pub(crate) fn list_badge(ui: &egui::Ui, left: f32, mid_y: f32, label: Option<&st
     ui.painter().rect_filled(badge, CornerRadius::same(R1), bg);
     match label {
         Some(t) => {
-            ui.painter().text(badge.center(), Align2::CENTER_CENTER, t, mp(12.0), fg);
+            ui.painter().text(badge.center(), Align2::CENTER_CENTER, t, mp(12.5), fg);
         }
         None => {
             let c = badge.center();
@@ -189,7 +189,7 @@ pub(crate) fn list_progress(ui: &egui::Ui, rect: Rect, pct: usize, on: bool) -> 
     if pct > 0 {
         ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pct as f32 / 100.0, 4.0)), CornerRadius::same(4), if pct == 100 { OK } else { accent() });
     }
-    let g = ui.painter().layout_no_wrap(format!("{pct}%"), mp(12.0), if pct == 100 { OK } else { MUTE });
+    let g = ui.painter().layout_no_wrap(format!("{pct}%"), mp(12.5), if pct == 100 { OK } else { MUTE });
     let gw = g.size().x;
     ui.painter().galley(pos2(bar.left() - 6.0 - gw, rect.center().y - g.size().y / 2.0), g, MUTE);
     bar.left() - 6.0 - gw - 6.0
@@ -406,7 +406,7 @@ fn card_head_x(ui: &mut egui::Ui, title: &str, sub: Option<&str>, sub_col: Color
     let tw = g.size().x;
     ui.painter().galley(pos2(h.left() + pad, h.center().y - g.size().y / 2.0), g, MUTE);
     if let Some(s) = sub {
-        ui.painter().text(pos2(h.left() + pad + tw + gap, h.center().y), Align2::LEFT_CENTER, s, ipw(12.0, if sub_col == TEXT { 500 } else { 400 }), sub_col);
+        ui.painter().text(pos2(h.left() + pad + tw + gap, h.center().y), Align2::LEFT_CENTER, s, ipw(12.5, if sub_col == TEXT { 500 } else { 400 }), sub_col);
     }
 }
 
@@ -892,7 +892,7 @@ impl App {
         let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(area.shrink(14.0)));
         cui.spacing_mut().item_spacing.y = 8.0;
         cui.label(RichText::new(format!("{} · {}", transly_core::plural::plural(terms as i64, ["запис", "записи", "записів"]), transly_core::plural::plural(rules as i64, ["правило", "правила", "правил"]))).color(MUTE));
-        cui.label(RichText::new("Записи, правила, пропозиції, пам’ять перекладів, однакові рядки й розбіжності — на окремому екрані.").size(crate::theme::snap(12.0)).color(DIM));
+        cui.label(RichText::new("Записи, правила, пропозиції, пам’ять перекладів, однакові рядки й розбіжності — на окремому екрані.").size(crate::theme::snap(12.5)).color(DIM));
         if crate::glossary_panel::button28(&mut cui, "Відкрити глосарій  (F4)", true).clicked() {
             self.lex_open = true;
         }
@@ -1020,8 +1020,8 @@ impl App {
             ui.painter().galley(pos2(h.left() + 10.0, h.center().y - g.size().y / 2.0), g, MUTE);
             if let Some(s) = sub {
                 let clip = Rect::from_min_max(pos2(h.left() + 10.0 + tw + 7.3, h.top()), pos2(left_edge, h.bottom()));
-                let fitted = fit_font(ui, s, clip.width(), ipw(12.0, 500));
-                ui.painter().clip_in(clip).text(pos2(clip.left(), h.center().y), Align2::LEFT_CENTER, fitted, ipw(12.0, 500), TEXT);
+                let fitted = fit_font(ui, s, clip.width(), ipw(12.5, 500));
+                ui.painter().clip_in(clip).text(pos2(clip.left(), h.center().y), Align2::LEFT_CENTER, fitted, ipw(12.5, 500), TEXT);
             }
         }
         if hide_clicked {
@@ -1147,7 +1147,7 @@ impl App {
                             shown_full = shown == t;
                             painter.text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, shown, ip(12.5), TEXT);
                             if shown_full && tw + 8.0 + 24.0 < room {
-                                painter.text(pos2(clip.left() + tw + 8.0, rect.center().y), Align2::LEFT_CENTER, &stem, ip(12.0), MUTE);
+                                painter.text(pos2(clip.left() + tw + 8.0, rect.center().y), Align2::LEFT_CENTER, &stem, ip(12.5), MUTE);
                             }
                         }
                         None => {
@@ -1324,7 +1324,7 @@ impl App {
                         // розділювач дня: підпис 12 по центру, по боках лінії (поле зверху 16, перший — 2; знизу 8)
                         ui.add_space(if i == 0 { 2.0 } else { 16.0 });
                         let (sr, _) = ui.allocate_exact_size(vec2(w, 17.0), Sense::hover());
-                        let g = ui.painter().layout_no_wrap(label.clone(), ip(12.0), DIM);
+                        let g = ui.painter().layout_no_wrap(label.clone(), ip(12.5), DIM);
                         let (tw, cx, cy) = (g.size().x, sr.center().x, sr.center().y);
                         ui.painter().hline(sr.left()..=(cx - tw / 2.0 - 10.0), cy, Stroke::new(1.0_f32, LINE));
                         ui.painter().hline((cx + tw / 2.0 + 10.0)..=sr.right(), cy, Stroke::new(1.0_f32, LINE));
@@ -1347,7 +1347,7 @@ impl App {
                         append_diff(&mut job, cmp_diff.as_ref().unwrap_or(&h.diff), ip(15.0), 21.0);
                     }
                     let tg = ui.fonts(|f| f.layout_job(job));
-                    let hint_g = cmp_on.contains(&h.index).then(|| ui.painter().layout("Закреслене зникне, підкреслене повернеться, якщо відновити цю версію.".to_string(), ip(12.0), DIM, text_w));
+                    let hint_g = cmp_on.contains(&h.index).then(|| ui.painter().layout("Закреслене зникне, підкреслене повернеться, якщо відновити цю версію.".to_string(), ip(12.5), DIM, text_w));
                     let hint_h = hint_g.as_ref().map_or(0.0, |g| 3.0 + g.size().y);
                     let head_h = 17.5;
                     let body_h = (head_h + 3.0 + tg.size().y + hint_h).max(28.0);
@@ -1475,7 +1475,7 @@ impl App {
         }
         let mut job = egui::text::LayoutJob::default();
         job.wrap.max_width = text_w;
-        job.append(&c.text, 0.0, egui::TextFormat { font_id: ip(13.5), color: TEXT, line_height: Some(19.6), ..Default::default() });
+        job.append(&c.text, 0.0, egui::TextFormat { font_id: ip(13.0), color: TEXT, line_height: Some(19.6), ..Default::default() });
         let tg = ui.fonts(|f| f.layout_job(job));
         let mine = c.who == self.st.who();
         let acts_h = if mine && hover_acts.is_some() { 2.0 + 18.0 } else { 0.0 };
@@ -1487,11 +1487,11 @@ impl App {
         let x = row.left() + inset;
         let ac = pos2(x + 14.0, row.top() + 14.0);
         ui.painter().circle_filled(ac, 14.0, who_color(who));
-        ui.painter().text(ac, Align2::CENTER_CENTER, who.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_else(|| "?".into()), ipw(12.0, 600), Color32::from_rgb(0x11, 0x11, 0x11));
+        ui.painter().text(ac, Align2::CENTER_CENTER, who.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_else(|| "?".into()), ipw(12.5, 600), Color32::from_rgb(0x11, 0x11, 0x11));
         let g = ui.painter().layout_no_wrap(who.to_string(), ipw(13.0, 500), TEXT);
         let gw = g.size().x;
         ui.painter().galley(pos2(x + 38.0, row.top()), g, TEXT);
-        ui.painter().text(pos2(x + 38.0 + gw + 8.0, row.top() + 1.5), Align2::LEFT_TOP, when, ip(11.5), MUTE);
+        ui.painter().text(pos2(x + 38.0 + gw + 8.0, row.top() + 1.5), Align2::LEFT_TOP, when, ip(11.0), MUTE);
         ui.painter().galley(pos2(x + 38.0, row.top() + 17.5 + 3.0), tg.clone(), TEXT);
         if let Some(out) = hover_acts {
             if mine && resp.hovered() {
@@ -1501,7 +1501,7 @@ impl App {
                 let mut lx = x + 38.0;
                 for (kind, label) in [(0u8, "Редагувати"), (1, if confirm { "Справді видалити?" } else { "Видалити" })] {
                     let danger = kind == 1 && confirm;
-                    let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), if danger { BAD } else { MUTE });
+                    let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.5), if danger { BAD } else { MUTE });
                     let r = Rect::from_min_size(pos2(lx, y), vec2(g.size().x, 18.0));
                     let br = ui.interact(r, ui.id().with(("cm-act", &id, kind)), Sense::click());
                     ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, if danger { BAD } else if br.hovered() { TEXT } else { MUTE });
@@ -1528,12 +1528,12 @@ impl App {
             ui.add_space(inset);
             let (ar, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
             ui.painter().circle_filled(ar.center(), 14.0, who_color(who));
-            ui.painter().text(ar.center(), Align2::CENTER_CENTER, who.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_else(|| "?".into()), ipw(12.0, 600), Color32::from_rgb(0x11, 0x11, 0x11));
+            ui.painter().text(ar.center(), Align2::CENTER_CENTER, who.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_else(|| "?".into()), ipw(12.5, 600), Color32::from_rgb(0x11, 0x11, 0x11));
             ui.add_space(10.0);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
                 let w = ui.available_width();
-                ui.add(egui::TextEdit::multiline(&mut self.cm_edit_text).desired_rows(3).desired_width(w).font(ip(13.5)));
+                ui.add(egui::TextEdit::multiline(&mut self.cm_edit_text).desired_rows(3).desired_width(w).font(ip(13.0)));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let ctrl_enter = ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter));
@@ -1611,7 +1611,7 @@ impl App {
                         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
                         ui.add_space(38.0);
                         let pill = |ui: &mut egui::Ui, label: &str, color: Color32| -> egui::Response {
-                            let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), color);
+                            let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.5), color);
                             let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 16.0, 22.0), Sense::click());
                             ui.painter().rect_stroke(rect, CornerRadius::same(11), Stroke::new(1.0_f32, if resp.hovered() { accent() } else { LINE }), StrokeKind::Inside);
                             ui.painter().galley(pos2(rect.left() + 8.0, rect.center().y - g.size().y / 2.0), g, color);
@@ -1619,7 +1619,7 @@ impl App {
                         };
                         if t.resolved {
                             let by = t.by.as_ref().map(|b| b.who.clone()).unwrap_or_default();
-                            ui.label(RichText::new(format!("розв’язано · {by}")).size(crate::theme::snap(12.0)).color(OK));
+                            ui.label(RichText::new(format!("розв’язано · {by}")).size(crate::theme::snap(12.5)).color(OK));
                             if pill(ui, "Відкрити знову", MUTE).clicked() {
                                 *act = Some(Act::Resolve(t.id.clone(), false));
                             }
@@ -1641,7 +1641,7 @@ impl App {
                             if ui.button("Скасувати").clicked() {
                                 *act = Some(Act::Cancel);
                             }
-                            ui.label(RichText::new("Ctrl+Enter").size(crate::theme::snap(12.0)).color(MUTE));
+                            ui.label(RichText::new("Ctrl+Enter").size(crate::theme::snap(12.5)).color(MUTE));
                         });
                     }
                 });
@@ -1655,7 +1655,7 @@ impl App {
             if !closed.is_empty() {
                 let (hr, hresp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
                 let caret = if self.closed_open { "▾" } else { "▸" };
-                ui.painter().text(pos2(hr.left() + 14.0, hr.center().y), Align2::LEFT_CENTER, format!("{caret} Розв’язані · {}", closed.len()), ip(12.0), if hresp.hovered() { TEXT } else { MUTE });
+                ui.painter().text(pos2(hr.left() + 14.0, hr.center().y), Align2::LEFT_CENTER, format!("{caret} Розв’язані · {}", closed.len()), ip(12.5), if hresp.hovered() { TEXT } else { MUTE });
                 if hresp.clicked() {
                     self.closed_open = !self.closed_open;
                 }
@@ -1711,7 +1711,7 @@ impl App {
             ui.add(egui::TextEdit::multiline(&mut self.comment).hint_text(crate::theme::hint("Написати про цей рядок…")).desired_rows(2).desired_width(ta.width()).font(ip(12.5)).frame(false).margin(vec2(14.0, 12.0)).min_size(vec2(ta.width(), ta.height())))
         });
         let focused = te.inner.has_focus();
-        ui.painter().text(pos2(bar.left() + 14.0, bar.center().y + 0.5), Align2::LEFT_CENTER, "Ctrl+Enter", ip(12.0), MUTE);
+        ui.painter().text(pos2(bar.left() + 14.0, bar.center().y + 0.5), Align2::LEFT_CENTER, "Ctrl+Enter", ip(12.5), MUTE);
         let sr = Rect::from_center_size(pos2(bar.right() - 26.0, bar.center().y + 0.5), vec2(36.0, 36.0));
         let sresp = ui.interact(sr, ui.id().with("cm-add"), Sense::click());
         let lit = self.lit(Pane::Right);
@@ -1761,7 +1761,7 @@ impl App {
                             if flat.chars().count() > n { format!("{}…", flat.chars().take(n).collect::<String>()) } else { flat }
                         };
                         let gt = ui.painter().layout(short(&m.t, 140), mp(13.0), TEXT, wcol);
-                        let gp = ui.painter().layout_no_wrap(format!("пам’ять {}%", m.score), mp(12.0), accent_text());
+                        let gp = ui.painter().layout_no_wrap(format!("пам’ять {}%", m.score), mp(12.5), accent_text());
                         let pill_w = gp.size().x + 16.0;
                         let inline = gt.rows.len() == 1 && gt.size().x + 8.0 + pill_w <= wcol;
                         let gh = ui.painter().layout(format!("«{}» · {}", short(&m.s, 70), m.src.trim_end_matches(".json")), mp(11.0), MUTE, wcol);
@@ -1889,7 +1889,7 @@ impl App {
                         } else {
                             "Головного ще не обрано: зразок — рядок, перекладений останнім".to_string()
                         };
-                        ui.label(RichText::new(who).size(crate::theme::snap(12.0)).color(MUTE));
+                        ui.label(RichText::new(who).size(crate::theme::snap(12.5)).color(MUTE));
                         let mut st = Vec::new();
                         if info.fills > 0 {
                             st.push(format!("порожніх {}", info.fills));
@@ -1900,7 +1900,7 @@ impl App {
                         if info.edited > 0 {
                             st.push(format!("змінених вручну {}", info.edited));
                         }
-                        ui.label(RichText::new(if st.is_empty() { "Усі збігаються".to_string() } else { st.join(", ") }).size(crate::theme::snap(12.0)).color(MUTE));
+                        ui.label(RichText::new(if st.is_empty() { "Усі збігаються".to_string() } else { st.join(", ") }).size(crate::theme::snap(12.5)).color(MUTE));
                         menu_sep(ui);
                         if mi(ui, "Показати в таблиці", true).clicked() {
                             show = true;
@@ -2097,7 +2097,7 @@ impl App {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (hd, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
                 ui.painter().text(pos2(hd.left() + 38.0, hd.top() + 10.0), Align2::LEFT_CENTER, &v.title, ip(15.0), TEXT);
-                ui.painter().text(pos2(hd.left() + 38.0, hd.top() + 31.0), Align2::LEFT_CENTER, format!("{file} · перекладено {done} із {n} · вичитано {approved}"), ip(12.0), MUTE);
+                ui.painter().text(pos2(hd.left() + 38.0, hd.top() + 31.0), Align2::LEFT_CENTER, format!("{file} · перекладено {done} із {n} · вичитано {approved}"), ip(12.5), MUTE);
                 for (dx, ic, to, id) in [(hd.left() + 12.0, "left", v.prev, "sc-prev"), (hd.right() - 12.0, "right", v.next, "sc-next")] {
                     let br = Rect::from_center_size(pos2(dx, hd.center().y), vec2(24.0, 24.0));
                     let resp = ui.interact(br, ui.id().with(id), if to.is_some() { Sense::click() } else { Sense::hover() });
@@ -2182,7 +2182,7 @@ impl App {
                 x += w + 8.0;
             }
             let kind = self.st.kind_label(f, line.row);
-            let g = ui.painter().layout_no_wrap(format!("{kind}  {}", line.row + 1), ip(11.5), MUTE);
+            let g = ui.painter().layout_no_wrap(format!("{kind}  {}", line.row + 1), ip(11.0), MUTE);
             ui.painter().galley(pos2(x, hd.center().y - g.size().y / 2.0), g, MUTE);
             let sr = Rect::from_center_size(pos2(hd.right() - 14.0, hd.center().y), vec2(26.0, 24.0));
             let sresp = ui.interact(sr, ui.id().with(("scene-send", line.row)), Sense::click());
@@ -2338,7 +2338,7 @@ impl App {
             }
             _ => format!("{} {}", fmt_n(rows), transly_core::plural::plural_form(rows as i64, ["рядок", "рядки", "рядків"])),
         };
-        let rg = ui.painter().layout_no_wrap(third, ip(12.0), MUTE);
+        let rg = ui.painter().layout_no_wrap(third, ip(12.5), MUTE);
         pc.galley(pos2(x, hd.center().y - rg.size().y / 2.0), rg, MUTE);
     }
 
@@ -2372,7 +2372,7 @@ impl App {
         // ширина закритого поля росте разом із мітками, але не заходить на назву (їй лишається ≈230)
         let need: f32 = 27.0 + tks.iter().map(|(k, v, _, _)| {
             let shown = if v.chars().count() > 22 { 22 } else { v.chars().count() };
-            ui.painter().layout_no_wrap(format!("{k} "), ip(12.0), TEXT).size().x + shown as f32 * 6.4 + 33.0
+            ui.painter().layout_no_wrap(format!("{k} "), ip(12.5), TEXT).size().x + shown as f32 * 6.4 + 33.0
         }).sum::<f32>() + 90.0 + 70.0;
         // у вузькому вікні закрите поле стискає мітки в одну «N фільтрів» (✕ знімає всі); відкрите накриває назву, і мітки видно повністю
         if !open && tks.len() > 1 && need > x1 - (hd.left() + 300.0) {
@@ -2385,7 +2385,7 @@ impl App {
         ui.painter().rect_stroke(fin, CornerRadius::same(8), Stroke::new(1.0_f32, if focused_now { accent_ring() } else { LINE }), StrokeKind::Inside);
         icons::paint(ui, Rect::from_center_size(pos2(fin.left() + 15.0, fin.center().y), vec2(12.0, 12.0)), "search", MUTE);
         // «+ фільтр» праворуч
-        let add_g = ui.painter().layout_no_wrap("+ фільтр".to_string(), ipw(12.0, 500), accent_text());
+        let add_g = ui.painter().layout_no_wrap("+ фільтр".to_string(), ipw(12.5, 500), accent_text());
         let add_r = Rect::from_min_size(pos2(fin.right() - 8.0 - add_g.size().x - 8.0, fin.top() + 1.0), vec2(add_g.size().x + 8.0, fin.height() - 2.0));
         let add_resp = ui.interact(add_r, ui.id().with("tf-add"), Sense::click());
         add_resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Додати фільтр"));
@@ -2397,8 +2397,8 @@ impl App {
         let mut cx = fin.left() + 27.0;
         for (i, (key, val, col, which)) in tks.iter().enumerate() {
             let shown: String = if val.chars().count() > 22 { format!("{}…", val.chars().take(21).collect::<String>()) } else { val.clone() };
-            let kg = ui.painter().layout_no_wrap(format!("{key} "), ip(12.0), *col);
-            let vg = ui.painter().layout_no_wrap(shown, ip(12.0), TEXT);
+            let kg = ui.painter().layout_no_wrap(format!("{key} "), ip(12.5), *col);
+            let vg = ui.painter().layout_no_wrap(shown, ip(12.5), TEXT);
             let w = 7.0 + kg.size().x + vg.size().x + 4.0 + 16.0 + 2.0;
             let r = Rect::from_min_size(pos2(cx, fin.center().y - 10.0), vec2(w, 20.0));
             pt.rect(r, CornerRadius::same(crate::theme::R2), theme::over(BG, *col, 0.16), Stroke::new(1.0_f32, theme::over(BG, *col, 0.45)), StrokeKind::Inside);
@@ -2564,7 +2564,7 @@ impl App {
             let (sl, tl) = self.st.project.as_ref().map_or(("EN".to_string(), "UK".to_string()), |p| (p.source_lang.to_uppercase(), p.target_lang.to_uppercase()));
             for (i, title) in [(2usize, "Ключ".to_string()), (3, if who { "Мовець".into() } else { String::new() }), (4, format!("Оригінал · {sl}")), (5, format!("Переклад · {tl}")), (6, "К-сть зн.".to_string())] {
                 if !title.is_empty() && !(i == 2 && key_w == 0.0) && !(i == 6 && len_w == 0.0) {
-                    ui.painter().text(pos2(hdr.left() + xs[i] + 8.0, hdr.center().y), Align2::LEFT_CENTER, title, ip(12.0), MUTE);
+                    ui.painter().text(pos2(hdr.left() + xs[i] + 8.0, hdr.center().y), Align2::LEFT_CENTER, title, ip(12.5), MUTE);
                 }
             }
             let sep = Color32::from_rgb(0x33, 0x35, 0x3a);
@@ -2588,7 +2588,7 @@ impl App {
                 if resp.hovered() {
                     ui.painter().rect_filled(Rect::from_center_size(c, vec2(26.0, 20.0)), CornerRadius::same(crate::theme::R2), GHOST_HOVER);
                 }
-                ui.painter().text(c, Align2::CENTER_CENTER, "№", ip(12.0), if all_on { accent_text() } else if resp.hovered() { TEXT } else { MUTE });
+                ui.painter().text(c, Align2::CENTER_CENTER, "№", ip(12.5), if all_on { accent_text() } else if resp.hovered() { TEXT } else { MUTE });
                 resp.clone().on_hover_text(if all_on { "Зняти вибір з усіх рядків" } else { "Вибрати всі видимі рядки (Ctrl+A)" });
                 if resp.clicked() {
                     if all_on {
@@ -2615,7 +2615,7 @@ impl App {
                 bx += t.size().x + 8.0;
                 let mut act: Option<u8> = None;
                 for (i, label) in ["Надіслати", "Вичитати", "З пам’яті"].iter().enumerate() {
-                    let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), TEXT);
+                    let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.5), TEXT);
                     let r = Rect::from_min_size(pos2(bx, bar.center().y - 12.0), vec2(g.size().x + 20.0, 24.0));
                     let resp = ui.interact(r, ui.id().with(("bulk", i)), Sense::click());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{label} вибрані")));
@@ -2833,11 +2833,11 @@ impl App {
                             if cr.hovered() && !is_checked {
                                 ui.painter().rect_filled(Rect::from_center_size(ck_c + vec2(0.0, 3.5), vec2(30.0, 22.0)), CornerRadius::same(crate::theme::R2), GHOST_HOVER);
                             }
-                            let (font, color) = if is_checked { (ipw(12.5, 700), accent_text()) } else if cr.hovered() { (mp(12.0), TEXT) } else { (mp(12.0), DIM) };
+                            let (font, color) = if is_checked { (ipw(12.5, 700), accent_text()) } else if cr.hovered() { (mp(12.5), TEXT) } else { (mp(12.5), DIM) };
                             ui.painter().text(ck_c + vec2(0.0, 3.5), Align2::CENTER_CENTER, format!("{}", r + 1), font, color);
                         }
                         (None, None) => {
-                            ui.painter().text(ck_c, Align2::CENTER_CENTER, format!("{}", r + 1), mp(12.0), DIM);
+                            ui.painter().text(ck_c, Align2::CENTER_CENTER, format!("{}", r + 1), mp(12.5), DIM);
                         }
                     }
                     let ck_clicked = ck_resp.as_ref().is_some_and(|c| c.clicked());
@@ -2874,7 +2874,7 @@ impl App {
                         }
                     }
                     if key_w > 0.0 {
-                        ui.painter().clip_in(col(2, key_w)).text(pos2(rect.left() + xs[2] + 8.0, rect.top() + 20.0), Align2::LEFT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
+                        ui.painter().clip_in(col(2, key_w)).text(pos2(rect.left() + xs[2] + 8.0, rect.top() + 20.0), Align2::LEFT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.5), MUTE);
                     }
                     if let Some(g) = gi.filter(|g| g.head == r) {
                         if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(rect.left() + xs[4] + src_w - 6.0, rect.top() + 17.0), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
@@ -2944,7 +2944,7 @@ impl App {
                     if len_w > 0.0 {
                         let ltxt = if tgt.is_empty() { "—".to_string() } else { format!("{}/{}", tgt.chars().count(), src.chars().count()) };
                         let dev = if tgt.is_empty() { 0 } else { transly_core::qa::length_deviation(&src, &tgt).abs() };
-                        ui.painter().text(pos2(rect.left() + xs[6] + len_w - 10.0, rect.top() + 14.0), Align2::RIGHT_CENTER, ltxt, mp(12.0), if dev > 40 { BAD } else if dev > 15 { WARN } else { MUTE });
+                        ui.painter().text(pos2(rect.left() + xs[6] + len_w - 10.0, rect.top() + 14.0), Align2::RIGHT_CENTER, ltxt, mp(12.5), if dev > 40 { BAD } else if dev > 15 { WARN } else { MUTE });
                     }
                     // «⋯» у кінці складеного рядка (при наведенні): ручні винятки — заблокувати, від'єднати, перевизначити, повернути
                     if (row_hot || sel) && self.st.lex_row_composed(f, r) {
@@ -3063,7 +3063,7 @@ impl App {
             sum.push_str(&format!(" · ще {} поза сценами", plural_of(loose, ["рядок", "рядки", "рядків"])));
         }
         let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 33.8), Sense::hover());
-        ui.painter().text(pos2(hr.left() + 8.0, hr.top() + 8.0 + 8.4), Align2::LEFT_CENTER, sum, ip(12.0), MUTE);
+        ui.painter().text(pos2(hr.left() + 8.0, hr.top() + 8.0 + 8.4), Align2::LEFT_CENTER, sum, ip(12.5), MUTE);
         ui.painter().hline(hr.x_range(), hr.bottom() - 0.5, Stroke::new(1.0_f32, LINE));
         let mut active_seen: Option<bool> = None;
         let want_locate = self.locate == Some(3);
@@ -3108,7 +3108,7 @@ impl App {
                     }
                     let bar_left = list_progress(ui, rect, pc, on);
                     let count_right = bar_left - 8.0;
-                    ui.painter().text(pos2(count_right, rect.center().y), Align2::RIGHT_CENTER, n.to_string(), mp(12.0), MUTE);
+                    ui.painter().text(pos2(count_right, rect.center().y), Align2::RIGHT_CENTER, n.to_string(), mp(12.5), MUTE);
                     let clip = Rect::from_min_max(pos2(rect.left() + 36.0, rect.top()), pos2(count_right - 28.0, rect.bottom()));
                     ui.painter().clip_in(clip).text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, &title, ip(12.5), TEXT);
                 }
@@ -3128,7 +3128,7 @@ impl App {
         let n = self.checked.1.len();
         let t = ui.painter().layout_no_wrap(format!("{n} вибрано"), ipw(12.5, 600), accent_text());
         ui.painter().galley(pos2(bar.left() + 12.0, bar.center().y - t.size().y / 2.0), t.clone(), accent_text());
-        let g = ui.painter().layout_no_wrap("Дії".to_string(), ip(12.0), TEXT);
+        let g = ui.painter().layout_no_wrap("Дії".to_string(), ip(12.5), TEXT);
         let acts = Rect::from_min_size(pos2(bar.left() + 12.0 + t.size().x + 10.0, bar.center().y - 12.0), vec2(g.size().x + 20.0, 24.0));
         let ar = ui.interact(acts, ui.id().with("list-bulk-acts"), Sense::click());
         ar.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Дії з вибраними рядками"));
@@ -3224,12 +3224,19 @@ impl App {
             paint_state(ui, dot_c, st, bad_rows.get(&r).copied());
         }
         let num = format!("{}", r + 1);
-        let ng = ui.painter().layout_no_wrap(num, ip(12.0), MUTE);
+        let ng = ui.painter().layout_no_wrap(num, ip(12.5), MUTE);
         let nw = ng.size().x;
         if seen(top) {
             ui.painter().galley(pos2(tx, top - ng.size().y / 2.0), ng, MUTE);
-            ui.painter().text(pos2(tx + nw + 8.0, top), Align2::LEFT_CENTER, self.st.kind_label(f, r), ipw(12.0, 500), accent_text());
-            ui.painter().text(pos2(card.right() - 8.0, top), Align2::RIGHT_CENTER, short_key(&self.st.key_of(f, r)), mp(12.0), MUTE);
+            let kind = ui.painter().layout_no_wrap(self.st.kind_label(f, r).to_string(), ipw(12.5, 500), accent_text());
+            let kind_end = tx + nw + 8.0 + kind.size().x;
+            ui.painter().galley(pos2(tx + nw + 8.0, top - kind.size().y / 2.0), kind, accent_text());
+            // ключ праворуч скорочується «…» або зникає, коли в вузькій панелі не лишається місця поруч із назвою
+            let room = card.right() - 8.0 - (kind_end + 12.0);
+            if room >= 28.0 {
+                let key = crate::fit_font(ui, &short_key(&self.st.key_of(f, r)), room, mp(12.5));
+                ui.painter().text(pos2(card.right() - 8.0, top), Align2::RIGHT_CENTER, key, mp(12.5), MUTE);
+            }
         }
         let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 8.0, card.bottom()));
         let p = ui.painter().clip_in(clip);
@@ -3554,13 +3561,13 @@ impl App {
             let n = list.len();
             for (i, (v, t)) in list.iter().enumerate() {
                 // текст внеску переноситься в ширину картки, рядок росте за ним (раніше він обривався за краєм картки)
-                let tg = ui.painter().layout(v.text.clone(), ip(13.5), TEXT, (ui.available_width() - 46.0 - 14.0).max(60.0));
+                let tg = ui.painter().layout(v.text.clone(), ip(13.0), TEXT, (ui.available_width() - 46.0 - 14.0).max(60.0));
                 // у вузькій картці кнопки не вміщаються праворуч від імені, дати й позначки: тоді вони йдуть окремим рядком під текстом
                 let meta_w = {
                     let who = if v.who.is_empty() { "Хтось".to_string() } else { v.who.clone() };
                     let when = chrono::DateTime::from_timestamp_millis(v.at).map(|d| d.with_timezone(&chrono::Local).format("%d.%m, %H:%M").to_string()).unwrap_or_default();
                     let wn = ui.painter().layout_no_wrap(who, ipw(12.5, 500), TEXT).size().x;
-                    let wd = ui.painter().layout_no_wrap(when, ip(12.0), MUTE).size().x;
+                    let wd = ui.painter().layout_no_wrap(when, ip(12.5), MUTE).size().x;
                     46.0 + wn + 8.0 + wd + 8.0 + 78.0
                 };
                 let buttons_w = 28.0 + 28.0 + 46.0 + 46.0 + 3.0 * 6.0 + 14.0;
@@ -3575,7 +3582,7 @@ impl App {
                 let col = who_color(&who);
                 let c = pos2(row.left() + 26.0, row.top() + 24.0);
                 ui.painter().circle_filled(c, 12.0, col);
-                ui.painter().text(c, Align2::CENTER_CENTER, who.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default(), ipw(12.0, 600), BG);
+                ui.painter().text(c, Align2::CENTER_CENTER, who.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default(), ipw(12.5, 600), BG);
                 // ім'я, дата, позначка
                 let mut x = row.left() + 46.0;
                 let g = ui.painter().layout_no_wrap(who.clone(), ipw(12.5, 500), TEXT);
@@ -3583,7 +3590,7 @@ impl App {
                 ui.painter().galley(pos2(x, row.top() + 24.0 - g.size().y / 2.0), g, TEXT);
                 x += w + 8.0;
                 let when = chrono::DateTime::from_timestamp_millis(v.at).map(|d| d.with_timezone(&chrono::Local).format("%d.%m, %H:%M").to_string()).unwrap_or_default();
-                let g = ui.painter().layout_no_wrap(when, ip(12.0), MUTE);
+                let g = ui.painter().layout_no_wrap(when, ip(12.5), MUTE);
                 let w = g.size().x;
                 ui.painter().galley(pos2(x, row.top() + 24.0 - g.size().y / 2.0), g, MUTE);
                 x += w + 8.0;
@@ -3591,7 +3598,7 @@ impl App {
                 if let Some((label, color)) = tag {
                     // як `.tg.k` у вебі: нейтральна таблетка, кільце й текст кольору теми (у «вичитано» — зелені)
                     let ink = if color == OK { OK } else { accent_text() };
-                    let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), ink);
+                    let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.5), ink);
                     let pill = Rect::from_min_size(pos2(x, row.top() + 24.0 - 11.0), vec2(g.size().x + 16.0, 22.0));
                     ui.painter().rect(pill, CornerRadius::same(crate::theme::R1), crate::theme::TAG_FILL, Stroke::new(1.0_f32, if color == OK { over_color(BG, OK, 0.55) } else { accent_ring() }), egui::StrokeKind::Inside);
                     ui.painter().galley(pos2(pill.left() + 8.0, pill.center().y - g.size().y / 2.0), g, ink);
@@ -3612,7 +3619,7 @@ impl App {
                         "✓" => icons::paint(ui, Rect::from_center_size(rect.center(), vec2(14.0, 14.0)), "check", ink),
                         "x" => icons::paint(ui, Rect::from_center_size(rect.center(), vec2(14.0, 14.0)), "trash", if v.current { MUTE } else { ink }),
                         _ => {
-                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, ip(12.0), ink);
+                            ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, ip(12.5), ink);
                         }
                     }
                     if resp.on_hover_text(tip).clicked() {
@@ -3674,21 +3681,21 @@ impl App {
                     RowStatus::Sent => "Чекає вичитування",
                     RowStatus::Approved => "Вичитано",
                 };
-                let lg = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), MUTE);
+                let lg = ui.painter().layout_no_wrap(label.to_string(), ip(12.5), MUTE);
                 // примітка QA рядка: той самий знак «!», що в списку й під полем (червоний — помилка, жовтий — порада)
                 let qa_mark = self.st.file_bad_rows(f).get(&r).copied();
                 let pr = Rect::from_min_max(pos2(cr.right() - (lg.size().x + 36.0 + if qa_mark.is_some() { 22.0 } else { 0.0 }), cr.top()), cr.right_bottom());
                 // шлях і тип рядка стискаються, щоб не налізти на позначку стану праворуч (раніше довгий оригінал заходив під неї)
                 let kind = self.st.kind_label(f, r);
-                let kind_w = if kind.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(kind.to_string(), ip(12.0), MUTE).size().x + 24.0 };
+                let kind_w = if kind.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(kind.to_string(), ip(12.5), MUTE).size().x + 24.0 };
                 let room = (pr.left() - cr.left() - 14.0 - kind_w).max(40.0);
                 let crumb = format!("{name} › {} › {}", src.replace('\n', " "), short_key(&self.st.key_of(f, r)));
-                let g = ui.painter().layout_no_wrap(fit_font(ui, &crumb, room, mp(12.0)), mp(12.0), MUTE);
+                let g = ui.painter().layout_no_wrap(fit_font(ui, &crumb, room, mp(12.5)), mp(12.5), MUTE);
                 let gw = g.size().x;
                 ui.painter().galley(pos2(cr.left(), cr.center().y - g.size().y / 2.0), g, MUTE);
                 if !kind.is_empty() {
                     ui.painter().vline(cr.left() + gw + 12.0, (cr.center().y - 7.0)..=(cr.center().y + 7.0), Stroke::new(1.0_f32, Color32::from_rgb(0x52, 0x56, 0x5e)));
-                    ui.painter().text(pos2(cr.left() + gw + 24.0, cr.center().y), Align2::LEFT_CENTER, kind, ip(12.0), MUTE);
+                    ui.painter().text(pos2(cr.left() + gw + 24.0, cr.center().y), Align2::LEFT_CENTER, kind, ip(12.5), MUTE);
                 }
                 ui.painter().rect_stroke(pr, CornerRadius::same(12), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
                 paint_state(ui, pos2(pr.left() + 15.0, pr.center().y), st, None);
@@ -3769,7 +3776,7 @@ impl App {
                         ui.label(egui::WidgetText::Galley(hg));
                         for code in self.st.reference_langs() {
                             let shown = !self.st.reference_hidden(&code);
-                            let g = ui.painter().layout_no_wrap(code.to_uppercase(), ipw(12.0, 600), if shown { TEXT } else { MUTE });
+                            let g = ui.painter().layout_no_wrap(code.to_uppercase(), ipw(12.5, 600), if shown { TEXT } else { MUTE });
                             let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 24.0), Sense::click());
                             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Довідка {}: {}", code.to_uppercase(), if shown { "сховати" } else { "показати" })));
                             let (fill, ring) = if shown { (theme::over(PANEL, accent(), 0.18), accent_ring()) } else { (PANEL2, LINE) };
@@ -3943,7 +3950,7 @@ impl App {
                         let tag = ui.painter().layout_no_wrap(format!("Підказка · {} · {}%", g.source_label(&self.st.file_names()[f]), g.trust()), ipw(12.5, 500), accent_text());
                         ui.painter().galley(pos2(bar.left() + 34.0, bar.center().y - tag.size().y / 2.0), tag, accent_text());
                         let bt = ui.painter().layout_no_wrap("Прийняти".to_string(), ipw(12.5, 600), Color32::WHITE);
-                        let kb = ui.painter().layout_no_wrap("Tab".to_string(), mp(10.5), Color32::from_rgb(0xd6, 0xf3, 0xef));
+                        let kb = ui.painter().layout_no_wrap("Tab".to_string(), mp(11.0), Color32::from_rgb(0xd6, 0xf3, 0xef));
                         let bw = bt.size().x + kb.size().x + 12.0 + 12.0 + 12.0 + 8.0;
                         let right_edge = bar.right() - 90.0 - 8.0;
                         let br = Rect::from_min_size(pos2(right_edge - bw, bar.center().y - 14.0), vec2(bw, 28.0));

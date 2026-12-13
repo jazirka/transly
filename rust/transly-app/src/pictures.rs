@@ -236,7 +236,7 @@ impl App {
         // підпис: «2 з 10», стрілки, назва
         let mut y = main.bottom() + 6.0;
         let cap = Rect::from_min_size(pos2(at.x, y), vec2(w, 22.0));
-        let g = ui.painter().layout_no_wrap(format!("{} з {n}", sel + 1), ip(12.0), MUTE);
+        let g = ui.painter().layout_no_wrap(format!("{} з {n}", sel + 1), ip(12.5), MUTE);
         ui.painter().galley(pos2(cap.left() + 2.0, cap.center().y - g.size().y / 2.0), g, MUTE);
         if n > 1 {
             for (dx, ic, dir) in [(-36.0_f32, "left", -1i64), (-10.0, "right", 1)] {
@@ -253,8 +253,8 @@ impl App {
             }
         }
         y += 22.0;
-        let title = fit_font(ui, &pic_title(p), w - 4.0, ip(11.5));
-        let tg = ui.painter().layout_no_wrap(title, ip(11.5), TEXT);
+        let title = fit_font(ui, &pic_title(p), w - 4.0, ip(11.0));
+        let tg = ui.painter().layout_no_wrap(title, ip(11.0), TEXT);
         ui.painter().galley(pos2(at.x + 2.0, y), tg, TEXT);
         y += 22.0;
         // ряд із трьох місць (варіант 15 власника): перші мініатюри, а коли картинок більше трьох — на третьому «+N»; клік по «+N» відкриває перегляд на всі картинки, де вони гортаються
@@ -374,7 +374,7 @@ impl App {
             ui.painter().text(pos2(top.left() + 16.0 + tw + 12.0, top.center().y), Align2::LEFT_CENTER, format!("{}×{} px · ×{} · {} з {}", sz.x as u32, sz.y as u32, (k * 100.0).round() / 100.0, t_idx + 1, items.len()), mp(11.0), MUTE);
             let mut x = right_edge;
             let btn = |ui: &mut egui::Ui, x: &mut f32, label: &str, on: bool| -> egui::Response {
-                let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), TEXT);
+                let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.5), TEXT);
                 let w = g.size().x + 20.0;
                 *x -= w;
                 let r = Rect::from_min_size(pos2(*x, top.center().y - 12.0), vec2(w, 24.0));
@@ -411,7 +411,7 @@ impl App {
             // нижня смуга: −, %, +, ×1 ×2 ×4 ×8, Вмістити
             let mut fx = foot.center().x - 210.0;
             let fb = |ui: &mut egui::Ui, fx: &mut f32, label: &str, on: bool| -> egui::Response {
-                let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), TEXT);
+                let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.5), TEXT);
                 let w = (g.size().x + 20.0).max(30.0);
                 let r = Rect::from_min_size(pos2(*fx, foot.center().y - 12.0), vec2(w, 24.0));
                 *fx += w + 6.0;
@@ -425,7 +425,7 @@ impl App {
             if fb(ui, &mut fx, "−", false).clicked() {
                 zoom_to = Some((k / 1.5).max(0.1));
             }
-            let pct = ui.painter().layout_no_wrap(format!("{}%", (k * 100.0).round()), mp(12.0), MUTE);
+            let pct = ui.painter().layout_no_wrap(format!("{}%", (k * 100.0).round()), mp(12.5), MUTE);
             ui.painter().galley(pos2(fx + 4.0, foot.center().y - pct.size().y / 2.0), pct, MUTE);
             fx += 64.0;
             if fb(ui, &mut fx, "+", false).clicked() {

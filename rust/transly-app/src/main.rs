@@ -696,7 +696,7 @@ fn pill(ui: &mut egui::Ui, avatar: Option<&str>, icon: Option<&str>, text: &str,
         theme::set_glow_x(c.x + 60.0); // як `--gx` у вебі: середина аватара + 60
         // піктограма проєкту — закруглений квадрат 26×26 (радіус 8, як кнопки), а не коло
         ui.painter().rect_filled(Rect::from_center_size(c, vec2(26.0, 26.0)), CornerRadius::same(8), accent_solid());
-        ui.painter().text(c, Align2::CENTER_CENTER, letters, FontId::monospace(crate::theme::snap(11.5)), Color32::WHITE);
+        ui.painter().text(c, Align2::CENTER_CENTER, letters, FontId::monospace(crate::theme::snap(11.0)), Color32::WHITE);
     } else if let Some(ic) = icon {
         icons::paint(ui, Rect::from_center_size(pos2(rect.left() + pad_l + 8.0, rect.center().y), vec2(16.0, 16.0)), ic, MUTE);
     }
@@ -847,7 +847,7 @@ fn cfg_row(ui: &mut egui::Ui, icon: &str, title: &str, sub: &str, on: bool) -> (
     let w = ui.available_width();
     let go_w = 34.0;
     let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), TEXT, w - 20.0 - 24.0 - go_w);
-    let sg = ui.painter().layout(sub.to_string(), ip(12.0), MUTE, w - 20.0 - 24.0 - go_w);
+    let sg = ui.painter().layout(sub.to_string(), ip(12.5), MUTE, w - 20.0 - 24.0 - go_w);
     let title_h = tg.size().y.max(16.0);
     let (rect, _) = ui.allocate_exact_size(vec2(w, 8.0 + title_h + 2.0 + sg.size().y.max(12.0 * 1.35) + 8.0), Sense::hover());
     let go_r = Rect::from_min_max(pos2(rect.right() - go_w, rect.top()), rect.right_bottom());
@@ -1074,7 +1074,7 @@ impl App {
 
 /// Число на дзвонику (`.bellb b`): праворуч 2, зверху 3, висота 14, заокруглення 7, не вужче 14, відступи 3; колір акценту, а коли є помилка QA — червоний.
 fn bell_badge(ui: &egui::Ui, button: Rect, n: usize, bad: bool) {
-    let g = ui.painter().layout_no_wrap(n.to_string(), mp(10.0), Color32::WHITE);
+    let g = ui.painter().layout_no_wrap(n.to_string(), mp(11.0), Color32::WHITE);
     let w = (g.size().x + 6.0).max(14.0);
     let r = Rect::from_min_size(pos2(button.right() - 2.0 - w, button.top() + 3.0), vec2(w, 14.0));
     ui.painter().rect_filled(r, CornerRadius::same(crate::theme::R2), if bad { BAD } else { theme::accent_solid() });
@@ -1083,7 +1083,7 @@ fn bell_badge(ui: &egui::Ui, button: Rect, n: usize, bad: bool) {
 
 /// Заголовок розділу в списку (`.pj-h`): відступи 6 зверху, 2 знизу, 10 ліворуч, 12 пікселів, приглушений.
 fn inbox_head(ui: &mut egui::Ui, text: &str) {
-    let g = ui.painter().layout_no_wrap(text.to_string(), ip(12.0), MUTE);
+    let g = ui.painter().layout_no_wrap(text.to_string(), ip(12.5), MUTE);
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0 + g.size().y + 2.0), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
     ui.painter().galley(pos2(r.left() + 10.0, r.top() + 6.0), g, MUTE);
@@ -1094,7 +1094,7 @@ fn inbox_item(ui: &mut egui::Ui, icon: Option<&str>, title: &str, sub: &str) -> 
     let w = ui.available_width();
     let lead = if icon.is_some() { 16.0 + 8.0 } else { 0.0 };
     let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), TEXT, w - 20.0 - lead);
-    let sg = (!sub.is_empty()).then(|| ui.painter().layout(sub.to_string(), ip(12.0), MUTE, w - 20.0));
+    let sg = (!sub.is_empty()).then(|| ui.painter().layout(sub.to_string(), ip(12.5), MUTE, w - 20.0));
     let title_h = tg.size().y.max(16.0);
     let sub_h = sg.as_ref().map_or(0.0, |g| 2.0 + g.size().y.max(12.0 * 1.35));
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 8.0 + title_h + sub_h + 8.0), Sense::click());
@@ -2005,8 +2005,8 @@ impl App {
                 let shown_title = fit_font(ui, &title.replace('\n', " "), (clip.width() - place_w - 6.0).max(40.0), ip(13.0));
                 p.text(pos2(x, rect.top() + 14.0), Align2::LEFT_CENTER, shown_title, ip(13.0), TEXT);
                 if !sub.is_empty() {
-                    let shown_sub = fit_font(ui, &sub.replace('\n', " "), clip.width() - 6.0, ip(12.0));
-                    p.text(pos2(x, rect.top() + 30.0), Align2::LEFT_CENTER, shown_sub, ip(12.0), MUTE);
+                    let shown_sub = fit_font(ui, &sub.replace('\n', " "), clip.width() - 6.0, ip(12.5));
+                    p.text(pos2(x, rect.top() + 30.0), Align2::LEFT_CENTER, shown_sub, ip(12.5), MUTE);
                 }
                 if !place.is_empty() {
                     ui.painter().text(pos2(rect.right() - 10.0, rect.top() + 14.0), Align2::RIGHT_CENTER, place, mp(11.0), DIM);
@@ -2282,7 +2282,7 @@ impl App {
                             ui.label(RichText::new("→").color(MUTE));
                             ui.label(RichText::new(&x.uk).strong().color(TEXT));
                         });
-                        ui.label(RichText::new(format!("так уже перекладено в {} рядках", x.rows.len())).size(crate::theme::snap(11.5)).color(MUTE));
+                        ui.label(RichText::new(format!("так уже перекладено в {} рядках", x.rows.len())).size(crate::theme::snap(11.0)).color(MUTE));
                         ui.horizontal(|ui| {
                             if primary_button(ui, "Додати").clicked() {
                                 add = Some(i);
@@ -2764,7 +2764,7 @@ impl App {
         let errs: usize = self.st.inbox.items.iter().filter(|i| i.kind == transly_core::inbox::InboxKind::Error).map(|i| i.rows.len()).sum();
         let label = if errs == 0 { "QA чисто".to_string() } else { format!("{errs} {}", transly_core::plural::plural_form(errs as i64, ["помилка", "помилки", "помилок"])) };
         let ink = if errs == 0 { OK } else { Color32::from_rgb(0xff, 0xb3, 0xb8) };
-        let g = ui.painter().layout_no_wrap(label.clone(), ip(11.5), ink);
+        let g = ui.painter().layout_no_wrap(label.clone(), ip(11.0), ink);
         let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 10.0 + 13.0 + 5.0, 20.0), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("QA: {label}")));
         if resp.hovered() {
@@ -2909,7 +2909,7 @@ impl App {
                     // «Так проєкт виглядає в шапці й у меню»: картка 12×14 з рамкою, значок 40, назва 15/600
                     let w = ui.available_width();
                     let tg = ui.painter().layout_no_wrap(title.clone(), ipw(15.0, 600), TEXT);
-                    let sg = ui.painter().layout_no_wrap("Так проєкт виглядає в шапці й у меню".to_string(), ip(12.0), MUTE);
+                    let sg = ui.painter().layout_no_wrap("Так проєкт виглядає в шапці й у меню".to_string(), ip(12.5), MUTE);
                     let (card, cresp) = ui.allocate_exact_size(vec2(w, 12.0 + 40.0 + 12.0 + 2.0), Sense::hover());
                     cresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("Проєкт: {title}")));
                     ui.painter().rect(card, CornerRadius::same(crate::theme::R3), BG, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
@@ -2957,7 +2957,7 @@ impl App {
                         ui.horizontal(|ui| {
                             let (sw, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
                             ui.painter().circle_filled(sw.center(), 8.0, accent());
-                            ui.label(RichText::new(if v.hue.is_none() { format!("Колір береться з назви проєкту: {hue}°") } else { format!("Обрано вручну: {hue}°") }).size(crate::theme::snap(12.0)).color(MUTE));
+                            ui.label(RichText::new(if v.hue.is_none() { format!("Колір береться з назви проєкту: {hue}°") } else { format!("Обрано вручну: {hue}°") }).size(crate::theme::snap(12.5)).color(MUTE));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.add_enabled(v.hue.is_some(), egui::Button::new("Як за назвою").min_size(vec2(0.0, 28.0))).clicked() {
                                     v.hue = None;
@@ -2990,7 +2990,7 @@ impl App {
                     let (hr, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
                     let mut x = hr.left() + 10.0;
                     for (i, t) in ["Гілка", "Від", "Рядків", ""].into_iter().enumerate() {
-                        ui.painter().text(pos2(x, hr.center().y), Align2::LEFT_CENTER, t, ip(12.0), MUTE);
+                        ui.painter().text(pos2(x, hr.center().y), Align2::LEFT_CENTER, t, ip(12.5), MUTE);
                         x += cols[i];
                     }
                     ui.painter().hline(hr.x_range(), hr.bottom() - 0.5, Stroke::new(1.0_f32, LINE));
@@ -3011,15 +3011,15 @@ impl App {
                         // дії праворуч: «поточна ✓» або «Перемкнути», «Перейменувати…», «Видалити»
                         let mut ui2 = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(r.right() - cols[3], r.top()), pos2(r.right() - 10.0, r.bottom()))).layout(egui::Layout::right_to_left(egui::Align::Center)));
                         ui2.spacing_mut().item_spacing.x = 6.0;
-                        if n != "main" && !*cur && ui2.add(egui::Button::new("Видалити").min_size(vec2(0.0, 24.0))).clicked() {
+                        if n != "main" && !*cur && ui2.add(egui::Button::new("Видалити").min_size(vec2(0.0, 28.0))).clicked() {
                             branch_act = Some((n.clone(), 2));
                         }
-                        if n != "main" && ui2.add(egui::Button::new("Перейменувати…").min_size(vec2(0.0, 24.0))).clicked() {
+                        if n != "main" && ui2.add(egui::Button::new("Перейменувати…").min_size(vec2(0.0, 28.0))).clicked() {
                             branch_act = Some((n.clone(), 3));
                         }
                         if *cur {
-                            ui2.label(RichText::new("поточна ✓").size(crate::theme::snap(12.0)).color(OK));
-                        } else if ui2.add(egui::Button::new("Перемкнути").min_size(vec2(0.0, 24.0))).clicked() {
+                            ui2.label(RichText::new("поточна ✓").size(crate::theme::snap(12.5)).color(OK));
+                        } else if ui2.add(egui::Button::new("Перемкнути").min_size(vec2(0.0, 28.0))).clicked() {
                             branch_act = Some((n.clone(), 0));
                         }
                     }
@@ -3087,7 +3087,7 @@ impl App {
                     });
                     stshell::sub(ui, "Довідкові мови", true, |ui| {
                         stshell::hint(ui, "Додайте ту саму гру іншими мовами (наприклад, російською, польською): кожна з’явиться під оригіналом як підказка. Мов можна додати скільки завгодно. Рядки вирівнюються автоматично, навіть якщо в тій версії є додані чи прибрані репліки.");
-                        ui.label(RichText::new(if refs.is_empty() { "Довідок ще немає".to_string() } else { refs.join(", ").to_uppercase() }).size(crate::theme::snap(12.0)).color(MUTE));
+                        ui.label(RichText::new(if refs.is_empty() { "Довідок ще немає".to_string() } else { refs.join(", ").to_uppercase() }).size(crate::theme::snap(12.5)).color(MUTE));
                         stshell::acts(ui, |ui| {
                             if plain_button(ui, "Додати мову: обрати папку довідкової версії…").clicked() {
                                 go = Some("ref");
@@ -3140,7 +3140,7 @@ impl App {
                         choice_row(ui, "Тире", &mut qa_typo.dash, &[("—", "довге —"), ("–", "середнє –")]);
                         choice_row(ui, "Три крапки", &mut qa_typo.ellipsis, &[("…", "один знак (…)"), ("...", "три крапки (...)")]);
                         stshell::hint(ui, "Вибір працює, коли ввімкнено відповідне правило нижче («Лапки», «Тире», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
-                        ui.label(RichText::new("Латинські слова, які дозволено лишати в українському тексті (по слову в рядку):").size(crate::theme::snap(11.5)).color(MUTE));
+                        ui.label(RichText::new("Латинські слова, які дозволено лишати в українському тексті (по слову в рядку):").size(crate::theme::snap(11.0)).color(MUTE));
                         stshell::textarea(ui, &mut qa_words, 2);
                     });
                     stshell::sub(ui, "Правила", true, |ui| {
@@ -3151,7 +3151,7 @@ impl App {
                                     ui.label(RichText::new(title).color(TEXT));
                                     ui.label(RichText::new(format!("рядків: {rows}")).size(crate::theme::snap(11.0)).color(MUTE));
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if *fixable > 0 && ui.small_button(format!("Виправити ({fixable})")).clicked() {
+                                        if *fixable > 0 && plain_button(ui, &format!("Виправити ({fixable})")).clicked() {
                                             qa_fix = Some(id.clone());
                                         }
                                         for (lv, label) in [("bad", "Помилка"), ("warn", "Порада"), ("off", "Вимкнено")] {
@@ -3447,7 +3447,7 @@ impl App {
                         r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Адреса сервера"));
                     });
                     if let Some(p) = transly_platform::relay::url_problem(&relay.url).filter(|_| !relay.url.trim().is_empty()) {
-                        ui.label(RichText::new(p).size(crate::theme::snap(12.0)).color(WARN));
+                        ui.label(RichText::new(p).size(crate::theme::snap(12.5)).color(WARN));
                     }
                     stshell::grid_row(ui, "Пароль синхронізації (однаковий на всіх пристроях)", |ui| {
                         let w = ui.available_width();
@@ -3810,9 +3810,9 @@ impl App {
                         }
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&c.name).strong().color(TEXT));
-                            ui.label(RichText::new(format!("{} з текстом{}{}", c.with_text, if c.with_text < c.count { format!(" із {}", c.count) } else { String::new() }, if c.likely { " · схоже на текст для гравця" } else { "" })).size(crate::theme::snap(11.5)).color(MUTE));
+                            ui.label(RichText::new(format!("{} з текстом{}{}", c.with_text, if c.with_text < c.count { format!(" із {}", c.count) } else { String::new() }, if c.likely { " · схоже на текст для гравця" } else { "" })).size(crate::theme::snap(11.0)).color(MUTE));
                             for x in c.samples.iter().take(3) {
-                                ui.label(RichText::new(format!("«{}»", x.replace('\n', " "))).size(crate::theme::snap(11.5)).color(DIM));
+                                ui.label(RichText::new(format!("«{}»", x.replace('\n', " "))).size(crate::theme::snap(11.0)).color(DIM));
                             }
                         });
                     });
@@ -3999,7 +3999,7 @@ impl App {
                 if plain_button(ui, "Закрити").clicked() {
                     close = true;
                 }
-                ui.label(RichText::new(if done { format!("Буде прийнято {n} з {}", rows.len()) } else { format!("Знайдено {}, шукаю далі", rows.len()) }).size(crate::theme::snap(12.0)).color(MUTE));
+                ui.label(RichText::new(if done { format!("Буде прийнято {n} з {}", rows.len()) } else { format!("Знайдено {}, шукаю далі", rows.len()) }).size(crate::theme::snap(12.5)).color(MUTE));
             });
         });
         self.hint_min = min;
@@ -4080,7 +4080,7 @@ impl App {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let n = text.lines().filter(|l| !l.trim().is_empty()).count();
-                    ui.label(RichText::new(if n == 0 { "Поки порожньо".to_string() } else { format!("Рядків у тексті: {n}") }).size(crate::theme::snap(12.0)).color(MUTE));
+                    ui.label(RichText::new(if n == 0 { "Поки порожньо".to_string() } else { format!("Рядків у тексті: {n}") }).size(crate::theme::snap(12.5)).color(MUTE));
                 });
             });
             stshell::textarea_hint(ui, &mut text, 10, if kind == 0 { "Вставте сюди пари «оригінал ⇥ переклад» або завантажте файл" } else { "Вставте сюди таблицю або завантажте файл" });
@@ -4110,7 +4110,7 @@ impl App {
             if list.is_empty() {
                 stshell::dlg_empty(ui, "person", "Усі діалоги вже мають мовця", "Тут зʼявляться імена, які можна визначити за текстом, обличчям чи подією.");
             } else {
-                ui.label(RichText::new("Дайте ім'я тому, хто говорить: за ім'ям у тексті, обличчям, позначкою розробника чи подією. Ім'я з'явиться в таблиці й сцені.").size(crate::theme::snap(11.5)).color(MUTE));
+                ui.label(RichText::new("Дайте ім'я тому, хто говорить: за ім'ям у тексті, обличчям, позначкою розробника чи подією. Ім'я з'явиться в таблиці й сцені.").size(crate::theme::snap(11.0)).color(MUTE));
                 egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
                     for (c, name) in list.iter_mut() {
                         ui.horizontal(|ui| {
@@ -4159,7 +4159,7 @@ impl App {
         let mut toggle: Option<String> = None;
         let have = self.st.reference_info();
         dlg("Довідкові мови").open(&mut open).collapsible(false).resizable(false).default_width(480.0).show(ctx, |ui| {
-            ui.label(RichText::new("Тексти тієї самої гри іншими мовами (наприклад, офіційна російська чи польська версія) показуються в редагуванні як довідка.").size(crate::theme::snap(11.5)).color(MUTE));
+            ui.label(RichText::new("Тексти тієї самої гри іншими мовами (наприклад, офіційна російська чи польська версія) показуються в редагуванні як довідка.").size(crate::theme::snap(11.0)).color(MUTE));
             ui.add_space(8.0);
             if have.is_empty() {
                 ui.label(RichText::new("Довідкових мов ще немає.").color(MUTE));
@@ -4225,7 +4225,7 @@ impl App {
         let mut create = false;
         let mut auto: Option<bool> = None;
         dlg("Добірки рядків").open(&mut open).collapsible(false).default_width(560.0).show(ctx, |ui| {
-            ui.label(RichText::new("Група — набір рядків, який зручно перекладати разом (персонаж, квест, мапа). Додайте вибраний рядок, його сцену чи файл.").size(crate::theme::snap(11.5)).color(MUTE));
+            ui.label(RichText::new("Група — набір рядків, який зручно перекладати разом (персонаж, квест, мапа). Додайте вибраний рядок, його сцену чи файл.").size(crate::theme::snap(11.0)).color(MUTE));
             ui.add_space(6.0);
             for g in self.st.groups_view() {
                 egui::Frame::new().fill(PANEL2).corner_radius(CornerRadius::same(R2)).inner_margin(egui::Margin::symmetric(10, 7)).show(ui, |ui| {
@@ -4237,10 +4237,10 @@ impl App {
                         ui.label(RichText::new(&g.name).color(TEXT));
                         ui.label(RichText::new(format!("{} з {} перекладено", g.translated, g.rows)).size(crate::theme::snap(11.0)).color(MUTE));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("Видалити").clicked() {
+                            if plain_button(ui, "Видалити").clicked() {
                                 act = Some((g.id.clone(), 4));
                             }
-                            if ui.small_button("Показати").clicked() {
+                            if plain_button(ui, "Показати").clicked() {
                                 act = Some((g.id.clone(), 3));
                             }
                         });
@@ -4248,7 +4248,7 @@ impl App {
                     if cur.is_some() {
                         ui.horizontal(|ui| {
                             for (label, k) in [("+ рядок", 0u8), ("+ сцена", 1), ("+ файл", 2)] {
-                                if ui.small_button(label).clicked() {
+                                if plain_button(ui, label).clicked() {
                                     act = Some((g.id.clone(), k));
                                 }
                             }
@@ -4303,7 +4303,7 @@ impl App {
         let mut act: Option<(String, u8)> = None; // 0 перемкнути, 1 злити, 2 видалити
         let mut create = false;
         dlg("Гілки перекладу").open(&mut open).collapsible(false).default_width(480.0).show(ctx, |ui| {
-            ui.label(RichText::new("Гілка — окрема версія перекладу (наприклад, інший стиль). Злиття бере нові й змінені рядки, конфлікти лишає як є; його можна скасувати.").size(crate::theme::snap(11.5)).color(MUTE));
+            ui.label(RichText::new("Гілка — окрема версія перекладу (наприклад, інший стиль). Злиття бере нові й змінені рядки, конфлікти лишає як є; його можна скасувати.").size(crate::theme::snap(11.0)).color(MUTE));
             ui.add_space(6.0);
             for (n, rows, cur) in self.st.branches_view() {
                 ui.horizontal(|ui| {
@@ -4311,16 +4311,16 @@ impl App {
                     ui.label(RichText::new(format!("рядків: {rows}")).size(crate::theme::snap(11.0)).color(MUTE));
                     if !cur {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("Видалити").clicked() {
+                            if plain_button(ui, "Видалити").clicked() {
                                 act = Some((n.clone(), 2));
                             }
-                            if ui.small_button("Злити сюди").clicked() {
+                            if plain_button(ui, "Злити сюди").clicked() {
                                 act = Some((n.clone(), 1));
                             }
-                            if ui.small_button("Назва").clicked() {
+                            if plain_button(ui, "Назва").clicked() {
                                 act = Some((n.clone(), 3));
                             }
-                            if ui.small_button("Перемкнутись").clicked() {
+                            if plain_button(ui, "Перемкнутись").clicked() {
                                 act = Some((n.clone(), 0));
                             }
                         });
@@ -4373,7 +4373,7 @@ impl App {
         let before = w.clone();
         let mut open = true;
         dlg("Перенесення рядків").open(&mut open).collapsible(false).default_width(560.0).show(ctx, |ui| {
-            ui.label(RichText::new("Вікно повідомлення в грі не переносить рядки саме. Тут обираєте, хто це робить і як. Довжина перекладу ніколи не обмежується, це лише рекомендації. Ширину задає «Налаштування проєкту → Правила QA → Найдовший рядок».").size(crate::theme::snap(11.5)).color(MUTE));
+            ui.label(RichText::new("Вікно повідомлення в грі не переносить рядки саме. Тут обираєте, хто це робить і як. Довжина перекладу ніколи не обмежується, це лише рекомендації. Ширину задає «Налаштування проєкту → Правила QA → Найдовший рядок».").size(crate::theme::snap(11.0)).color(MUTE));
             ui.add_space(6.0);
             label_caps(ui, "Коли переносити");
             stshell::radio_val(ui, &mut w.mode, WrapMode::Build, "Під час збірки й запуску гри (рекомендовано)");
@@ -4421,7 +4421,7 @@ impl App {
         let mut open = true;
         let (mut go, mut close) = (false, false);
         dlg(format!("Злиття гілки «{src}»")).open(&mut open).collapsible(false).default_width(680.0).default_height(460.0).show(ctx, |ui| {
-            ui.label(RichText::new("Нові й змінені рядки беруться. У конфліктах змінили обидві гілки: оберіть, чий переклад лишити (без вибору лишається ваш).").size(crate::theme::snap(11.5)).color(MUTE));
+            ui.label(RichText::new("Нові й змінені рядки беруться. У конфліктах змінили обидві гілки: оберіть, чий переклад лишити (без вибору лишається ваш).").size(crate::theme::snap(11.0)).color(MUTE));
             egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
                 for r in rows.iter().filter(|r| r.kind == DiffKind::Conflict && !r.locked) {
                     let id = row_id(&r.file, &r.key);
@@ -4498,10 +4498,10 @@ impl App {
         let mut open = true;
         let (mut go, mut close) = (false, false);
         dlg(format!("Оновити за глосарієм: {} → {}", change.old.join(", "), change.next)).open(&mut open).collapsible(false).default_width(720.0).default_height(480.0).show(ctx, |ui| {
-            ui.label(RichText::new("Рядки зі старою формою терміна. Позначені лише впевнені заміни, де в оригіналі є цей термін; решту перевірте самі. Статус рядків не змінюється, дію можна скасувати.").size(crate::theme::snap(11.5)).color(MUTE));
+            ui.label(RichText::new("Рядки зі старою формою терміна. Позначені лише впевнені заміни, де в оригіналі є цей термін; решту перевірте самі. Статус рядків не змінюється, дію можна скасувати.").size(crate::theme::snap(11.0)).color(MUTE));
             let n = rows.iter().filter(|r| r.1).count();
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Знайдено {}, вибрано {n}", rows.len())).size(crate::theme::snap(11.5)).color(MUTE));
+                ui.label(RichText::new(format!("Знайдено {}, вибрано {n}", rows.len())).size(crate::theme::snap(11.0)).color(MUTE));
                 if plain_button(ui, "Позначити лише впевнені").clicked() {
                     for r in rows.iter_mut() {
                         r.1 = r.0.tick;
@@ -4562,7 +4562,7 @@ impl App {
         let mut open = true;
         let mut undo: Option<String> = None;
         dlg("Історія масових дій").open(&mut open).collapsible(false).default_width(640.0).default_height(460.0).show(ctx, |ui| {
-            ui.label(RichText::new("Масові дії (надсилання, вичитка, автозаповнення, заміни, злиття) можна скасувати, поки рядки не змінено, і потім повторити.").size(crate::theme::snap(11.5)).color(MUTE));
+            ui.label(RichText::new("Масові дії (надсилання, вичитка, автозаповнення, заміни, злиття) можна скасувати, поки рядки не змінено, і потім повторити.").size(crate::theme::snap(11.0)).color(MUTE));
             ui.add_space(6.0);
             let items = self.st.activity();
             if items.is_empty() {
@@ -4576,7 +4576,7 @@ impl App {
                             ui.label(RichText::new(&a.title).color(TEXT));
                             ui.label(RichText::new(&a.when).size(crate::theme::snap(11.0)).color(MUTE));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button(a.label).clicked() {
+                                if plain_button(ui, a.label).clicked() {
                                     undo = Some(a.id.clone());
                                 }
                             });
@@ -4621,7 +4621,7 @@ impl App {
 fn paint_qa_mark(ui: &egui::Ui, c: egui::Pos2, bad: bool) {
     let col = if bad { BAD } else { WARN };
     ui.painter().circle_filled(c, 6.5, col);
-    ui.painter().text(c + vec2(0.0, 0.5), Align2::CENTER_CENTER, "!", ipw(10.5, 800), Color32::from_rgb(0x1b, 0x1c, 0x1f));
+    ui.painter().text(c + vec2(0.0, 0.5), Align2::CENTER_CENTER, "!", ipw(11.0, 800), Color32::from_rgb(0x1b, 0x1c, 0x1f));
 }
 
 fn paint_qa_triangle(ui: &egui::Ui, c: egui::Pos2) {

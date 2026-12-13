@@ -239,7 +239,7 @@ impl StShell<'_> {
             b.spacing_mut().item_spacing.x = 8.0;
             bar(&mut b);
             if self.dirty {
-                let g = ui.painter().layout_no_wrap(if self.esc_armed { "Є незастосовані зміни: Esc ще раз скасує їх" } else { "Є незастосовані зміни" }.to_string(), ip(12.0), WARN);
+                let g = ui.painter().layout_no_wrap(if self.esc_armed { "Є незастосовані зміни: Esc ще раз скасує їх" } else { "Є незастосовані зміни" }.to_string(), ip(12.5), WARN);
                 ui.painter().galley(pos2(bar_r.left() + 16.0, bar_r.center().y - g.size().y / 2.0), g, WARN);
             }
         });
@@ -255,7 +255,7 @@ impl StShell<'_> {
 
 /// Підсказка під полем (`.hint`: 12, приглушена).
 pub(crate) fn hint(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(crate::theme::snap(12.0)).color(MUTE));
+    ui.label(RichText::new(text).size(crate::theme::snap(12.5)).color(MUTE));
 }
 
 /// Підрозділ сторінки (`.st-sub`): заголовок 13/600, проміжок 8, знизу лінія й відступ 12 (крім останнього).
@@ -428,7 +428,7 @@ pub(crate) fn radio_val<T: PartialEq + Clone>(ui: &mut egui::Ui, current: &mut T
 /// Малює радіо (без зміни значення).
 fn radio_draw(ui: &mut egui::Ui, on: bool, label: &str, sub: Option<RichText>, enabled: bool) -> egui::Response {
     let g = ui.painter().layout(label.to_string(), ip(12.5), if enabled { TEXT } else { DIM }, ui.available_width() - 24.0);
-    let sg = sub.map(|t| ui.painter().layout_job(egui::text::LayoutJob::simple(t.text().to_string(), ip(12.0), MUTE, ui.available_width() - 24.0)));
+    let sg = sub.map(|t| ui.painter().layout_job(egui::text::LayoutJob::simple(t.text().to_string(), ip(12.5), MUTE, ui.available_width() - 24.0)));
     let h = g.size().y + sg.as_ref().map_or(0.0, |s| s.size().y);
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().min(24.0 + g.size().x.max(sg.as_ref().map_or(0.0, |s| s.size().x))), h.max(21.0)), if enabled { Sense::click() } else { Sense::hover() });
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, enabled, on, label));
@@ -449,7 +449,7 @@ fn radio_draw(ui: &mut egui::Ui, on: bool, label: &str, sub: Option<RichText>, e
 /// Фішка-перемикач `.chip`: висота 24, радіус 12; вибрана — тло й рамка кольору теми. Для вибору одного з кількох варіантів у рядку.
 pub(crate) fn chip_val<T: PartialEq + Clone>(ui: &mut egui::Ui, current: &mut T, value: T, label: &str) -> egui::Response {
     let on = *current == value;
-    let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), if on { Color32::WHITE } else { MUTE });
+    let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.5), if on { Color32::WHITE } else { MUTE });
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 24.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, label));
     if on {
@@ -473,7 +473,7 @@ pub(crate) fn textarea(ui: &mut egui::Ui, text: &mut String, rows: usize) -> egu
 pub(crate) fn textarea_hint(ui: &mut egui::Ui, text: &mut String, rows: usize, hint: &str) -> egui::Response {
     ui.scope(|ui| {
         ui.visuals_mut().extreme_bg_color = BG;
-        ui.add(egui::TextEdit::multiline(text).hint_text(crate::theme::hint(hint)).desired_rows(rows).desired_width(f32::INFINITY).margin(egui::Margin::same(8)).font(mp(12.0)))
+        ui.add(egui::TextEdit::multiline(text).hint_text(crate::theme::hint(hint)).desired_rows(rows).desired_width(f32::INFINITY).margin(egui::Margin::same(8)).font(mp(12.5)))
     })
     .inner
 }
@@ -536,7 +536,7 @@ pub(crate) fn number(ui: &mut egui::Ui, dv: egui::DragValue<'_>, width: f32) -> 
 
 /// Підпис над полем у діалозі (11,5, приглушений): поле тоді займає всю ширину.
 pub(crate) fn field_label(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(crate::theme::snap(12.0)).color(MUTE));
+    ui.label(RichText::new(text).size(crate::theme::snap(12.5)).color(MUTE));
 }
 
 /// Ряд плиток-показників однакової ширини: велике число й короткий підпис. Колір числа задає перший елемент кортежу.
@@ -553,7 +553,7 @@ pub(crate) fn stat_tiles(ui: &mut egui::Ui, items: &[(String, &str, Color32)]) {
             ui.painter().rect_filled(r, CornerRadius::same(R2), BG);
             ui.painter().rect_stroke(r, CornerRadius::same(R2), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
             ui.painter().text(pos2(r.left() + 12.0, r.top() + 22.0), Align2::LEFT_CENTER, num, ipw(20.0, 600), *ink);
-            ui.painter().text(pos2(r.left() + 12.0, r.bottom() - 13.0), Align2::LEFT_CENTER, cap, ip(11.5), MUTE);
+            ui.painter().text(pos2(r.left() + 12.0, r.bottom() - 13.0), Align2::LEFT_CENTER, cap, ip(11.0), MUTE);
         }
     });
 }
@@ -561,7 +561,7 @@ pub(crate) fn stat_tiles(ui: &mut egui::Ui, items: &[(String, &str, Color32)]) {
 /// Примітка зі значком у м'якій панелі (замість дрібного сірого рядка, який губиться): значок ліворуч, текст переноситься.
 pub(crate) fn note(ui: &mut egui::Ui, icon: &str, tint: Color32, text: &str) {
     let w = ui.available_width();
-    let g = ui.painter().layout(text.to_string(), ip(12.0), SRC_TEXT, w - 20.0 - 14.0 - 10.0 - 6.0);
+    let g = ui.painter().layout(text.to_string(), ip(12.5), SRC_TEXT, w - 20.0 - 14.0 - 10.0 - 6.0);
     let h = g.size().y.max(14.0) + 16.0;
     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     ui.painter().rect_filled(r, CornerRadius::same(R2), crate::theme::over(BG, tint, 0.10));

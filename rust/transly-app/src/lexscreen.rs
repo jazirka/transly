@@ -27,11 +27,11 @@ fn why_text(w: transly_core::lexsync::Why) -> &'static str {
 }
 
 fn col_head(ui: &mut egui::Ui, text: &str, n: Option<usize>) {
-    let g = ui.painter().layout_no_wrap(text.to_uppercase(), ipw(11.5, 600), MUTE);
+    let g = ui.painter().layout_no_wrap(text.to_uppercase(), ipw(11.0, 600), MUTE);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
     ui.painter().galley(pos2(r.left() + 12.0, r.center().y - g.size().y / 2.0), g.clone(), MUTE);
     if let Some(n) = n {
-        ui.painter().text(pos2(r.left() + 12.0 + g.size().x + 8.0, r.center().y), Align2::LEFT_CENTER, n.to_string(), ip(11.5), DIM);
+        ui.painter().text(pos2(r.left() + 12.0 + g.size().x + 8.0, r.center().y), Align2::LEFT_CENTER, n.to_string(), ip(11.0), DIM);
     }
     ui.painter().hline(r.x_range(), r.bottom() - 0.5, Stroke::new(1.0_f32, LINE));
 }
@@ -161,7 +161,7 @@ impl App {
             let r = Rect::from_min_max(pos2(ui.max_rect().left(), ui.max_rect().bottom() - edit_h), ui.max_rect().max);
             ui.painter().hline(r.x_range(), r.top(), Stroke::new(1.0_f32, LINE));
             let mut nui = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(12.0, 8.0))));
-            nui.label(RichText::new("Новий запис").size(crate::theme::snap(11.5)).color(MUTE));
+            nui.label(RichText::new("Новий запис").size(crate::theme::snap(11.0)).color(MUTE));
             let mut add = false;
             // дві поля одне під одним: у вузькій колонці поряд вони обрізали підказки («Оригіна», «Перекл»)
             let w = nui.available_width();
@@ -169,7 +169,7 @@ impl App {
             a.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: оригінал"));
             // кнопка праворуч береться першою, поле «Переклад» займає решту: так нічого не виступає за колонку
             nui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let btn = ui.add(egui::Button::new("Додати").min_size(vec2(84.0, 26.0)));
+                let btn = ui.add(egui::Button::new("Додати").min_size(vec2(84.0, 28.0)));
                 let bw = ui.available_width();
                 let b = stshell::input(ui, &mut self.lex_new.1, "Переклад", bw);
                 b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Новий запис: переклад"));
@@ -191,16 +191,16 @@ impl App {
             let mut new_one = false;
             let mut full = false;
             eui.horizontal(|ui| {
-                ui.label(RichText::new(format!("Переклад запису «{sel}»")).size(crate::theme::snap(11.5)).color(MUTE));
+                ui.label(RichText::new(format!("Переклад запису «{sel}»")).size(crate::theme::snap(11.0)).color(MUTE));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let confirm = self.lex_del;
-                    if ui.add(egui::Label::new(RichText::new(if confirm { "Справді видалити?" } else { "Видалити" }).size(crate::theme::snap(11.5)).color(if confirm { BAD } else { MUTE })).sense(Sense::click())).clicked() {
+                    if ui.add(egui::Label::new(RichText::new(if confirm { "Справді видалити?" } else { "Видалити" }).size(crate::theme::snap(11.0)).color(if confirm { BAD } else { MUTE })).sense(Sense::click())).clicked() {
                         del = true;
                     }
-                    if ui.add(egui::Label::new(RichText::new("+ Новий").size(crate::theme::snap(11.5)).color(accent_text())).sense(Sense::click())).clicked() {
+                    if ui.add(egui::Label::new(RichText::new("+ Новий").size(crate::theme::snap(11.0)).color(accent_text())).sense(Sense::click())).clicked() {
                         new_one = true;
                     }
-                    if ui.add(egui::Label::new(RichText::new("Усі поля…").size(crate::theme::snap(11.5)).color(accent_text())).sense(Sense::click())).on_hover_text("Альтернативи, категорія, примітка, QA").clicked() {
+                    if ui.add(egui::Label::new(RichText::new("Усі поля…").size(crate::theme::snap(11.0)).color(accent_text())).sense(Sense::click())).on_hover_text("Альтернативи, категорія, примітка, QA").clicked() {
                         full = true;
                     }
                 });
@@ -227,7 +227,7 @@ impl App {
             eui.horizontal(|ui| {
                 let te = ui.add(egui::TextEdit::singleline(&mut self.lex_edit).desired_width(ui.available_width() - 96.0).font(ip(13.0)));
                 te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Переклад запису"));
-                if ui.add(egui::Button::new("Зберегти").min_size(vec2(84.0, 26.0))).clicked() || (te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                if ui.add(egui::Button::new("Зберегти").min_size(vec2(84.0, 28.0))).clicked() || (te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                     save = true;
                 }
             });
@@ -269,9 +269,9 @@ impl App {
                         transly_core::lex::Slot::Num => "{число}".into(),
                         transly_core::lex::Slot::Free => "{…}".into(),
                     }).collect();
-                    ui.label(RichText::new(name).monospace().size(crate::theme::snap(12.0)).color(if r.off { DIM } else { TEXT }));
+                    ui.label(RichText::new(name).monospace().size(crate::theme::snap(12.5)).color(if r.off { DIM } else { TEXT }));
                     let n = counts.get(&r.id).copied().unwrap_or(0);
-                    ui.label(RichText::new(format!("{} · {}{}", transly_core::plural::plural(n as i64, ["рядок", "рядки", "рядків"]), if r.scope.files.is_empty() { "усі файли".to_string() } else { r.scope.files.join(", ") }, if r.off { " · вимкнено" } else { "" })).size(crate::theme::snap(11.5)).color(MUTE));
+                    ui.label(RichText::new(format!("{} · {}{}", transly_core::plural::plural(n as i64, ["рядок", "рядки", "рядків"]), if r.scope.files.is_empty() { "усі файли".to_string() } else { r.scope.files.join(", ") }, if r.off { " · вимкнено" } else { "" })).size(crate::theme::snap(11.0)).color(MUTE));
                     ui.horizontal_wrapped(|ui| {
                         if ui.add(egui::Button::new(if r.off { "Увімкнути" } else { "Вимкнути" })).clicked() {
                             toggle = Some((r.id.clone(), !r.off));
@@ -310,11 +310,11 @@ impl App {
             for (i, p) in props.iter().enumerate() {
                 egui::Frame::new().fill(PANEL2).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(12, 8)).outer_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 0 }).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(RichText::new(&p.name).monospace().size(crate::theme::snap(12.0)).color(TEXT));
-                    ui.label(RichText::new(format!("{} · нових записів: {} · збіг {}%", transly_core::plural::plural(p.support as i64, ["рядок", "рядки", "рядків"]), p.new_terms.len(), (p.confidence * 100.0).round() as i64)).size(crate::theme::snap(11.5)).color(MUTE));
+                    ui.label(RichText::new(&p.name).monospace().size(crate::theme::snap(12.5)).color(TEXT));
+                    ui.label(RichText::new(format!("{} · нових записів: {} · збіг {}%", transly_core::plural::plural(p.support as i64, ["рядок", "рядки", "рядків"]), p.new_terms.len(), (p.confidence * 100.0).round() as i64)).size(crate::theme::snap(11.0)).color(MUTE));
                     if !p.new_terms.is_empty() {
                         let preview: Vec<String> = p.new_terms.iter().take(4).map(|t| format!("{} → {}", t.en, t.uk)).collect();
-                        ui.label(RichText::new(preview.join(" · ")).size(crate::theme::snap(11.5)).color(DIM));
+                        ui.label(RichText::new(preview.join(" · ")).size(crate::theme::snap(11.0)).color(DIM));
                     }
                     ui.horizontal_wrapped(|ui| {
                         if primary_button(ui, "Прийняти").on_hover_text("Прив’язує рядки до правила; текст перекладу не змінюється").clicked() {
@@ -333,7 +333,7 @@ impl App {
                 ui.add_space(8.0);
                 col_head(ui, "Складені переклади", Some(gen.len()));
                 for g in gen.iter().take(6) {
-                    ui.label(RichText::new(format!("{} → {}", g.key, g.text)).size(crate::theme::snap(11.5)).color(MUTE));
+                    ui.label(RichText::new(format!("{} → {}", g.key, g.text)).size(crate::theme::snap(11.0)).color(MUTE));
                 }
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -352,7 +352,7 @@ impl App {
                     let p = &dict.pairs[i];
                     ui.horizontal(|ui| {
                         ui.add_space(10.0);
-                        ui.label(RichText::new(format!("{} → {}", p.en, p.uk)).size(crate::theme::snap(12.0)).color(TEXT));
+                        ui.label(RichText::new(format!("{} → {}", p.en, p.uk)).size(crate::theme::snap(12.5)).color(TEXT));
                         ui.label(RichText::new(format!("{}", p.rows)).size(crate::theme::snap(11.0)).color(DIM));
                         if ui.add(egui::Button::new("Додати")).clicked() {
                             add_auto = Some((p.en.clone(), p.uk.clone(), p.alts.iter().map(|a| a.0.clone()).collect()));
@@ -369,7 +369,7 @@ impl App {
                 for x in cons {
                     ui.horizontal(|ui| {
                         ui.add_space(10.0);
-                        ui.label(RichText::new(format!("{} → {}", x.en, x.uk)).size(crate::theme::snap(12.0)).color(TEXT));
+                        ui.label(RichText::new(format!("{} → {}", x.en, x.uk)).size(crate::theme::snap(12.5)).color(TEXT));
                         if ui.add(egui::Button::new("Додати")).clicked() {
                             add_cons = Some((x.en.clone(), x.uk.clone()));
                         }
@@ -382,7 +382,7 @@ impl App {
                 ui.add_space(10.0);
                 col_head(ui, &format!("Де використовується: {sel}"), Some(d.rows.len()));
                 if d.rows.is_empty() {
-                    ui.label(RichText::new("Складених рядків із цим записом ще нема.").size(crate::theme::snap(11.5)).color(MUTE));
+                    ui.label(RichText::new("Складених рядків із цим записом ще нема.").size(crate::theme::snap(11.0)).color(MUTE));
                 }
                 for r in d.rows.iter().take(40) {
                     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
@@ -396,7 +396,7 @@ impl App {
                         transly_core::lex::LinkState::Detached => "від’єднаний",
                         transly_core::lex::LinkState::Locked => "заблокований",
                     };
-                    ui.painter().text(pos2(rect.left() + 14.0, rect.center().y), Align2::LEFT_CENTER, format!("{} · {}", r.key, state), ip(11.5), MUTE);
+                    ui.painter().text(pos2(rect.left() + 14.0, rect.center().y), Align2::LEFT_CENTER, format!("{} · {}", r.key, state), ip(11.0), MUTE);
                     if resp.clicked() {
                         let rr = vec![transly_core::groups::RowRef { file: r.file.clone(), key: r.key.clone() }];
                         self.message = self.st.show_rows(&format!("«{sel}»: де використовується"), &rr);
@@ -450,9 +450,9 @@ impl App {
                 }
                 if pv.plan.skipped.iter().any(|s| s.why != transly_core::lexsync::Why::Proofread || !pv.include_proofread) {
                     ui.add_space(6.0);
-                    ui.label(RichText::new("Не оновлюється").size(crate::theme::snap(11.5)).color(MUTE));
+                    ui.label(RichText::new("Не оновлюється").size(crate::theme::snap(11.0)).color(MUTE));
                     for s in pv.plan.skipped.iter().take(100) {
-                        ui.label(RichText::new(format!("{} · {} — {}{}", s.file, s.key, why_text(s.why), if s.would_be.is_empty() { String::new() } else { format!(" (було б: {})", s.would_be) })).size(crate::theme::snap(11.5)).color(DIM));
+                        ui.label(RichText::new(format!("{} · {} — {}{}", s.file, s.key, why_text(s.why), if s.would_be.is_empty() { String::new() } else { format!(" (було б: {})", s.would_be) })).size(crate::theme::snap(11.0)).color(DIM));
                     }
                 }
             });
@@ -567,7 +567,7 @@ impl App {
         let mut open = true;
         let (mut ok, mut cancel) = (false, false);
         dlg("Перевизначити складову").open(&mut open).collapsible(false).default_width(420.0).show(ctx, |ui| {
-            ui.label(RichText::new("Свій текст замість того, що дає запис глосарія. Решта рядка й далі оновлюється за глосарієм.").size(crate::theme::snap(12.0)).color(MUTE));
+            ui.label(RichText::new("Свій текст замість того, що дає запис глосарія. Решта рядка й далі оновлюється за глосарієм.").size(crate::theme::snap(12.5)).color(MUTE));
             ui.add_space(8.0);
             let te = ui.add(egui::TextEdit::singleline(&mut text).desired_width(f32::INFINITY).font(ip(14.0)));
             te.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Текст складової"));

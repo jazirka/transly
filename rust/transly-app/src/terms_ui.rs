@@ -189,7 +189,7 @@ impl App {
                 ui.add_space(6.0);
                 let field = |ui: &mut egui::Ui, label: &str, text: &mut String, focus: bool| {
                     ui.add_space(6.0);
-                    ui.label(RichText::new(label).font(ip(12.0)).color(MUTE));
+                    ui.label(RichText::new(label).font(ip(12.5)).color(MUTE));
                     ui.add_space(3.0);
                     let r = ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY).margin(vec2(8.0, 6.0)).font(ip(13.0)));
                     r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, label));
@@ -207,11 +207,11 @@ impl App {
                     let pick: Vec<String> = [2usize, 4, 8].iter().filter_map(|&i| forms.get(i).and_then(|c| c.first()).cloned()).collect();
                     if pick.len() == 3 {
                         ui.add_space(6.0);
-                        ui.label(RichText::new(format!("Форми розпізнаються самі: {}", pick.join(", "))).font(ip(12.0)).color(MUTE));
+                        ui.label(RichText::new(format!("Форми розпізнаються самі: {}", pick.join(", "))).font(ip(12.5)).color(MUTE));
                     }
                 }
                 let hint = if pop.uk.trim().is_empty() { "Введіть переклад" } else if pop.was.is_some() { "Поточний запис буде замінено" } else { "Переклад узято з виділення чи з вивчених пар" };
-                ui.label(RichText::new(hint).font(ip(12.0)).color(DIM));
+                ui.label(RichText::new(hint).font(ip(12.5)).color(DIM));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -289,7 +289,7 @@ impl App {
                 if let Some(alt) = term.alt.as_ref().filter(|a| !a.is_empty()) {
                     meta += &format!(" · також: {}", alt.join(", "));
                 }
-                ui.label(RichText::new(meta).font(ip(12.0)).color(MUTE));
+                ui.label(RichText::new(meta).font(ip(12.5)).color(MUTE));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
@@ -345,9 +345,9 @@ impl App {
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            ui.label(RichText::new("Терміни:").font(ip(12.0)).color(MUTE));
+            ui.label(RichText::new("Терміни:").font(ip(12.5)).color(MUTE));
             for (i, (en, uk)) in chips.iter().enumerate() {
-                let kg = ui.painter().layout_no_wrap(format!("Alt+{}", i + 1), mp(10.5), MUTE);
+                let kg = ui.painter().layout_no_wrap(format!("Alt+{}", i + 1), mp(11.0), MUTE);
                 let tg = ui.painter().layout_no_wrap(uk.clone(), ip(12.5), TEXT);
                 let (rect, resp) = ui.allocate_exact_size(vec2(8.0 + kg.size().x + 8.0 + tg.size().x + 10.0, 24.0), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Вставити «{uk}» (Alt+{})", i + 1)));

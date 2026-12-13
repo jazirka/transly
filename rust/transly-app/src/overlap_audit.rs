@@ -353,7 +353,7 @@ fn audit(sizes: &[(f32, f32, &str)], extended: bool) -> (BTreeSet<String>, usize
         h.state_mut().cell_focus = true;
         snap(&mut h, "правка клітинки", &mut found, &mut states);
         h.state_mut().cell_edit = None;
-        h.state_mut().row_menu = Some((egui::pos2(w / 2.0, hh / 2.0), 4, vec![4]));
+        h.state_mut().row_menu = Some((egui::pos2(w / 2.0, hh / 2.0), items, vec![4]));
         snap(&mut h, "меню рядка", &mut found, &mut states);
         h.state_mut().row_menu = None;
         // виділені рядки

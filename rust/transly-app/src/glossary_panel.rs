@@ -75,7 +75,7 @@ fn input_box(ui: &mut egui::Ui, text: &mut String, lines: usize, hint: &str, id:
 fn empty_state(ui: &mut egui::Ui, title: &str, sub: &str) {
     let area = ui.available_rect_before_wrap();
     ui.allocate_rect(area, Sense::hover());
-    let g = ui.painter().layout(sub.to_string(), ip(12.0), MUTE, (area.width() - 48.0).max(80.0));
+    let g = ui.painter().layout(sub.to_string(), ip(12.5), MUTE, (area.width() - 48.0).max(80.0));
     let c = area.center().x;
     ui.painter().text(pos2(c, area.top() + 40.0), Align2::CENTER_CENTER, title, ipw(14.0, 500), TEXT);
     let gw = g.size().x;
@@ -85,7 +85,7 @@ fn empty_state(ui: &mut egui::Ui, title: &str, sub: &str) {
 /// Проста картка списку (`.gt-card`): заголовок, за потреби примітка, рядок «позначка + підказка» і дії; повертає номер натиснутої дії.
 fn simple_card(ui: &mut egui::Ui, id: (&str, usize), head: &str, note: Option<&str>, tag: &str, hint: &str, acts: &[&str]) -> Option<usize> {
     let w = ui.available_width();
-    let note_g = note.map(|n| ui.painter().layout(n.to_string(), ip(12.0), MUTE, w - 22.0));
+    let note_g = note.map(|n| ui.painter().layout(n.to_string(), ip(12.5), MUTE, w - 22.0));
     let note_h = note_g.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
     let acts_h = if acts.is_empty() { 0.0 } else { 5.0 + 16.8 };
     let h = 8.0 + 17.5 + note_h + 4.0 + 22.0 + acts_h + 8.0;
@@ -103,17 +103,17 @@ fn simple_card(ui: &mut egui::Ui, id: (&str, usize), head: &str, note: Option<&s
         y += nh;
     }
     y += 4.0;
-    let g = ui.painter().layout_no_wrap(tag.to_string(), ip(12.0), accent_text());
+    let g = ui.painter().layout_no_wrap(tag.to_string(), ip(12.5), accent_text());
     let pill = Rect::from_min_size(pos2(x, y), vec2(g.size().x + 18.0, 22.0));
     ui.painter().rect(pill, CornerRadius::same(crate::theme::R1), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
     ui.painter().galley(pos2(pill.left() + 9.0, pill.center().y - g.size().y / 2.0), g, accent_text());
-    ui.painter().text(pos2(pill.right() + 8.0, y + 11.0), Align2::LEFT_CENTER, hint, ip(12.0), MUTE);
+    ui.painter().text(pos2(pill.right() + 8.0, y + 11.0), Align2::LEFT_CENTER, hint, ip(12.5), MUTE);
     let mut clicked = None;
     if !acts.is_empty() {
         y += 22.0 + 5.0;
         let mut lx = x;
         for (i, label) in acts.iter().enumerate() {
-            let g = ui.painter().layout_no_wrap((*label).to_string(), ip(12.0), MUTE);
+            let g = ui.painter().layout_no_wrap((*label).to_string(), ip(12.5), MUTE);
             let r = Rect::from_min_size(pos2(lx, y), vec2(g.size().x, 16.8));
             let resp = ui.interact(r, ui.id().with((id.0, id.1, i)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{label}: {head}")));
@@ -187,8 +187,8 @@ impl App {
                 if !allowed(i) {
                     return 0.0;
                 }
-                let tw = ui.painter().layout_no_wrap((*label).to_string(), ip(12.0), TEXT).size().x;
-                let nw = n.map_or(0.0, |n| 6.0 + ui.painter().layout_no_wrap(n.to_string(), mp(12.0), TEXT).size().x);
+                let tw = ui.painter().layout_no_wrap((*label).to_string(), ip(12.5), TEXT).size().x;
+                let nw = n.map_or(0.0, |n| 6.0 + ui.painter().layout_no_wrap(n.to_string(), mp(12.5), TEXT).size().x);
                 20.0 + tw + nw
             })
             .collect();
@@ -219,11 +219,11 @@ impl App {
             let (cfill, cring) = self.chosen(Pane::Glossary);
             let (fill, ring, ink) = if on { (cfill, cring, Color32::WHITE) } else { (if resp.hovered() { BTN_HOVER } else { BTN }, LINE, TEXT) };
             ui.painter().rect(r, CornerRadius::same(12), fill, Stroke::new(1.0_f32, ring), StrokeKind::Inside);
-            let g = ui.painter().layout_no_wrap(CHIPS[i].to_string(), ip(12.0), ink);
+            let g = ui.painter().layout_no_wrap(CHIPS[i].to_string(), ip(12.5), ink);
             let gw = g.size().x;
             ui.painter().galley(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g, ink);
             if let Some(n) = counts[i] {
-                ui.painter().text(pos2(r.left() + 10.0 + gw + 6.0, r.center().y), Align2::LEFT_CENTER, n.to_string(), mp(12.0), ink);
+                ui.painter().text(pos2(r.left() + 10.0 + gw + 6.0, r.center().y), Align2::LEFT_CENTER, n.to_string(), mp(12.5), ink);
             }
             resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("Вид записів: {}", CHIPS[i])));
             if resp.clicked() {
@@ -258,7 +258,7 @@ impl App {
             format!("{}{}", transly_core::plural::plural(pool.len() as i64, ["запис", "записи", "записів"]), if q.is_empty() { String::new() } else { format!(" · знайдено {}", found.len()) })
         };
         let (bar, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
-        ui.painter().text(pos2(bar.left() + 8.0, bar.center().y), Align2::LEFT_CENTER, note, ip(12.0), MUTE);
+        ui.painter().text(pos2(bar.left() + 8.0, bar.center().y), Align2::LEFT_CENTER, note, ip(12.5), MUTE);
         let add = Rect::from_min_size(pos2(bar.right() - 8.0 - 88.0, bar.top()), vec2(88.0, 28.0));
         let aresp = ui.interact(add, ui.id().with("gl-new"), Sense::click());
         ui.painter().rect_filled(add, CornerRadius::same(8), if aresp.hovered() { accent_hover() } else { accent_solid() });
@@ -294,7 +294,7 @@ impl App {
                         }
                     }
                     if groups_total > SHOWN {
-                        ui.label(RichText::new(format!("Показано {SHOWN} із {groups_total}. Уточніть пошук.")).size(crate::theme::snap(12.0)).color(MUTE));
+                        ui.label(RichText::new(format!("Показано {SHOWN} із {groups_total}. Уточніть пошук.")).size(crate::theme::snap(12.5)).color(MUTE));
                     }
                 });
             });
@@ -372,7 +372,7 @@ impl App {
                     }
                 }
                 for (shown_n, t) in found.iter().take(SHOWN).enumerate() {
-                    let note_g = t.note.as_deref().filter(|n| !n.is_empty()).map(|n| ui.painter().layout(n.to_string(), ip(12.0), MUTE, ui.available_width() - 22.0));
+                    let note_g = t.note.as_deref().filter(|n| !n.is_empty()).map(|n| ui.painter().layout(n.to_string(), ip(12.5), MUTE, ui.available_width() - 22.0));
                     let note_h = note_g.as_ref().map_or(0.0, |g| 4.0 + g.size().y);
                     let (card, _) = ui.allocate_exact_size(vec2(ui.available_width(), 81.3 + note_h), Sense::hover());
                     ui.painter().rect(card, CornerRadius::same(8), over_color(BG, Color32::WHITE, 0.02), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
@@ -394,7 +394,7 @@ impl App {
                         transly_core::strands::StrandKind::Phrase => "фраза",
                         transly_core::strands::StrandKind::Construction => "конструкція",
                     };
-                    let g = ui.painter().layout_no_wrap(kind.to_string(), ip(12.0), accent_text());
+                    let g = ui.painter().layout_no_wrap(kind.to_string(), ip(12.5), accent_text());
                     let pill = Rect::from_min_size(pos2(x, my), vec2(g.size().x + 18.0, 22.0));
                     ui.painter().rect(pill, CornerRadius::same(crate::theme::R1), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
                     ui.painter().galley(pos2(pill.left() + 9.0, pill.center().y - g.size().y / 2.0), g, accent_text());
@@ -405,20 +405,20 @@ impl App {
                         }
                         let line = self.st.usage_line(t);
                         if !line.is_empty() {
-                            let g = ui.painter().layout_no_wrap(line, ip(12.0), MUTE);
+                            let g = ui.painter().layout_no_wrap(line, ip(12.5), MUTE);
                             ui.painter().galley(pos2(mx, my + 11.0 - g.size().y / 2.0), g.clone(), MUTE);
                             mx += g.size().x + 8.0;
                         }
                     }
                     if let Some(k) = t.kind.as_deref().filter(|k| !k.is_empty()) {
-                        let g = ui.painter().layout_no_wrap(k.to_string(), ip(12.0), MUTE);
+                        let g = ui.painter().layout_no_wrap(k.to_string(), ip(12.5), MUTE);
                         let kr = Rect::from_min_size(pos2(mx, my + 2.5), vec2(g.size().x + 16.0, 17.0));
                         ui.painter().rect(kr, CornerRadius::same(crate::theme::R2), Color32::from_rgb(0x2a, 0x2c, 0x31), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
                         ui.painter().galley(pos2(kr.left() + 8.0, kr.center().y - g.size().y / 2.0), g, MUTE);
                         mx += kr.width() + 8.0;
                     }
                     if t.qa == Some(false) {
-                        let g = ui.painter().layout_no_wrap("лише підказка, без QA".to_string(), ip(12.0), DIM);
+                        let g = ui.painter().layout_no_wrap("лише підказка, без QA".to_string(), ip(12.5), DIM);
                         ui.painter().galley(pos2(mx, my + 11.0 - g.size().y / 2.0), g.clone(), DIM);
                         mx += g.size().x + 8.0;
                     } else {
@@ -428,7 +428,7 @@ impl App {
                         mx += 21.4 + 8.0;
                     }
                     if let Some(alt) = t.alt.as_ref().filter(|a| !a.is_empty()) {
-                        clip.text(pos2(mx, my + 11.0), Align2::LEFT_CENTER, format!("також: {}", alt.join("; ")), ip(12.0), MUTE);
+                        clip.text(pos2(mx, my + 11.0), Align2::LEFT_CENTER, format!("також: {}", alt.join("; ")), ip(12.5), MUTE);
                     }
                     let mut ay = my + 22.0;
                     if let Some(g) = note_g {
@@ -443,7 +443,7 @@ impl App {
                     let mut lx = x;
                     for (kind, label) in [(0u8, "Змінити"), (1, if confirm { "Справді видалити?" } else { "Видалити" })] {
                         let danger = kind == 1 && confirm;
-                        let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), if danger { BAD } else { MUTE });
+                        let g = ui.painter().layout_no_wrap(label.to_string(), ip(12.5), if danger { BAD } else { MUTE });
                         let r = Rect::from_min_size(pos2(lx, ay), vec2(g.size().x, 16.8));
                         let resp = ui.interact(r, ui.id().with(("gl-act", &t.en, kind)), Sense::click());
                         ui.painter().galley(pos2(r.left(), r.top()), g, if danger { BAD } else if resp.hovered() { TEXT } else { MUTE });
@@ -459,7 +459,7 @@ impl App {
                     }
                 }
                 if found.len() > SHOWN {
-                    ui.label(RichText::new(format!("Показано {SHOWN} із {}. Уточніть пошук.", found.len())).size(crate::theme::snap(12.0)).color(MUTE));
+                    ui.label(RichText::new(format!("Показано {SHOWN} із {}. Уточніть пошук.", found.len())).size(crate::theme::snap(12.5)).color(MUTE));
                 }
             });
         });
@@ -522,7 +522,7 @@ impl App {
                 ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
                 if !self.auto_added.is_empty() {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Додано записів у глосарій: {}", self.auto_added.len())).size(crate::theme::snap(12.0)).color(MUTE));
+                        ui.label(RichText::new(format!("Додано записів у глосарій: {}", self.auto_added.len())).size(crate::theme::snap(12.5)).color(MUTE));
                         if button28(ui, "Скасувати", false).clicked() {
                             act = Some(Act::Undo);
                         }
@@ -559,7 +559,7 @@ impl App {
                     }
                 }
                 if idx.len() > SHOWN {
-                    ui.label(RichText::new(format!("Показано {SHOWN} із {}.", idx.len())).size(crate::theme::snap(12.0)).color(MUTE));
+                    ui.label(RichText::new(format!("Показано {SHOWN} із {}.", idx.len())).size(crate::theme::snap(12.5)).color(MUTE));
                 }
             });
         });
@@ -611,7 +611,7 @@ impl App {
             ui.painter().galley(pos2(tr.left(), tr.center().y - g.size().y / 2.0), g, MUTE);
             let field = |ui: &mut egui::Ui, label: &str, text: &mut String, lines: usize, hint: &str, id: &str| {
                 let (lr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.8), Sense::hover());
-                ui.painter().text(pos2(lr.left(), lr.center().y), Align2::LEFT_CENTER, label, ip(12.0), MUTE);
+                ui.painter().text(pos2(lr.left(), lr.center().y), Align2::LEFT_CENTER, label, ip(12.5), MUTE);
                 ui.add_space(3.0);
                 input_box(ui, text, lines, hint, id);
             };

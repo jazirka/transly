@@ -282,6 +282,8 @@ pub fn apply_style(ctx: &egui::Context) {
     let mut st = (*ctx.style()).clone();
     st.spacing.item_spacing = egui::vec2(8.0, 6.0);
     st.spacing.button_padding = egui::vec2(11.0, 4.0);
+    // усі кнопки (звичайні, головні, тихі) мають однакову висоту 28; у меню — 32 (там свої рядки)
+    st.spacing.interact_size.y = 28.0;
     st.text_styles.insert(TextStyle::Body, FontId::new(12.5, FontFamily::Proportional));
     st.text_styles.insert(TextStyle::Button, FontId::new(12.5, FontFamily::Proportional));
     st.text_styles.insert(TextStyle::Small, FontId::new(11.0, FontFamily::Proportional));

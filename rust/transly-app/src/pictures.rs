@@ -554,15 +554,21 @@ impl App {
         // поле не активне: оригінал «як у грі» (шрифт гри, кольори, піктограми); щойно вказівник над ним чи фокус — звичайний текст із кодами
         let game = if raw { None } else { self.game_field_job(&ui.ctx().clone(), text, size) };
         let mut buf: &str = &shown;
+        let game_w = self.game_text_width(size);
         let mut layouter = |ui: &egui::Ui, _t: &str, wrap: f32| {
             let mut job = match &game {
                 Some((j, _)) => j.clone(),
                 None => source_job_sized(&shown, &shown_marks, size, line_height),
             };
-            job.wrap.max_width = wrap;
+            // у грі рядки ламаються по ширині вікна повідомлень, а не поля
+            job.wrap.max_width = if game.is_some() { wrap.min(game_w) } else { wrap };
             ui.fonts(|f| f.layout_job(job))
         };
+        let decor = game.as_ref().map(|_| crate::gameview::reserve_decor(ui.painter()));
         let out = egui::TextEdit::multiline(&mut buf).id(id.with("edit")).frame(false).margin(egui::Margin::ZERO).desired_width(f32::INFINITY).desired_rows(1).font(FontId::proportional(size)).layouter(&mut layouter).show(ui);
+        if let Some(d) = &decor {
+            crate::gameview::finish_decor(ui.painter(), d, &out.galley, out.galley_pos, size, game_w, None);
+        }
         paint_icon_slots(ui.painter(), &out.galley, out.galley_pos, game.as_ref().map_or(&view.slots[..], |(_, s)| &s[..]));
         // доступна назва поля — сам текст оригіналу (так його знаходять читачі екрана й тести)
         out.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, text));

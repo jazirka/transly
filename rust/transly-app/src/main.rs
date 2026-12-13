@@ -236,6 +236,8 @@ struct App {
     rows_scroll_to: Option<bool>,
     /// Тека гри, для якої вже встановлено її шрифт
     game_font_for: Option<std::path::PathBuf>,
+    /// Вікно гри з `Window.png` (None — ще не читалось; Some(None) — у грі його немає)
+    skin_cache: Option<Option<gameview::Skin>>,
     /// Прокрутку «до активного рядка» зроблено жестом: гортати плавно (а не стрибком)
     rows_anim_req: bool,
     /// Триває плавна прокрутка списку рядків: (звідки, куди, час початку)
@@ -506,7 +508,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, rows_anim_req: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, skin_cache: None, rows_anim_req: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1403,6 +1405,7 @@ impl App {
         // шрифт гри для «Як у грі»: ставиться один раз для кожної відкритої гри
         if self.game_font_for != self.st.dir {
             self.game_font_for = self.st.dir.clone();
+            self.skin_cache = None;
             theme::set_game_font(ctx, self.st.game_font().map(|(_, b)| b));
         }
         // рядок, з якого пішли, чи режим, який покинули: недіслане набране лишається чернеткою (поле нижче перезавантажиться зі збереженого)
@@ -7513,6 +7516,18 @@ mod ui_tests {
             }
         }
         icons.save(root.join("img").join("system").join("IconSet.png")).unwrap();
+        // `Window.png` для знімка: потрібна лише палітра кольорів тексту
+        let mut skin = image::RgbaImage::from_pixel(192, 192, image::Rgba([0, 0, 0, 0]));
+        for n in 0..32u32 {
+            let (cx, cy) = (96 + (n % 8) * 12, 144 + (n / 8) * 12);
+            let c = super::GAME_COLORS[n as usize];
+            for y in 0..12 {
+                for x in 0..12 {
+                    skin.put_pixel(cx + x, cy + y, image::Rgba([c.0, c.1, c.2, 255]));
+                }
+            }
+        }
+        skin.save(root.join("img").join("system").join("Window.png")).unwrap();
         let mut big = image::RgbaImage::from_pixel(96, 54, image::Rgba([40, 90, 160, 255]));
         for y in 20..54 {
             for x in 10..80 {

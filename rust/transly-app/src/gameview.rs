@@ -5,6 +5,19 @@
 use super::*;
 use transly_core::gender;
 
+/// Відступ тексту від краю вікна повідомлень RPG Maker (стала для будь-якого розміру шрифту).
+const WIN_PAD: f32 = 18.0;
+/// Рядок вікна гри відноситься до шрифту як 36 до 28.
+const LINE_RATIO: f32 = 36.0 / 28.0;
+/// Скільки рядків вміщає вікно повідомлень, коли в налаштуваннях перенесення рядків число не вказано.
+const DEFAULT_LINES: usize = 4;
+
+/// Кольори тексту `\C[n]`: гра бере їх із пікселів `img/system/Window.png`. Саме вікно гри не малюється.
+#[derive(Clone)]
+pub(crate) struct Skin {
+    colors: Vec<Color32>,
+}
+
 /// Через скільки секунд форма за родом змінюється на другу в режимі чергування.
 const FLIP_SECS: f64 = 2.5;
 
@@ -22,12 +35,14 @@ impl App {
         let mut job = LayoutJob::default();
         let mut slots: Vec<(usize, egui::TextureHandle)> = Vec::new();
         let (mut color, mut buf, mut count) = (Color32::WHITE, String::new(), 0usize);
-        let line_h = font.size * 1.5;
+        let line_h = font.size * LINE_RATIO;
+        let skin_colors = self.skin(ctx).map(|k| k.colors);
         // `\{` і `\}` міняють розмір шрифту кроками по 12 (у грі 28 → 16 → …): від 24 вниз, до 96 вгору; тут пропорційно розміру поля
-        let mut game_px: i32 = 28;
+        let base_px = self.game_window().1.round() as i32;
+        let mut game_px: i32 = base_px;
         let flush = |job: &mut LayoutJob, buf: &mut String, count: &mut usize, c: Color32, px: i32| {
             if !buf.is_empty() {
-                let fid = FontId { size: font.size * px as f32 / 28.0, family: font.family.clone() };
+                let fid = FontId { size: font.size * px as f32 / base_px as f32, family: font.family.clone() };
                 job.append(buf, 0.0, TextFormat { font_id: fid, color: c, line_height: Some(line_h), ..Default::default() });
                 *count += buf.chars().count();
                 buf.clear();
@@ -74,7 +89,11 @@ impl App {
                     match name.to_uppercase().as_str() {
                         "C" => {
                             flush(&mut job, &mut buf, &mut count, color, game_px);
-                            color = if n == 0 { Color32::WHITE } else { GAME_COLORS.get(n).map_or(Color32::WHITE, |(r, g, b)| Color32::from_rgb(*r, *g, *b)) };
+                            color = match &skin_colors {
+                                Some(c) => c.get(n).copied().unwrap_or(Color32::WHITE),
+                                None if n == 0 => Color32::WHITE,
+                                None => GAME_COLORS.get(n).map_or(Color32::WHITE, |(r, g, b)| Color32::from_rgb(*r, *g, *b)),
+                            };
                         }
                         "N" => match self.st.actor_name(n) {
                             Some(a) => buf.push_str(&a),
@@ -109,6 +128,30 @@ impl App {
         (t / FLIP_SECS) as u64 % 2 == 1
     }
 
+    /// Палітра кольорів тексту з `Window.png` (читається один раз на гру); `None`, коли картинки немає.
+    pub(crate) fn skin(&mut self, _ctx: &egui::Context) -> Option<Skin> {
+        if self.skin_cache.is_none() {
+            let loaded = self.st.game_image("img/system/Window.png").and_then(|b| image::load_from_memory_with_format(&b, image::ImageFormat::Png).ok()).map(|i| i.to_rgba8()).filter(|i| i.width() >= 192 && i.height() >= 192).map(|img| {
+                // `textColor(n)` бере піксель (96 + n%8·12 + 6, 144 + n/8·12 + 6)
+                let colors = (0..32u32)
+                    .map(|n| {
+                        let p = img.get_pixel(96 + (n % 8) * 12 + 6, 144 + (n / 8) * 12 + 6);
+                        Color32::from_rgb(p[0], p[1], p[2])
+                    })
+                    .collect();
+                Skin { colors }
+            });
+            self.skin_cache = Some(loaded);
+        }
+        self.skin_cache.clone().flatten()
+    }
+
+    /// Вікно повідомлень гри: (ширина, шрифт) у пікселях гри — з налаштувань перенесення рядків проєкту (типово 816 і 28 для RPG Maker MV).
+    pub(crate) fn game_window(&self) -> (f32, f32) {
+        let px = self.st.wrap_settings().px;
+        (px.width as f32, px.font as f32)
+    }
+
     /// Макет «як у грі» для поля: без перенесення (його задає поле) і з розрахованими місцями під піктограми. `None`, коли в тексті немає ні кодів, ні форм.
     pub(crate) fn game_field_job(&mut self, ctx: &egui::Context, text: &str, size: f32) -> Option<(egui::text::LayoutJob, Vec<(usize, egui::TextureHandle)>)> {
         if !needs_view(text) {
@@ -119,4 +162,58 @@ impl App {
         let female = self.preview_is_female(ctx);
         Some(self.game_layout(ctx, text, female, &font, space_w, f32::INFINITY))
     }
+}
+
+impl App {
+    /// Ширина тексту у вікні повідомлень гри для шрифту поля `size` (рядки ламаються саме тут).
+    pub(crate) fn game_text_width(&self, size: f32) -> f32 {
+        let (w, font) = self.game_window();
+        (w - 2.0 * WIN_PAD) * size / font
+    }
+
+    /// Скільки рядків вміщає вікно повідомлень гри.
+    pub(crate) fn game_lines(&self) -> usize {
+        match self.st.wrap_settings().max_lines {
+            n if n > 0 => n as usize,
+            _ => DEFAULT_LINES,
+        }
+    }
+}
+
+/// Місця в черзі фігур під обмежувачі й контур літер: резервуються ДО поля, заповнюються після (щоб лежати під текстом поля).
+pub(crate) struct GameDecor {
+    guides: egui::layers::ShapeIdx,
+    outline: egui::layers::ShapeIdx,
+}
+
+pub(crate) fn reserve_decor(painter: &egui::Painter) -> GameDecor {
+    GameDecor { guides: painter.add(egui::Shape::Noop), outline: painter.add(egui::Shape::Noop) }
+}
+
+/// Обмежувачі розміру вікна гри й контур літер. Права межа — де гра переломить рядок; нижня — де закінчується вікно (`lines` рядків):
+/// коли текст довший, нижня межа червоніє. `size` — шрифт поля, `text_w` — ширина тексту у вікні гри в пікселях поля.
+pub(crate) fn finish_decor(painter: &egui::Painter, d: &GameDecor, galley: &std::sync::Arc<egui::Galley>, pos: egui::Pos2, size: f32, text_w: f32, lines: Option<usize>) {
+    // нижня межа вікна малюється лише там, де для неї є місце (поле перекладу); у полі оригіналу — лише права межа
+    let lines_n = lines.unwrap_or(DEFAULT_LINES);
+    let line_h = size * LINE_RATIO;
+    let right = pos.x + text_w;
+    let bottom = pos.y + lines_n as f32 * line_h;
+    let over = lines.is_some() && galley.rows.len() > lines_n;
+    let top = pos.y - 4.0;
+    let ink = Color32::from_white_alpha(46);
+    let mut shapes: Vec<egui::Shape> = Vec::new();
+    // права межа: пунктир від верху тексту до нижньої межі (чи нижче, коли текст довший)
+    let low = if lines.is_some() { bottom.max(pos.y + galley.size().y) + 4.0 } else { pos.y + galley.size().y + 4.0 };
+    shapes.extend(egui::Shape::dashed_line(&[pos2(right + 2.0, top), pos2(right + 2.0, low)], Stroke::new(1.0_f32, ink), 3.0, 3.0));
+    // нижня межа вікна
+    if lines.is_some() {
+        let bottom_ink = if over { WARN.gamma_multiply(0.8) } else { ink };
+        shapes.extend(egui::Shape::dashed_line(&[pos2(pos.x - 2.0, bottom + 2.0), pos2(right + 2.0, bottom + 2.0)], Stroke::new(1.0_f32, bottom_ink), 3.0, 3.0));
+    }
+    painter.set(d.guides, egui::Shape::Vec(shapes));
+    // контур літер: чорний, напівпрозорий (у грі 4 px; тут пропорційно шрифту)
+    let r = (size / 28.0 * 2.0).max(0.8);
+    let dirs = [(-1.0_f32, 0.0_f32), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)];
+    let outline: Vec<egui::Shape> = dirs.iter().map(|(dx, dy)| egui::Shape::galley_with_override_text_color(pos + vec2(dx * r, dy * r), galley.clone(), Color32::from_black_alpha(128))).collect();
+    painter.set(d.outline, egui::Shape::Vec(outline));
 }

@@ -3948,6 +3948,7 @@ impl App {
                 let draft_snap = self.draft.clone();
                 let tr_view = if tr_raw || ghost.is_some() { crate::pictures::IconView::none(&draft_snap) } else { self.icon_view(ui.ctx(), &draft_snap, nbsp15) };
                 let game_tr = if tr_raw || ghost.is_some() { None } else { self.game_field_job(&ui.ctx().clone(), &draft_snap, 15.0) };
+                let (game_w15, game_lines) = (self.game_text_width(15.0), self.game_lines());
                 let out = frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let game = game_tr.clone();
@@ -3955,7 +3956,8 @@ impl App {
                         // поле не активне: рядок «як у грі» (шрифт, кольори, піктограми гри); активне — звичайний текст із кодами
                         if let (Some((job, _)), true) = (&game, text == draft_snap) {
                             let mut job = job.clone();
-                            job.wrap.max_width = wrap;
+                            // у грі рядки ламаються по ширині вікна повідомлень, а не поля
+                            job.wrap.max_width = wrap.min(game_w15);
                             return ui.fonts(|f| f.layout_job(job));
                         }
                         let shown = if !tr_view.is_empty() && text == draft_snap { tr_view.text.clone() } else { text.to_owned() };
@@ -3967,7 +3969,11 @@ impl App {
                     if let Some(g) = &ghost {
                         edit = edit.hint_text(RichText::new(&g.text).italics().font(ip(15.0)).color(GHOST_INK));
                     }
+                    let decor = game_tr.as_ref().map(|_| crate::gameview::reserve_decor(ui.painter()));
                     let teo = edit.show(ui);
+                    if let Some(d) = &decor {
+                        crate::gameview::finish_decor(ui.painter(), d, &teo.galley, teo.galley_pos, 15.0, game_w15, Some(game_lines));
+                    }
                     if let Some((_, slots)) = &game_tr {
                         crate::pictures::paint_icon_slots(ui.painter(), &teo.galley, teo.galley_pos, slots);
                     } else if !tr_view.is_empty() {

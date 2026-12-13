@@ -8494,6 +8494,9 @@ mod ui_tests {
             if k == 0 { img.save(out.join("full.png")).unwrap(); }
         }
         layout::set_pager_fade(56, 92);
+        h.run_steps(6);
+        let img = h.render().unwrap();
+        image::imageops::crop_imm(&img, 36, 715, 310, 60).to_image().save(out.join("corners.png")).unwrap();
     }
 
     /// «Не питати» під порадою QA ховає цю пораду в усіх рядках проєкту, а «Лишити так» — лише в цьому рядку.
@@ -9253,7 +9256,9 @@ mod ui_tests {
         assert!(!ys.is_empty(), "бігунок видно");
         let bottom = *ys.last().unwrap();
         assert!(bottom > 700, "бігунок унизу списку: {bottom}");
-        assert_eq!(*img.get_pixel(334, bottom - 4), *img.get_pixel(334, bottom - 12), "біля перемикача бігунок не затемнено");
+        // бігунок напівпрозорий і трохи просвічує тло, тож допуск у кілька відтінків; затемнення дало б різницю в десятки
+        let (a, b) = (img.get_pixel(334, bottom - 4), img.get_pixel(334, bottom - 12));
+        assert!((0..3).all(|c| (a[c] as i32 - b[c] as i32).abs() <= 6), "біля перемикача бігунок не затемнено: {a:?} проти {b:?}");
         let _ = std::fs::remove_dir_all(&base);
     }
 

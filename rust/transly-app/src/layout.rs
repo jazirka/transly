@@ -71,6 +71,34 @@ pub(crate) fn scroll_to_span(top: f32, bottom: f32, off: f32, vh: f32) -> Option
     })
 }
 
+/// Смуга затінення внизу списку: від прозорого до кольору тла, на всю ширину `area`; нижні кути заокруглені, як у картки (радіус усередині рамки).
+fn pager_fade_shape(area: Rect, fade_h: f32, fade_max: f32) -> egui::Shape {
+    let r = (CARD_R - 1) as f32;
+    let bottom = area.bottom();
+    let top = bottom - fade_h;
+    let mut ys: Vec<f32> = (0..=16).map(|k| top + fade_h * k as f32 / 16.0).collect();
+    // біля кутів — частіші рядки, щоб дуга вийшла гладенькою
+    ys.extend((1..=6).map(|k| bottom - r + r * k as f32 / 6.0));
+    ys.retain(|y| *y <= bottom + 0.01);
+    ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    ys.dedup_by(|a, b| (*a - *b).abs() < 0.05);
+    let mut mesh = egui::Mesh::default();
+    for y in &ys {
+        let t = ((y - top) / fade_h).clamp(0.0, 1.0);
+        let a = t * t * (3.0 - 2.0 * t) * fade_max;
+        let col = Color32::from_rgba_unmultiplied(BG.r(), BG.g(), BG.b(), (a * 255.0) as u8);
+        let inset = if *y > bottom - r { r - (r * r - (y - (bottom - r)).powi(2)).max(0.0).sqrt() } else { 0.0 };
+        mesh.colored_vertex(pos2(area.left() + inset, *y), col);
+        mesh.colored_vertex(pos2(area.right() - inset, *y), col);
+    }
+    for k in 0..ys.len() as u32 - 1 {
+        let i = k * 2;
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i + 1, i + 3, i + 2);
+    }
+    egui::Shape::mesh(mesh)
+}
+
 /// Затінення біля перемикача сторінок: (висота в px, найбільша непрозорість 0..1). Для знімків-порівнянь його можна підмінити.
 static PAGER_FADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new((56u64 << 32) | 92);
 
@@ -3384,6 +3412,12 @@ impl App {
         // рядки йдуть до самого низу картки й м'яко розчиняються під перемикачем (затінення), а не обриваються над окремою смужкою
         let list_rect = area;
         let mut lui = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
+        // м'яке затінення біля перемикача: (висота, найтемніше — частка кольору тла); 0 — нічого. Малюється під бігунком (патч egui кладе його перед смугою),
+        // на всю ширину картки й по її заокруглених нижніх кутах, не заходячи на сіру рамку
+        let (fade_h, fade_max) = pager_fade();
+        let fade_id = lui.make_persistent_id(egui::Id::new(("rowcards", self.focus))).with("transly-under-bar");
+        let fade_shape = if pages > 1 && fade_h > 0.0 { pager_fade_shape(area, fade_h, fade_max) } else { egui::Shape::Noop };
+        ui.ctx().data_mut(|d| d.insert_temp(fade_id, fade_shape));
         let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]).drag_to_scroll(false);
         // запит «показати активний рядок» знімається один раз; зсув рахується за тим, як влаштований список (щільний чи повні картки)
         let want_scroll = self.rows_scroll_to.take().unwrap_or(false);
@@ -3505,30 +3539,6 @@ impl App {
             return; // як у старому: одну сторінку без перемикача
         }
         let page = cur_pos.map_or(0, |p| p / 50) + 1;
-        // м'яке затінення біля перемикача: (висота, найтемніше у відсотках кольору картки); 0 — нічого. Значення обирає власник за знімками
-        let (fade_h, fade_max) = pager_fade();
-        // затінення не заходить на смугу прокручування: бігунок лишається чистим
-        let fade_right = if right_gap > 6.0 { list_rect.right() - right_gap } else { fade_out.inner_rect.right() };
-        if fade_h > 0.0 {
-            let (y0, y1) = (list_rect.bottom() - fade_h, list_rect.bottom());
-            let mut mesh = egui::Mesh::default();
-            let steps = 10;
-            for k in 0..=steps {
-                let t = k as f32 / steps as f32;
-                // плавний вхід: затінення починається непомітно
-                let a = t * t * (3.0 - 2.0 * t) * fade_max;
-                let col = Color32::from_rgba_unmultiplied(BG.r(), BG.g(), BG.b(), (a * 255.0) as u8);
-                let y = y0 + (y1 - y0) * t;
-                mesh.colored_vertex(pos2(area.left() + 4.0, y), col);
-                mesh.colored_vertex(pos2(fade_right, y), col);
-            }
-            for k in 0..steps as u32 {
-                let i = k * 2;
-                mesh.add_triangle(i, i + 1, i + 2);
-                mesh.add_triangle(i + 1, i + 3, i + 2);
-            }
-            ui.painter().add(egui::Shape::mesh(mesh));
-        }
         let (page, pages) = (page as i64, pages as i64);
         let cy = area.bottom() - pager_h / 2.0;
         // таблетка «‹ 13 / 14 ›» посередині знизу

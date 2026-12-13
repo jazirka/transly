@@ -1266,6 +1266,13 @@ impl Prepared {
                         .gamma_multiply(background_opacity),
                 ));
 
+                // TRANSLY-PATCH: програма може покласти фігуру (затінення внизу списку), яка має лежати над рядками, але під бігунком
+                if d == 1 {
+                    if let Some(shape) = ui.ctx().data(|dd| dd.get_temp::<epaint::Shape>(id.with("transly-under-bar"))) {
+                        ui.painter().add(shape);
+                    }
+                }
+
                 // TRANSLY-PATCH: три риски-«ручка» на розгорнутому бігунку — це ВИРІЗИ (проміжки між частинами бігунка), крізь які видно фон. Чим далі видима частина від «активного» відрізка
                 // (його програма кладе в `id.with("transly-grip-active")` як (початок, кінець) у координатах вмісту), тим далі риски одна від одної; а коли він на екрані — докупи.
                 let handle_fill = handle_color.gamma_multiply(handle_opacity);

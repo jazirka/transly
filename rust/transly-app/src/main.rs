@@ -5621,6 +5621,37 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
     }
 
+    /// `\}` зменшує шрифт (28 → 16), `\{` повертає; піктограма, якої немає в грі (прозорий «відступ»), лишає порожнє місце, а не код.
+    #[test]
+    fn font_steps_and_blank_icons_follow_the_game_window() {
+        let data = game("gamesteps");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let ctx = egui::Context::default();
+        let font = FontId::proportional(14.0);
+        let (job, slots) = app.game_layout(&ctx, r"\>\i[1005]\}ОЗОРЕЦЬ\{\< «Та ніхто»", false, &font, 4.0, 300.0);
+        assert!(slots.is_empty(), "картинки немає — слот не малюється");
+        assert!(!job.text.contains("\\i"), "код піктограми не показується");
+        let sizes: Vec<f32> = job.sections.iter().map(|s| s.format.font_id.size).collect();
+        assert!(sizes.len() >= 3, "{sizes:?}");
+        assert!(sizes[0] < 14.0 || sizes[1] < 14.0, "ім'я після скорочення дрібніше: {sizes:?}");
+        assert!((sizes[sizes.len() - 1] - 14.0).abs() < 0.01, "після збільшення знову звичайний розмір: {sizes:?}");
+        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+    }
+
+    /// Рядок із «підписом» (`\>…\<` і перенос після нього) показується одним абзацом: цитата йде в тому ж рядку, що й ім'я.
+    #[test]
+    fn a_line_break_after_the_name_tag_keeps_the_quote_on_the_same_line() {
+        let data = game("nametag");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let ctx = egui::Context::default();
+        let font = FontId::proportional(14.0);
+        let (job, _) = app.game_layout(&ctx, "\\>\\}ОЗОРЕЦЬ\\{\\<\n«Та ніхто»\nдругий рядок", false, &font, 4.0, 300.0);
+        assert_eq!(job.text, "ОЗОРЕЦЬ «Та ніхто»\nдругий рядок", "після підпису перенос стає пробілом, решта переносів лишаються");
+        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+    }
+
     /// Поле показує «як у грі» лише тоді, коли в тексті є коди чи форми за родом.
     #[test]
     fn only_texts_with_codes_or_gender_forms_get_the_game_look() {
@@ -10229,7 +10260,7 @@ mod ui_tests {
             }
         }
         icons.save(root.join("img").join("system").join("IconSet.png")).unwrap();
-        let lines = ["You \\c[2]find the key\\c[0] \\i[73] in the box", "Another line"];
+        let lines = ["\\>\\i[73]\\}ANITOR\\{\\<\n\"No one expects you to! You are a stupid fucking human after \nall!\"", "Another line"];
         let mut list: Vec<serde_json::Value> = Vec::new();
         for t in lines {
             list.push(serde_json::json!({"code":101,"indent":0,"parameters":["",0,0,2,""]}));
@@ -10242,7 +10273,7 @@ mod ui_tests {
         app.st.open_game(&root).unwrap();
         app.st.file = Some(0);
         app.st.row = Some(1);
-        app.draft = "Ви \\c[2]знаходите ключ\\c[0] \\i[73] у скрині, і я \\SEX[пішов|пішла] далі".into();
+        app.draft = "\\>\\i[1005]\\}ОЗОРЕЦЬ\\{\\<\n«Та ніхто й не чекає, що ти зрозумієш! Зрештою ти тупа йобана людина!»".into();
         app.dr = Some((0, 1));
         app.draft_for = Some((0, 1));
         app.focus = true;

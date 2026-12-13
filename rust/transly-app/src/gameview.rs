@@ -23,9 +23,12 @@ impl App {
         let mut slots: Vec<(usize, egui::TextureHandle)> = Vec::new();
         let (mut color, mut buf, mut count) = (Color32::WHITE, String::new(), 0usize);
         let line_h = font.size * 1.5;
-        let flush = |job: &mut LayoutJob, buf: &mut String, count: &mut usize, c: Color32| {
+        // `\{` і `\}` міняють розмір шрифту кроками по 12 (у грі 28 → 16 → …): від 24 вниз, до 96 вгору; тут пропорційно розміру поля
+        let mut game_px: i32 = 28;
+        let flush = |job: &mut LayoutJob, buf: &mut String, count: &mut usize, c: Color32, px: i32| {
             if !buf.is_empty() {
-                job.append(buf, 0.0, TextFormat { font_id: font.clone(), color: c, line_height: Some(line_h), ..Default::default() });
+                let fid = FontId { size: font.size * px as f32 / 28.0, family: font.family.clone() };
+                job.append(buf, 0.0, TextFormat { font_id: fid, color: c, line_height: Some(line_h), ..Default::default() });
                 *count += buf.chars().count();
                 buf.clear();
             }
@@ -43,8 +46,23 @@ impl App {
                 i += 2;
                 continue;
             }
-            if chars.get(i + 1).is_some_and(|c| "{}.|!><^$".contains(*c)) {
+            if let Some(c @ ('{' | '}')) = chars.get(i + 1).copied() {
+                flush(&mut job, &mut buf, &mut count, color, game_px);
+                if c == '{' && game_px <= 96 {
+                    game_px += 12;
+                } else if c == '}' && game_px > 24 {
+                    game_px -= 12;
+                }
                 i += 2;
+                continue;
+            }
+            if chars.get(i + 1).is_some_and(|c| ".|!><^$".contains(*c)) {
+                // після `\<` (кінець «підпису» з іменем, як `\>\i[73]\}ІМ'Я\{\<`) перенос рядка в цій грі не ламає рядок: текст іде далі в тому ж рядку
+                let soft = chars[i + 1] == '<' && matches!(chars.get(i + 2), Some('\n'));
+                i += if soft { 3 } else { 2 };
+                if soft {
+                    buf.push(' ');
+                }
                 continue;
             }
             let name: String = chars[i + 1..].iter().take_while(|c| c.is_ascii_alphabetic()).collect();
@@ -55,21 +73,21 @@ impl App {
                     let raw: String = chars[i..=after + end].iter().collect();
                     match name.to_uppercase().as_str() {
                         "C" => {
-                            flush(&mut job, &mut buf, &mut count, color);
+                            flush(&mut job, &mut buf, &mut count, color, game_px);
                             color = if n == 0 { Color32::WHITE } else { GAME_COLORS.get(n).map_or(Color32::WHITE, |(r, g, b)| Color32::from_rgb(*r, *g, *b)) };
                         }
                         "N" => match self.st.actor_name(n) {
                             Some(a) => buf.push_str(&a),
                             None => buf.push_str(&raw),
                         },
-                        "I" => match self.icon16(ctx, n) {
-                            Some(tex) => {
-                                flush(&mut job, &mut buf, &mut count, color);
+                        "I" => {
+                            // піктограма гри; якої немає (чи вона прозора, як «відступ» 1005), лишає порожнє місце — так вона виглядає й у грі
+                            flush(&mut job, &mut buf, &mut count, color, game_px);
+                            if let Some(tex) = self.icon16(ctx, n) {
                                 slots.push((count, tex));
-                                buf.extend(std::iter::repeat_n('\u{a0}', nbsp_count));
                             }
-                            None => buf.push_str(&raw),
-                        },
+                            buf.extend(std::iter::repeat_n('\u{a0}', nbsp_count));
+                        }
                         _ => buf.push_str(&raw),
                     }
                     i = after + end + 1;
@@ -79,7 +97,7 @@ impl App {
             buf.push('\\');
             i += 1;
         }
-        flush(&mut job, &mut buf, &mut count, color);
+        flush(&mut job, &mut buf, &mut count, color, game_px);
         job.wrap.max_width = wrap;
         (job, slots)
     }

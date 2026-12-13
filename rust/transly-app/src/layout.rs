@@ -244,6 +244,34 @@ pub(crate) fn group_chip(ui: &mut egui::Ui, id: egui::Id, right_mid: egui::Pos2,
     resp.on_hover_text(tip).clicked()
 }
 
+/// Мала позначка повторів «×N ▾» під номером рядка в списку: лише текст кольору теми, при наведенні — тло. Клік розгортає чи згортає групу.
+pub(crate) fn group_mini(ui: &mut egui::Ui, id: egui::Id, center: egui::Pos2, g: &state::SameGroup, tip: &str) -> bool {
+    let r = Rect::from_center_size(center, vec2(38.0, 18.0));
+    let resp = ui.interact(r, id, Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Повтори: {} — {}", g.n, if g.open { "згорнути" } else { "розгорнути" })));
+    if resp.hovered() {
+        ui.painter().rect_filled(r, CornerRadius::same(5), BTN_HOVER);
+    }
+    let tg = ui.painter().layout_no_wrap(format!("×{}", g.n), ipw(11.0, 600), accent_text());
+    let w = tg.size().x + 3.0 + 7.0;
+    let x0 = center.x - w / 2.0;
+    ui.painter().galley(pos2(x0, center.y - tg.size().y / 2.0), tg.clone(), accent_text());
+    icons::paint_rot(ui, Rect::from_center_size(pos2(x0 + tg.size().x + 3.0 + 3.5, center.y), vec2(7.0, 7.0)), "chev", accent_text(), if g.open { 0.0 } else { -std::f32::consts::FRAC_PI_2 });
+    resp.on_hover_text(tip).clicked()
+}
+
+/// З'єднувач групи зліва (під позначкою «×N»): лінія вниз через рядки групи, в останнього рядка завертає праворуч до тексту.
+pub(crate) fn group_link_left(ui: &egui::Ui, cx: f32, rect: Rect, chip_bottom: Option<f32>, last: bool) {
+    let st = Stroke::new(1.5_f32, accent_ring());
+    let top = chip_bottom.unwrap_or(rect.top());
+    if last && chip_bottom.is_none() {
+        ui.painter().line_segment([pos2(cx, top), pos2(cx, rect.center().y)], st);
+        ui.painter().line_segment([pos2(cx, rect.center().y), pos2(cx + 8.0, rect.center().y)], st);
+    } else {
+        ui.painter().line_segment([pos2(cx, top), pos2(cx, rect.bottom())], st);
+    }
+}
+
 /// Ширина капсули повторів у списку (та сама, що малює `group_chip`).
 pub(crate) fn group_chip_w(ui: &egui::Ui, g: &state::SameGroup) -> f32 {
     repeats_pill_w(ui, g.n)
@@ -3227,12 +3255,14 @@ impl App {
         let sel = self.st.row == Some(r);
         let (src, tgt, st) = self.st.row_view(f, r);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, sel, format!("{src} — {tgt}")));
+        // ліва колонка: номер, під ним «×N» (повтори); крапка стану — праворуч угорі
+        let ncx = card.left() + 19.0;
         if let Some(g) = gi.filter(|g| g.open && g.n > 1) {
-            let cx = card.right() - 8.0 - group_chip_w(ui, &g) / 2.0;
+            let lx = if child { card.left() + 2.0 } else { ncx };
             if child {
-                group_link(ui, cx, rect, None, self.group_last(f, r, &g));
+                group_link_left(ui, lx, rect, None, self.group_last(f, r, &g));
             } else if g.head == r {
-                group_link(ui, cx, rect, Some(card.top() + 31.0 + 11.0), false);
+                group_link_left(ui, lx, rect, Some(card.top() + 15.4 + 20.0 + 9.0), false);
             }
         }
         if sel {
@@ -3243,47 +3273,44 @@ impl App {
             ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
         }
         self.paint_list_checked(ui, f, r, card);
-        let seen = |_y: f32| true;
-        let tx = card.left() + 30.0;
+        let tx = card.left() + 38.0;
         let top = card.top() + 7.0 + 8.4;
-        // крапка стану: верхній лівий кут (8; 11) від картки, розмір 10, а «вичитано» — 12
-        let dot_c = if st == RowStatus::Approved && !bad_rows.contains_key(&r) { pos2(card.left() + 14.0, card.top() + 17.0) } else { pos2(card.left() + 13.0, card.top() + 16.0) };
-        if seen(dot_c.y) {
-            paint_state(ui, dot_c, st, bad_rows.get(&r).copied());
+        paint_state(ui, pos2(card.right() - 14.0, top), st, bad_rows.get(&r).copied());
+        let ng = ui.painter().layout_no_wrap(format!("{}", r + 1), ip(12.0), MUTE);
+        ui.painter().galley(pos2(ncx - ng.size().x / 2.0, top - ng.size().y / 2.0), ng, MUTE);
+        let kind = ui.painter().layout_no_wrap(self.st.kind_label(f, r).to_string(), ipw(12.5, 500), accent_text());
+        let kind_end = tx + kind.size().x;
+        ui.painter().galley(pos2(tx, top - kind.size().y / 2.0), kind, accent_text());
+        // ключ праворуч скорочується «…» або зникає, коли в вузькій панелі не лишається місця поруч із назвою
+        let room = card.right() - 30.0 - (kind_end + 12.0);
+        if room >= 28.0 {
+            let key = crate::fit_font(ui, &short_key(&self.st.key_of(f, r)), room, mp(12.5));
+            ui.painter().text(pos2(card.right() - 30.0, top), Align2::RIGHT_CENTER, key, mp(12.5), MUTE);
         }
-        let num = format!("{}", r + 1);
-        let ng = ui.painter().layout_no_wrap(num, ip(12.5), MUTE);
-        let nw = ng.size().x;
-        if seen(top) {
-            ui.painter().galley(pos2(tx, top - ng.size().y / 2.0), ng, MUTE);
-            let kind = ui.painter().layout_no_wrap(self.st.kind_label(f, r).to_string(), ipw(12.5, 500), accent_text());
-            let kind_end = tx + nw + 8.0 + kind.size().x;
-            ui.painter().galley(pos2(tx + nw + 8.0, top - kind.size().y / 2.0), kind, accent_text());
-            // ключ праворуч скорочується «…» або зникає, коли в вузькій панелі не лишається місця поруч із назвою
-            let room = card.right() - 8.0 - (kind_end + 12.0);
-            if room >= 28.0 {
-                let key = crate::fit_font(ui, &short_key(&self.st.key_of(f, r)), room, mp(12.5));
-                ui.painter().text(pos2(card.right() - 8.0, top), Align2::RIGHT_CENTER, key, mp(12.5), MUTE);
-            }
-        }
-        let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 8.0, card.bottom()));
+        let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 10.0, card.bottom()));
         let p = ui.painter().clip_in(clip);
         // довгий текст закінчується «…», а не обривається посеред слова
-        let chip_w = if gi.is_some_and(|g| g.head == r) { 56.0 } else { 0.0 };
         let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
-        if seen(top + 18.15) {
-            p.text(pos2(tx, top + 18.15), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
-        }
-        let (t, c) = if tgt.is_empty() { ("—".to_string(), MUTE) } else { (fit_font(ui, &tgt.replace('\n', " / "), clip.width() - chip_w, ip(12.5)), MUTE) };
-        if seen(top + 35.65) {
-            p.text(pos2(tx, top + 35.65), Align2::LEFT_CENTER, t, ip(12.5), c);
+        p.text(pos2(tx, top + 18.15), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
+        // порожній переклад не позначається тире: другий рядок просто відсутній
+        if !tgt.is_empty() {
+            self.paint_target_line(ui, &p, pos2(tx, top + 35.65), &tgt, clip.width());
         }
         if let Some(g) = gi.filter(|g| g.head == r) {
-            if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(card.right() - 8.0, top + 35.65), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
+            if group_mini(ui, ui.id().with(("grp-chip", r)), pos2(ncx, top + 20.0), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
                 *group_toggle = Some(r);
             }
         }
         self.list_row_click(ui, f, r, resp);
+    }
+
+    /// Рядок перекладу в списку: курсивом і м'якшим кольором, ніж оригінал; довгий закінчується «…».
+    fn paint_target_line(&self, ui: &egui::Ui, p: &egui::Painter, left_mid: egui::Pos2, tgt: &str, width: f32) {
+        let text = fit_font(ui, &tgt.replace('\n', " / "), width, ip(12.5));
+        let mut job = egui::text::LayoutJob::default();
+        job.append(&text, 0.0, egui::TextFormat { font_id: ip(12.5), color: MUTE, italics: true, ..Default::default() });
+        let g = ui.painter().layout_job(job);
+        p.galley(pos2(left_mid.x, left_mid.y - g.size().y / 2.0), g, MUTE);
     }
 
     /// Чи рядок `r` — останній у розгорнутій групі (за місцем серед видимих).
@@ -3294,36 +3321,41 @@ impl App {
         }
     }
 
-    /// Щільний рядок списку (вибраний рисується повною карткою): крапка, два тексти й номер.
+    /// Щільний рядок списку (вибраний рисується повною карткою): ліворуч номер і під ним «×N», далі оригінал і курсивом переклад, праворуч крапка стану.
     #[allow(clippy::too_many_arguments)]
     fn paint_row_compact(&mut self, ui: &mut egui::Ui, f: usize, r: usize, rect: Rect, card: Rect, resp: &egui::Response, gi: Option<state::SameGroup>, child: bool, bad_rows: &std::collections::HashMap<usize, bool>, group_toggle: &mut Option<usize>) {
         let (src, tgt, st) = self.st.row_view(f, r);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, false, format!("{src} — {tgt}")));
+        let ncx = card.left() + 19.0;
+        let head = gi.is_some_and(|g| g.head == r && g.n > 1);
         if let Some(g) = gi.filter(|g| g.open && g.n > 1) {
-            let cx = card.right() - 8.0 - group_chip_w(ui, &g) / 2.0;
             if child {
-                group_link(ui, cx, rect, None, self.group_last(f, r, &g));
+                group_link_left(ui, card.left() + 2.0, rect, None, self.group_last(f, r, &g));
             } else if g.head == r {
-                group_link(ui, cx, rect, Some(card.top() + 31.0 + 11.0), false);
+                group_link_left(ui, ncx, rect, Some(card.top() + 29.0 + 9.0), false);
             }
         }
         if resp.hovered() {
             ui.painter().rect_filled(card, CornerRadius::same(8), ROW_HOVER);
         }
         self.paint_list_checked(ui, f, r, card);
-        paint_state(ui, pos2(card.left() + 14.0, card.center().y), st, bad_rows.get(&r).copied());
-        let tx = card.left() + 30.0;
-        let ng = ui.painter().layout_no_wrap(format!("{}", r + 1), ip(11.0), MUTE);
-        ui.painter().galley(pos2(card.right() - 8.0 - ng.size().x, card.top() + 13.0 - ng.size().y / 2.0), ng, MUTE);
-        let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 34.0, card.bottom()));
+        let two = !tgt.is_empty();
+        // без перекладу — один рядок тексту посередині; номер стоїть на рівні першого рядка (чи посередині, якщо під ним немає «×N»)
+        let y1 = if two { card.top() + 14.0 } else { card.center().y };
+        let ny = if head || two { card.top() + 13.0 } else { card.center().y };
+        paint_state(ui, pos2(card.right() - 14.0, card.center().y), st, bad_rows.get(&r).copied());
+        let tx = card.left() + 38.0;
+        let ng = ui.painter().layout_no_wrap(format!("{}", r + 1), ip(11.5), MUTE);
+        ui.painter().galley(pos2(ncx - ng.size().x / 2.0, ny - ng.size().y / 2.0), ng, MUTE);
+        let clip = Rect::from_min_max(pos2(tx, card.top()), pos2(card.right() - 30.0, card.bottom()));
         let p = ui.painter().clip_in(clip);
-        let chip_w = if gi.is_some_and(|g| g.head == r) { 56.0 } else { 0.0 };
         let sline = fit_font(ui, &src.replace('\n', " / "), clip.width(), ip(12.5));
-        p.text(pos2(tx, card.top() + 14.0), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
-        let (t, c) = if tgt.is_empty() { ("—".to_string(), DIM) } else { (fit_font(ui, &tgt.replace('\n', " / "), clip.width() - chip_w, ip(12.5)), MUTE) };
-        p.text(pos2(tx, card.top() + 31.0), Align2::LEFT_CENTER, t, ip(12.5), c);
-        if let Some(g) = gi.filter(|g| g.head == r) {
-            if group_chip(ui, ui.id().with(("grp-chip", r)), pos2(card.right() - 8.0, card.top() + 31.0), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
+        p.text(pos2(tx, y1), Align2::LEFT_CENTER, sline, ip(12.5), SRC_TEXT);
+        if two {
+            self.paint_target_line(ui, &p, pos2(tx, card.top() + 31.0), &tgt, clip.width());
+        }
+        if let Some(g) = gi.filter(|g| g.head == r && g.n > 1) {
+            if group_mini(ui, ui.id().with(("grp-chip", r)), pos2(ncx, card.top() + 29.0), &g, "Повтори: рядки з таким самим оригіналом. Клік: розгорнути чи згорнути") {
                 *group_toggle = Some(r);
             }
         }

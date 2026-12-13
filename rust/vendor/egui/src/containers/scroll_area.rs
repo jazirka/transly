@@ -1269,7 +1269,7 @@ impl Prepared {
                 // TRANSLY-PATCH: три риски-«ручка» на розгорнутому бігунку — це ВИРІЗИ (проміжки між частинами бігунка), крізь які видно фон. Чим далі видима частина від «активного» відрізка
                 // (його програма кладе в `id.with("transly-grip-active")` як (початок, кінець) у координатах вмісту), тим далі риски одна від одної; а коли він на екрані — докупи.
                 let handle_fill = handle_color.gamma_multiply(handle_opacity);
-                if d == 1 && wide_t > 0.05 && handle_rect.height() >= 26.0 && handle_rect.width() > 5.0 {
+                if d == 1 && handle_rect.height() >= 26.0 {
                     let (lo, hi) = ui
                         .ctx()
                         .data(|dd| dd.get_temp::<(f32, f32)>(id.with("transly-grip-active")))
@@ -1291,7 +1291,7 @@ impl Prepared {
                         .animate_value_with_time(id.with("transly-grip-spread"), target, 0.18)
                         .min((handle_rect.height() / 2.0 - 5.0).max(4.0));
                     let c = handle_rect.center();
-                    let gap = 1.8 * wide_t;
+                    let gap = 1.8_f32;
                     let r = visuals.corner_radius;
                     let mut edges = vec![handle_rect.top()];
                     for k in -1..=1 {

@@ -3382,6 +3382,9 @@ impl App {
         let y_of = |i: usize| i as f32 * C_H + if cur_pos.is_some_and(|c| i > c) { extra } else { 0.0 };
         // активний рядок виходить приблизно на середину видимої частини
         let lead_rows = ((self.page_rows as f32) / 2.0 - 0.5).max(1.0);
+        // коли є смуга прокручування, картки не заходять під неї: від краю картки до бігунка стільки ж (3), скільки від бігунка до межі, — тож справа 3 + 8 + 3
+        let content_h = if compact { total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 } + 6.0 } else { total as f32 * row_h };
+        let right_gap = if content_h > list_rect.height() { 14.0_f32 } else { 6.0 };
         // куди треба прокрутити, щоб активний рядок опинився приблизно посередині
         let target = cur_pos.map(|p| if compact { (y_of(p) - lead_rows * C_H).max(0.0) } else { (p as f32 * row_h - lead_rows * row_h).max(0.0) });
         // «до активного рядка» з жесту (подвійний клік по бігунку чи номеру сторінки, кроки сторінок) гортається плавно; решта (стрілки, пошук) стрибає одразу
@@ -3429,7 +3432,7 @@ impl App {
                     let h = if is_sel { SEL_H } else { C_H };
                     let rect = Rect::from_min_size(pos2(origin.x, origin.y + y), vec2(w, h));
                     let gi = self.st.group_info(f, r);
-                    let card = if is_sel { Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 2.0), vec2(w - 12.0, SEL_H - 4.0)) } else { Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 2.0), vec2(w - 12.0, 40.0)) };
+                    let card = if is_sel { Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 2.0), vec2(list_rect.right() - right_gap - (rect.left() + 6.0), SEL_H - 4.0)) } else { Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 2.0), vec2(list_rect.right() - right_gap - (rect.left() + 6.0), 40.0)) };
                     let resp = ui.interact(rect, ui.id().with(("rowcard", r)), sense_if_whole(ui, card));
                     if !whole_in(ui, card) {
                         continue;
@@ -3456,7 +3459,7 @@ impl App {
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), sense_if_whole(ui, probe));
                 // однакові рядки: перший у групі має позначку «×N ▾», решта (коли групу розгорнуто) зсунуті праворуч зі смужкою зліва
                 let gi = self.st.group_info(f, r);
-                let card = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 6.0), vec2(rect.width() - 12.0, 66.8));
+                let card = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 6.0), vec2(list_rect.right() - right_gap - (rect.left() + 6.0), 66.8));
                 // картка, що не вміщається у видиму частину списку цілком, не малюється (ні фон, ні текст, ні значки)
                 if !whole_in(ui, card) {
                     continue;

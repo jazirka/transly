@@ -1117,29 +1117,76 @@ fn inbox_item(ui: &mut egui::Ui, icon: Option<&str>, title: &str, sub: &str) -> 
 /// 2 — скорочені з розділами, значками й поясненнями під назвою.
 pub(crate) static MENU_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 
+/// Як у меню показано стан пункту (поточний режим, перемикачі) — для порівняння на справжньому інтерфейсі: 0 нічого, 1 колір значка й назви, 2 смужка зліва,
+/// 3 заливка-пігулка, 4 крапка справа (режим) і перемикач-повзунок (прапорці), 5 слово справа («зараз», «увімк.»).
+pub(crate) static MARK_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub(crate) fn mark_var() -> u8 {
+    MARK_VAR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) fn menu_var() -> u8 {
     MENU_VAR.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Пункт меню в одному з двох виглядів: простий (`mi`) чи багатий (значок, назва, пояснення під нею, сполучення клавіш справа).
 fn menu_item(ui: &mut egui::Ui, fancy: bool, icon: &str, title: &str, sub: &str, key: &str, enabled: bool) -> egui::Response {
+    menu_item_m(ui, fancy, icon, title, sub, key, enabled, 0)
+}
+
+/// Те саме зі станом пункту: `mark` 1 — поточний (режим), 2 — увімкнено, 3 — вимкнено (вигляд — `MARK_VAR`).
+#[allow(clippy::too_many_arguments)]
+fn menu_item_m(ui: &mut egui::Ui, fancy: bool, icon: &str, title: &str, sub: &str, key: &str, enabled: bool, mark: u8) -> egui::Response {
     if !fancy {
         return mi(ui, if key.is_empty() { title.to_string() } else { format!("{title}  ({key})") }, enabled);
     }
     // відступи: зліва/справа 12, зверху й знизу 6, між назвою й поясненням 1; значок у колонці 22; підсвітка відступає від країв меню на 4
     let w = ui.available_width();
-    let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), if enabled { TEXT } else { DIM }, w - 12.0 - 24.0 - 64.0);
+    let tint = (mark == 1 || mark == 2) && matches!(mark_var(), 1 | 3);
+    let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), if tint { accent_text() } else if enabled { TEXT } else { DIM }, w - 12.0 - 24.0 - 64.0);
     let sg = (!sub.is_empty()).then(|| ui.painter().layout(sub.to_string(), ip(11.5), MUTE, w - 12.0 - 24.0 - 12.0));
     let title_h = tg.size().y.max(16.0);
     let sub_h = sg.as_ref().map_or(0.0, |g| 1.0 + g.size().y);
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 6.0 + title_h + sub_h + 6.0), if enabled { Sense::click() } else { Sense::hover() });
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, title));
+    let var = mark_var();
+    let on = mark == 1 || mark == 2;
+    if on && var == 3 {
+        ui.painter().rect_filled(rect.shrink2(vec2(4.0, 1.0)), CornerRadius::same(8), theme::over(PANEL, accent(), 0.16));
+    }
     if enabled && resp.hovered() {
         ui.painter().rect_filled(rect.shrink2(vec2(4.0, 1.0)), CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.07));
     }
+    if on && var == 2 {
+        ui.painter().rect_filled(Rect::from_min_max(pos2(rect.left() + 4.0, rect.top() + 6.0), pos2(rect.left() + 7.0, rect.bottom() - 6.0)), CornerRadius::same(2), accent_text());
+    }
     let top = rect.top() + 6.0;
     if !icon.is_empty() {
-        icons::paint(ui, Rect::from_min_size(pos2(rect.left() + 12.0, top + (title_h - 16.0) / 2.0), vec2(16.0, 16.0)), icon, if enabled { MUTE } else { DIM });
+        icons::paint(ui, Rect::from_min_size(pos2(rect.left() + 12.0, top + (title_h - 16.0) / 2.0), vec2(16.0, 16.0)), icon, if tint { accent_text() } else if enabled { MUTE } else { DIM });
+    }
+    // справа: крапка/повзунок/слово — залежно від варіанта (сполучення клавіш лишається поруч)
+    let mut right = rect.right() - 12.0;
+    if mark != 0 {
+        match var {
+            4 if mark == 1 => {
+                ui.painter().circle_filled(pos2(right - 5.0, top + title_h / 2.0), 4.0, accent_text());
+                right -= 22.0;
+            }
+            4 => {
+                let sw = Rect::from_min_size(pos2(right - 28.0, top + title_h / 2.0 - 8.0), vec2(28.0, 16.0));
+                ui.painter().rect_filled(sw, CornerRadius::same(8), if mark == 2 { accent_solid() } else { TRACK });
+                let kx = if mark == 2 { sw.right() - 8.0 } else { sw.left() + 8.0 };
+                ui.painter().circle_filled(pos2(kx, sw.center().y), 6.0, Color32::WHITE);
+                right -= 40.0;
+            }
+            5 => {
+                let (t, c) = match mark { 1 => ("зараз", accent_text()), 2 => ("увімк.", accent_text()), _ => ("вимк.", MUTE) };
+                let g = ui.painter().layout_no_wrap(t.to_string(), ip(11.5), c);
+                ui.painter().galley(pos2(right - g.size().x, top + (title_h - g.size().y) / 2.0), g.clone(), c);
+                right -= g.size().x + 12.0;
+            }
+            _ => {}
+        }
     }
     ui.painter().galley(pos2(rect.left() + 12.0 + 24.0, top + (title_h - tg.size().y) / 2.0), tg, TEXT);
     if let Some(g) = sg {
@@ -1147,7 +1194,7 @@ fn menu_item(ui: &mut egui::Ui, fancy: bool, icon: &str, title: &str, sub: &str,
     }
     if !key.is_empty() {
         let kg = ui.painter().layout_no_wrap(key.to_string(), mp(11.0), MUTE);
-        let kr = Rect::from_min_size(pos2(rect.right() - 12.0 - kg.size().x - 10.0, top + (title_h - 18.0) / 2.0), vec2(kg.size().x + 10.0, 18.0));
+        let kr = Rect::from_min_size(pos2(right - kg.size().x - 10.0, top + (title_h - 18.0) / 2.0), vec2(kg.size().x + 10.0, 18.0));
         ui.painter().rect(kr, CornerRadius::same(R1), PANEL2, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
         ui.painter().galley(pos2(kr.left() + 5.0, kr.center().y - kg.size().y / 2.0), kg, MUTE);
     }
@@ -2625,10 +2672,10 @@ impl App {
         menu_group(ui, fancy, true, "РЕЖИМ");
         let cur_mode = if self.scene_mode { 2 } else { usize::from(self.focus) };
         for (i, (icon, label, sub, key)) in [("table", "Таблиця", "Усі рядки файлу", "F1"), ("edit", "Редагування", "Один рядок із довідками й полем", "F2"), ("scene", "Сцена", "Діалог так, як його видно в грі", "F3")].into_iter().enumerate() {
-            // поточний режим — галочка на місці значка (без крапок біля назви), пункт недоступний
+            // поточний режим позначається за `MARK_VAR` (пункт лишається доступним: повторний вибір нічого не змінює)
             let title = if i == cur_mode && !fancy { format!("● {label}") } else { label.to_string() };
-            let icon = if fancy && i == cur_mode { "check" } else { icon };
-            if menu_item(ui, fancy, icon, &title, sub, key, open && i != cur_mode).clicked() {
+            let mk = u8::from(i == cur_mode);
+            if menu_item_m(ui, fancy, icon, &title, sub, key, open, mk).clicked() {
                 self.focus = i == 1;
                 self.scene_mode = i == 2;
                 self.pane = Pane::Centre;
@@ -2641,15 +2688,16 @@ impl App {
             ui.close_menu();
         }
         menu_group(ui, fancy, false, "ТАБЛИЦЯ");
-        if menu_item(ui, fancy, "copies", if self.st.group_same { "Не групувати повтори" } else { "Групувати повтори" }, "Рядки з однаковим оригіналом — одним рядком", "", open).clicked() {
+        let flip = mark_var() < 4;
+        if menu_item_m(ui, fancy, "copies", if flip && self.st.group_same { "Не групувати повтори" } else { "Групувати повтори" }, "Рядки з однаковим оригіналом — одним рядком", "", open, if flip { 0 } else if self.st.group_same { 2 } else { 3 }).clicked() {
             self.st.group_same = !self.st.group_same;
             ui.close_menu();
         }
-        if menu_item(ui, fancy, "json", if self.show_keys { "Не показувати ключі" } else { "Показувати ключі" }, "Службова назва рядка в таблиці", "", open).clicked() {
+        if menu_item_m(ui, fancy, "json", if flip && self.show_keys { "Не показувати ключі" } else { "Показувати ключі" }, "Службова назва рядка в таблиці", "", open, if flip { 0 } else if self.show_keys { 2 } else { 3 }).clicked() {
             self.show_keys = !self.show_keys;
             ui.close_menu();
         }
-        if menu_item(ui, fancy, "pencil", if self.show_counts { "Не показувати кількість знаків" } else { "Показувати кількість знаків" }, "Довжина оригіналу й перекладу", "", open).clicked() {
+        if menu_item_m(ui, fancy, "pencil", if flip && self.show_counts { "Не показувати кількість знаків" } else { "Показувати кількість знаків" }, "Довжина оригіналу й перекладу", "", open, if flip { 0 } else if self.show_counts { 2 } else { 3 }).clicked() {
             self.show_counts = !self.show_counts;
             ui.close_menu();
         }
@@ -8894,6 +8942,44 @@ mod ui_tests {
             }
         }
         MENU_VAR.store(2, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Знімки способів показати стан пункту в меню «Вигляд»: `TRANSLY_SHOTS=<тека> cargo test -p transly-app menu_mark_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn menu_mark_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let data = game("menumark");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        app.show_keys = true;
+        let mut h = Harness::builder().with_size(egui::vec2(1000.0, 760.0)).build_state(|ctx, app: &mut App| {
+            theme::apply(ctx);
+            app.frame(ctx);
+        }, app);
+        h.run();
+        h.run();
+        for v in 0..=5u8 {
+            MARK_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
+            if h.query_by_label("Головне меню").is_some() {
+                h.get_by_label("Головне меню").click();
+                h.run();
+                h.run();
+            }
+            let p = center_of(&h, "Меню Вигляд");
+            press_at(&mut h, p);
+            h.run();
+            h.run();
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, 150, 30, 500, 530).to_image().save(out.join(format!("mark-K{v}.png"))).unwrap();
+            press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+            h.run();
+            h.run();
+            h.run();
+        }
+        MARK_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).

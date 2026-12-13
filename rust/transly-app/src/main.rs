@@ -8459,6 +8459,43 @@ mod ui_tests {
         image::imageops::crop_imm(&img, 30, 640, 320, 130).to_image().save(out.join("pager.png")).unwrap();
     }
 
+    /// Порівняльні знімки м'якого затінення біля перемикача сторінок на справжньому списку з багатьма рядками (запуск вручну).
+    #[test]
+    #[ignore]
+    fn pager_fade_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-fade-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let names = ["Use \\\\c[2]Brain flower\\\\c[0]", "You find nothing...", "Search", "Leave", "The janitor walked away to get something.", "Harvest an organ", "Saw off his head", "Beat him"];
+        let items: Vec<String> = (1..=160).map(|i| format!(r#"{{"id":{i},"name":"{}","nickname":"","profile":"","note":""}}"#, if i % 3 == 0 { names[i % names.len()].to_string() } else { format!("{} {i}", names[i % names.len()]) })).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        for r in (0..app.st.row_count(0)).step_by(2) {
+            let _ = app.st.submit(0, r, "Переклад цього рядка українською");
+        }
+        app.focus = true;
+        app.compact_rows = true;
+        app.rows_zebra = true;
+        app.st.file = Some(0);
+        app.st.row = Some(40);
+        app.rows_scroll_to = Some(true);
+        let mut h = harness(app);
+        h.run_steps(4);
+        for (k, (fh, fm)) in [(0u32, 0u32), (12, 55), (20, 70), (30, 85)].into_iter().enumerate() {
+            layout::set_pager_fade(fh, fm);
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
+            h.run_steps(8);
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, 40, 560, 300, 215).to_image().save(out.join(format!("fade-{k}.png"))).unwrap();
+            if k == 0 { img.save(out.join("full.png")).unwrap(); }
+        }
+        layout::set_pager_fade(0, 0);
+    }
+
     /// «Не питати» під порадою QA ховає цю пораду в усіх рядках проєкту, а «Лишити так» — лише в цьому рядку.
     #[test]
     fn mute_advice_hides_it_in_every_row_and_keep_hides_it_in_one() {

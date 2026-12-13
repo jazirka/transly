@@ -71,6 +71,19 @@ pub(crate) fn scroll_to_span(top: f32, bottom: f32, off: f32, vh: f32) -> Option
     })
 }
 
+/// Затінення біля перемикача сторінок: (висота в px, найбільша непрозорість 0..1). Для знімків-порівнянь його можна підмінити.
+static PAGER_FADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn pager_fade() -> (f32, f32) {
+    let v = PAGER_FADE.load(std::sync::atomic::Ordering::Relaxed);
+    ((v >> 32) as u32 as f32, (v & 0xffff_ffff) as u32 as f32 / 100.0)
+}
+
+#[cfg(test)]
+pub(crate) fn set_pager_fade(h: u32, max_percent: u32) {
+    PAGER_FADE.store(((h as u64) << 32) | max_percent as u64, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Перший рядок (місце серед видимих), що сягає нижче за `y`, за накопиченими висотами `pre` (`pre[i]` — верх рядка `i`, останній елемент — висота всього вмісту).
 pub(crate) fn row_at_y(pre: &[f32], y: f32) -> usize {
     let n = pre.len().saturating_sub(1);
@@ -3491,7 +3504,30 @@ impl App {
             return; // як у старому: одну сторінку без перемикача
         }
         let page = cur_pos.map_or(0, |p| p / 50) + 1;
-        // нічого над перемикачем: ні затінення, ні лінії; список просто закінчується над його смужкою
+        // м'яке затінення біля перемикача: (висота, найтемніше у відсотках кольору картки); 0 — нічого. Значення обирає власник за знімками
+        let (fade_h, fade_max) = pager_fade();
+        // затінення не заходить на смугу прокручування: бігунок лишається чистим
+        let fade_right = if right_gap > 6.0 { list_rect.right() - right_gap } else { fade_out.inner_rect.right() };
+        if fade_h > 0.0 {
+            let (y0, y1) = (list_rect.bottom() - fade_h, list_rect.bottom());
+            let mut mesh = egui::Mesh::default();
+            let steps = 10;
+            for k in 0..=steps {
+                let t = k as f32 / steps as f32;
+                // плавний вхід: затінення починається непомітно
+                let a = t * t * (3.0 - 2.0 * t) * fade_max;
+                let col = Color32::from_rgba_unmultiplied(BG.r(), BG.g(), BG.b(), (a * 255.0) as u8);
+                let y = y0 + (y1 - y0) * t;
+                mesh.colored_vertex(pos2(area.left() + 4.0, y), col);
+                mesh.colored_vertex(pos2(fade_right, y), col);
+            }
+            for k in 0..steps as u32 {
+                let i = k * 2;
+                mesh.add_triangle(i, i + 1, i + 2);
+                mesh.add_triangle(i + 1, i + 3, i + 2);
+            }
+            ui.painter().add(egui::Shape::mesh(mesh));
+        }
         let (page, pages) = (page as i64, pages as i64);
         let cy = area.bottom() - pager_h / 2.0;
         // таблетка «‹ 13 / 14 ›» посередині знизу

@@ -10075,6 +10075,37 @@ mod ui_tests {
         h.render().unwrap().save(dir.join("22-bell.png")).unwrap();
     }
 
+    /// Знімки списку рядків із групами однакових і редактора з рядком «Як у грі»: `TRANSLY_SHOTS=<тека> cargo test -p transly-app owner_layout_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn owner_layout_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-ownershots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let lines = ["You find \\c[2]Telelectroscope and a note\\c[0] in the box", "There are some documents laid out on the table", "\"Separate backup generator for the lab\"", "Sealed metal boxes.", "Sealed metal boxes.", "Sealed metal boxes.", "A sealed metal box.", "A sealed metal box.", "This bizarre creature is struggling against the straps", "This bizarre creature is struggling against the straps", "\\i[326] Logic"];
+        let mut list: Vec<serde_json::Value> = Vec::new();
+        for t in lines {
+            list.push(serde_json::json!({"code":101,"indent":0,"parameters":["",0,0,2,""]}));
+            list.push(serde_json::json!({"code":401,"indent":0,"parameters":[t]}));
+        }
+        list.push(serde_json::json!({"code":0,"indent":0,"parameters":[]}));
+        let map = serde_json::json!({"displayName":"Лабораторія","events":[null,{"id":1,"name":"lab","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map134.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.file = Some(0);
+        app.st.row = Some(lines.len() - 1);
+        app.focus = true;
+        app.compact_rows = true;
+        app.rows_scroll_to = Some(true);
+        let mut h = harness(app);
+        h.run_steps(4);
+        h.render().unwrap().save(out.join("owner-edit.png")).unwrap();
+    }
+
     /// Знімок найменшого вікна (1000×600) з довгою назвою проєкту: перемикач режимів видно й він на місці. `TRANSLY_SHOTS=<тека> cargo test -p transly-app small_window -- --ignored`.
     #[test]
     #[ignore]

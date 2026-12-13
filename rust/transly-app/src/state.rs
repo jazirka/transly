@@ -254,6 +254,8 @@ pub struct AppState {
     /// Чи має файл картинки гри (мініатюри в таблиці): рахується раз на файл.
     pics_files: std::cell::RefCell<std::collections::HashMap<usize, bool>>,
     build_prev: std::cell::RefCell<BuildPrev>,
+    /// Тека даних гри, з якої справді прочитано файли при відкритті (туди ж пишеться збірка); `None` — не визначено
+    data_dir: std::cell::RefCell<Option<PathBuf>>,
     qa_view_cache: std::cell::RefCell<Option<(u64, usize, Vec<QaRuleRow>)>>,
     /// Фільтр «Мовець» і «Довжина» (0 усі, 1 далеко від оригіналу, 2 довші, 3 коротші).
     /// Скільки масових дій записано в стек скасування (за зміною показується «Скасувати» у сповіщенні).
@@ -345,7 +347,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -625,6 +627,11 @@ fn plugin_options(settings: &serde_json::Map<String, serde_json::Value>, raw: &[
         }
     }
     (ExtractOptions { plugin_commands: names, note_descriptions }, Some(likely))
+}
+
+/// Знімає префікс `\\?\` довгих шляхів Windows (для показу й порівняння).
+fn norm_path_prefix(p: &str) -> String {
+    p.strip_prefix(r"\\?\").unwrap_or(p).to_string()
 }
 
 /// Файли гри (назва, сирий текст) і рядки, зчитані з теки.
@@ -1107,6 +1114,8 @@ impl AppState {
             None => rpg.iter().copied().filter(|f| dir_of(f).is_empty()).collect(),
         };
         let mut chosen: Vec<&transly_platform::JsonFile> = if !in_data.is_empty() { in_data } else if !rpg.is_empty() { rpg.clone() } else { readable.clone() };
+        // збірка пише туди, звідки прочитано файли гри RPG Maker (а не вгадує теку за `System.json`: у деяких іграх, як-от Fear & Hunger 2, так вона потрапляла в корінь гри, і гра її не бачила)
+        *self.data_dir.borrow_mut() = chosen.iter().find(|f| is_rpg(&f.name)).and_then(|f| Path::new(&f.path).parent().map(|p| PathBuf::from(norm_path_prefix(&p.to_string_lossy()))));
         // у грі RPG Maker файли, які бере формат плагіна, лишаються (інші сторонні файли ні)
         if !rpg.is_empty() {
             chosen.extend(readable.iter().copied().filter(|f| !is_rpg(&f.name) && self.host.reg.handler_of(&f.name).is_some()));
@@ -5058,6 +5067,9 @@ impl AppState {
 
     fn data_target(&self) -> Result<PathBuf, String> {
         let dir = self.dir.as_ref().ok_or("Проєкт не відкрито")?;
+        if let Some(d) = self.data_dir.borrow().as_ref().filter(|d| d.is_dir()) {
+            return Ok(d.clone());
+        }
         let found = transly_platform::data_folder(dir).or_else(|| [dir.join("data"), dir.join("www").join("data")].into_iter().find(|p| p.is_dir()));
         Ok(found.unwrap_or_else(|| dir.clone()))
     }
@@ -6633,6 +6645,34 @@ menu.quit=Quit game
         assert_eq!(again.file_names().iter().filter(|n| *n == "Actors.json").count(), 1, "файл у списку один");
         let r = (0..again.row_count(0)).find(|r| again.source_of(0, *r) == "Hero");
         assert!(r.is_some(), "оригінал береться з резервної копії");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Fear & Hunger 2: у теці даних немає `System.json` там, де його шукала збірка, і файли лягали в корінь гри (гра їх не бачила).
+    /// Збірка має писати в ту теку, з якої прочитано файли гри.
+    #[test]
+    fn building_writes_where_the_game_files_were_read_even_without_system_json() {
+        let base = std::env::temp_dir().join(format!("transly-app-nosys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let root = data.parent().unwrap().to_path_buf();
+        // розкладка як у грі: корінь → www/data, без System.json
+        let www = root.join("www").join("data");
+        std::fs::create_dir_all(&www).unwrap();
+        for e in std::fs::read_dir(&data).unwrap().flatten() {
+            if e.file_name() != "System.json" && e.path().is_file() {
+                std::fs::copy(e.path(), www.join(e.file_name())).unwrap();
+            }
+        }
+        std::fs::remove_dir_all(&data).unwrap();
+        assert!(!www.join("System.json").exists());
+        let mut s = AppState::default();
+        s.open_game(&root).unwrap();
+        s.submit(0, 0, "Герой").unwrap();
+        let msg = s.build_with(&BuildChoice { only_approved: false, include_drafts: true, block_errors: false }).unwrap();
+        assert!(!root.join("Actors.json").exists(), "файли гри не кладуться в корінь гри");
+        assert!(std::fs::read_to_string(www.join("Actors.json")).unwrap().contains("Герой"), "переклад у теці, з якої читали гру");
+        assert!(msg.contains("www"), "повідомлення називає теку даних: {msg}");
         let _ = std::fs::remove_dir_all(&base);
     }
 

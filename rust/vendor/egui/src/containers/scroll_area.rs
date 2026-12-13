@@ -1023,6 +1023,8 @@ impl Prepared {
 
             // top/bottom of a horizontal scroll (d==0).
             // left/rigth of a vertical scroll (d==1).
+            // TRANSLY-PATCH: наскільки зараз широкий бігунок (0 — тонкий, 1 — розгорнутий біля вказівника); від цього залежить поява рисок-«ручки»
+            let mut wide_t = 0.0_f32;
             let mut cross = if scroll_style.floating {
                 // The bounding rect of a fully visible bar.
                 // When we hover this area, we should show the full bar:
@@ -1040,6 +1042,7 @@ impl Prepared {
                     .ctx()
                     .animate_bool_responsive(id.with((d, "bar_hover")), is_hovering_bar_area);
 
+                wide_t = is_hovering_bar_area_t;
                 let width = show_factor
                     * lerp(
                         scroll_style.floating_width..=scroll_style.bar_width,
@@ -1112,6 +1115,10 @@ impl Prepared {
                 Sense::hover()
             };
             let response = ui.interact(outer_scroll_bar_rect, interact_id, sense);
+            // TRANSLY-PATCH: подвійний клік по смузі прокручування передаємо програмі (вона повертає список до активного рядка)
+            if response.double_clicked() {
+                ui.ctx().data_mut(|dd| dd.insert_temp(id.with("transly-bar-dbl"), true));
+            }
 
             state.scroll_bar_interaction[d] = response.hovered() || response.dragged();
 
@@ -1265,6 +1272,40 @@ impl Prepared {
                     visuals.corner_radius,
                     handle_color.gamma_multiply(handle_opacity),
                 ));
+
+                // TRANSLY-PATCH: три риски-«ручка» на розгорнутому бігунку (темні на світлому бігунку, щоб було видно). Чим далі видима частина від «активного» відрізка
+                // (його програма кладе в `id.with("transly-grip-active")` як (початок, кінець) у координатах вмісту), тим далі риски одна від одної; а коли він на екрані — докупи.
+                if d == 1 && wide_t > 0.05 && handle_rect.height() >= 26.0 && handle_rect.width() > 5.0 {
+                    let (lo, hi) = ui
+                        .ctx()
+                        .data(|dd| dd.get_temp::<(f32, f32)>(id.with("transly-grip-active")))
+                        .unwrap_or((f32::NAN, f32::NAN));
+                    let off = state.offset.y;
+                    let view = inner_rect.height().max(1.0);
+                    let screens = if lo.is_nan() || hi.is_nan() {
+                        0.0
+                    } else if hi < off {
+                        (off - hi) / view
+                    } else if lo > off + view {
+                        (lo - (off + view)) / view
+                    } else {
+                        0.0
+                    };
+                    let target = 4.0 + 12.0 * (screens / 3.0).clamp(0.0, 1.0);
+                    let spread = ui
+                        .ctx()
+                        .animate_value_with_time(id.with("transly-grip-spread"), target, 0.18)
+                        .min((handle_rect.height() / 2.0 - 5.0).max(4.0));
+                    let c = handle_rect.center();
+                    let alpha = (wide_t * 215.0) as u8;
+                    for k in -1..=1 {
+                        let y = c.y + k as f32 * spread;
+                        ui.painter().line_segment(
+                            [pos2(handle_rect.left() + 0.5, y), pos2(handle_rect.right() - 0.5, y)],
+                            epaint::Stroke::new(1.3, epaint::Color32::from_rgba_unmultiplied(18, 19, 22, alpha)),
+                        );
+                    }
+                }
             }
         }
 

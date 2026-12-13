@@ -8268,7 +8268,7 @@ mod ui_tests {
         let ctx = egui::Context::default();
         theme::apply(&ctx);
         let s = ctx.style().spacing.scroll;
-        assert!(!s.floating && s.bar_width > 0.0 && s.dormant_handle_opacity > 0.0, "смуга постійна, бігунок видно, вміст не накрито");
+        assert!(s.floating && s.floating_width > 0.0 && s.floating_width < s.bar_width && s.dormant_handle_opacity > 0.0 && s.floating_allocated_width >= s.bar_width, "смуга тонка, поки область неактивна, і розгортається біля вказівника; місце під неї лишається, вміст не накрито");
         assert_eq!(ctx.options(|o| o.line_scroll_speed), theme::SCROLL_LINE_PX);
     }
 
@@ -8439,6 +8439,11 @@ mod ui_tests {
             h.run_steps(14);
             let img = h.render().unwrap();
             image::imageops::crop_imm(&img, 296, 70, 52, 690).to_image().save(out.join(format!("grip-{k}.png"))).unwrap();
+            // те саме, коли вказівник біля самої смуги (бігунок розгорнувся, риски видно)
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(334.0, 400.0)));
+            h.run_steps(14);
+            let img = h.render().unwrap();
+            image::imageops::crop_imm(&img, 296, 70, 52, 690).to_image().save(out.join(format!("grip-hover-{k}.png"))).unwrap();
         }
         let _ = n;
     }
@@ -9071,6 +9076,36 @@ mod ui_tests {
             let b = h.query_by_label_contains("Hero 80 —").unwrap_or_else(|| panic!("активний рядок знову на екрані (compact={compact})")).bounding_box().unwrap();
             assert!(b.y0 > 60.0 && b.y1 < 760.0, "рядок усередині списку: {b:?}");
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Подвійний клік по смузі прокручування (бігунку) списку повертає до активного рядка, також коли в списку кілька сторінок.
+    #[test]
+    fn double_click_on_the_scroll_bar_scrolls_back_to_the_active_row() {
+        let base = std::env::temp_dir().join(format!("transly-ui-bardbl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=120).map(|i| format!(r#"{{"id":{i},"name":"Hero {i}","nickname":"","profile":"","note":""}}"#)).collect();
+        std::fs::write(data.join("Actors.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.compact_rows = true;
+        app.focus = true;
+        app.st.row = Some(79);
+        app.rows_scroll_to = Some(true);
+        let mut h = harness(app);
+        h.run_steps(3);
+        for _ in 0..6 {
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(150.0, 400.0)));
+            h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, 900.0), modifiers: Default::default() });
+            h.run_steps(2);
+        }
+        assert!(h.query_by_label_contains("Hero 80 —").is_none(), "активний рядок поза екраном");
+        // смуга прокручування лівого списку: правий край картки (x≈334), посередині висоти
+        double_click_at(&mut h, egui::pos2(334.0, 400.0));
+        h.run_steps(4);
+        assert!(h.query_by_label_contains("Hero 80 —").is_some(), "двічі по смузі повернуло до активного рядка");
         let _ = std::fs::remove_dir_all(&base);
     }
 

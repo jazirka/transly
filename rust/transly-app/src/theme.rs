@@ -314,21 +314,22 @@ pub fn hint(s: &str) -> egui::RichText {
 /// перетягуванні; три риски-«ручку» домальовує `scroll_fade` (див. `paint_thumb_grip`). Смуга не накриває вміст: під неї лишається місце.
 pub fn scroll_style(_var: u8) -> egui::style::ScrollStyle {
     egui::style::ScrollStyle {
-        // постійна смуга (бігунок видно завжди, коли є що гортати): так три риски-«ручка» завжди стоять на бігунку
-        floating: false,
+        // плаваюча смуга: поки вказівник не над областю, бігунок тонкий (3 px) і ледь помітний; над областю — яскравіший; біля самої смуги розгортається до 8 px з рисками-«ручкою» (їх малює вбудована копія egui)
+        floating: true,
         bar_width: THUMB_W,
         handle_min_length: 32.0,
-        bar_inner_margin: THUMB_GAP,
-        bar_outer_margin: 0.0,
-        floating_width: THUMB_W,
-        floating_allocated_width: THUMB_W,
+        bar_inner_margin: 0.0,
+        bar_outer_margin: 1.0,
+        floating_width: 3.0,
+        // місце під смугу лишається завжди: вміст не накривається, і ширина не стрибає, коли бігунок розгортається
+        floating_allocated_width: THUMB_W + 1.0,
         foreground_color: true,
         dormant_background_opacity: 0.0,
         active_background_opacity: 0.0,
         interact_background_opacity: 0.0,
-        dormant_handle_opacity: 0.16,
-        active_handle_opacity: 0.3,
-        interact_handle_opacity: 0.5,
+        dormant_handle_opacity: 0.6,
+        active_handle_opacity: 0.75,
+        interact_handle_opacity: 0.9,
     }
 }
 

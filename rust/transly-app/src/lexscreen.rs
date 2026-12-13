@@ -147,8 +147,8 @@ impl App {
                 }
             }
         });
-        crate::layout::scroll_fade(&fade, &lui, BG);
-        if sel_pos.is_some() && crate::layout::locate_double_click(&mut lui, list, "lex") {
+        let bar_dbl = crate::layout::scroll_fade(&fade, &lui, BG);
+        if sel_pos.is_some() && bar_dbl {
             self.locate = Some(4);
             lui.ctx().request_repaint();
         }

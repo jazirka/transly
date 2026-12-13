@@ -551,14 +551,19 @@ impl App {
         let view = if raw { IconView::none(text) } else { self.icon_view(ui.ctx(), text, space_w) };
         let shown_marks = if view.is_empty() { marks.to_vec() } else { view.remap_marks(marks) };
         let shown = view.text.clone();
+        // поле не активне: оригінал «як у грі» (шрифт гри, кольори, піктограми); щойно вказівник над ним чи фокус — звичайний текст із кодами
+        let game = if raw { None } else { self.game_field_job(&ui.ctx().clone(), text, size) };
         let mut buf: &str = &shown;
         let mut layouter = |ui: &egui::Ui, _t: &str, wrap: f32| {
-            let mut job = source_job_sized(&shown, &shown_marks, size, line_height);
+            let mut job = match &game {
+                Some((j, _)) => j.clone(),
+                None => source_job_sized(&shown, &shown_marks, size, line_height),
+            };
             job.wrap.max_width = wrap;
             ui.fonts(|f| f.layout_job(job))
         };
         let out = egui::TextEdit::multiline(&mut buf).id(id.with("edit")).frame(false).margin(egui::Margin::ZERO).desired_width(f32::INFINITY).desired_rows(1).font(FontId::proportional(size)).layouter(&mut layouter).show(ui);
-        paint_icon_slots(ui.painter(), &out.galley, out.galley_pos, &view.slots);
+        paint_icon_slots(ui.painter(), &out.galley, out.galley_pos, game.as_ref().map_or(&view.slots[..], |(_, s)| &s[..]));
         // доступна назва поля — сам текст оригіналу (так його знаходять читачі екрана й тести)
         out.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, text));
         let focused = out.response.has_focus();

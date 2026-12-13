@@ -5623,16 +5623,17 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
     }
 
-    /// У підказці — «програмна» версія: коди розшифровано словами, форми за обраним родом.
+    /// Поле показує «як у грі» лише тоді, коли в тексті є коди чи форми за родом.
     #[test]
-    fn the_plain_version_spells_the_codes_out() {
-        let data = game("plaincodes");
+    fn only_texts_with_codes_or_gender_forms_get_the_game_look() {
         let mut app = App::default();
-        app.st.open_game(&data).unwrap();
-        let t = r"\C[2]Увага!\C[0] \N[1], йди\.\! далі \V[3] \I[5] \G \SEX[маю|мала]";
-        assert_eq!(app.plain_text(t, false), "Увага! Hero, йди далі [змінна 3] [іконка 5] [валюта] маю");
-        assert_eq!(app.plain_text(t, true), "Увага! Hero, йди далі [змінна 3] [іконка 5] [валюта] мала");
-        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            assert!(app.game_field_job(ctx, "Просто текст", 15.0).is_none());
+            assert!(app.game_field_job(ctx, r"\C[2]Колір\C[0]", 15.0).is_some());
+            assert!(app.game_field_job(ctx, "пішов|пішла", 15.0).is_some());
+            assert!(app.game_field_job(ctx, r"Стій\| ось", 15.0).is_some(), "будь-який керівний код");
+        });
     }
 
     /// Шрифт гри береться з `fonts/gamefont.css` (TTF/OTF), WOFF пропускається.
@@ -5652,32 +5653,34 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(root.parent().unwrap());
     }
 
-    /// Картки «Як у грі» під оригіналом і перекладом; клік по роду перемикає форму.
+    /// Рід героя для «як у грі» з'являється, лише коли в оригіналі чи перекладі є форми за родом; клік перемикає його.
     #[test]
-    fn the_game_view_sits_under_the_original_and_the_translation_and_switches_the_gender() {
+    fn the_gender_chip_shows_only_for_texts_with_forms_and_switches() {
         let base = std::env::temp_dir().join(format!("transly-ui-gameview-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let data = base.join("MyGame").join("data");
         std::fs::create_dir_all(&data).unwrap();
-        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Hero \\SEX[went|wenta]","nickname":"","profile":"","note":""}]"#).unwrap();
+        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Hero","nickname":"","profile":"","note":""}]"#).unwrap();
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
         app.st.file = Some(0);
         app.st.row = Some(0);
         app.focus = true;
-        app.draft = r"Герой \SEX[пішов|пішла]".into();
-        app.dr = Some((0, 0));
-        app.draft_for = Some((0, 0));
         let mut h = harness(app);
         h.run();
         h.run();
-        h.get_by_label_contains("Як у грі, оригіналу: Hero went");
-        h.get_by_label_contains("Як у грі, перекладу: Герой пішов");
-        h.get_all_by_label("Рід героя для перегляду: чоловік").next().unwrap().click();
+        assert!(h.query_by_label_contains("Рід героя для перегляду").is_none(), "форм за родом немає — перемикача немає");
+        h.state_mut().draft = r"Герой \SEX[пішов|пішла]".into();
+        h.state_mut().dr = Some((0, 0));
+        h.state_mut().draft_for = Some((0, 0));
         h.run();
         h.run();
-        h.get_by_label_contains("Як у грі, оригіналу: Hero wenta");
-        h.get_by_label_contains("Як у грі, перекладу: Герой пішла");
+        assert!(!h.state().preview_female);
+        h.get_by_label("Рід героя для перегляду: чоловік").click();
+        h.run();
+        h.run();
+        assert!(h.state().preview_female, "клік перемкнув на жінку");
+        h.get_by_label("Рід героя для перегляду: жінка");
         let _ = std::fs::remove_dir_all(&base);
     }
 

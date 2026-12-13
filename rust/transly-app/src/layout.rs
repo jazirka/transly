@@ -3866,12 +3866,6 @@ impl App {
                         self.icon_source(ui, ui.id().with(("cont-label", r)), &cont, &[], (15.0, Some(22.5)));
                     }
                 });
-                // «Як у грі» для оригіналу: шрифт, кольори й піктограми гри (з'являється, коли в тексті є коди чи форми за родом)
-                let src_full = self.st.source_of(f, r);
-                if crate::gameview::needs_view(&src_full) {
-                    ui.add_space(8.0);
-                    self.game_view(ui, ui.id().with(("gv-src", r)), "оригіналу", &src_full);
-                }
                 let cont_row = self.st.note_continuation(f, r).map(|(p, _, _)| p);
                 let all_refs = self.st.references_of(f, r);
                 // смужка «Довідки»: кожна мова вмикається й вимикається (запам'ятовується); шестерня відкриває керування мовами
@@ -3935,6 +3929,14 @@ impl App {
                 let (x0, x1) = (hr.left() + lw + 10.0, hr.right() - rw - 18.0);
                 ui.painter().hline(x0..=x1, hr.center().y, Stroke::new(1.0_f32, crate::theme::EDGE));
                 ui.painter().add(egui::Shape::convex_polygon(vec![pos2(x1, hr.center().y - 3.5), pos2(x1 + 7.0, hr.center().y), pos2(x1, hr.center().y + 3.5)], crate::theme::EDGE, Stroke::NONE));
+                // рід героя для «як у грі»: потрібен, лише коли в оригіналі чи перекладі є форми за родом
+                if transly_core::gender::has_forms(&self.st.source_of(f, r)) || transly_core::gender::has_forms(&self.draft) {
+                    let cw = crate::gameview::sex_chip_w(ui);
+                    let cr = Rect::from_center_size(pos2((x0 + x1) / 2.0, hr.center().y), vec2(cw, 20.0));
+                    if crate::gameview::sex_chip(ui, cr, self.preview_female, ui.id().with(("sex-chip", r))) {
+                        self.preview_female = !self.preview_female;
+                    }
+                }
                 ui.add_space(6.0);
                 // примара порожнього рядка: підказка в полі (сірим), Tab вставляє
                 let ghost = if self.draft.trim().is_empty() { self.st.ghost_of(f, r) } else { None };
@@ -3953,9 +3955,17 @@ impl App {
                 let nbsp15 = ui.fonts(|f| f.glyph_width(&ip(15.0), '\u{a0}'));
                 let draft_snap = self.draft.clone();
                 let tr_view = if tr_raw || ghost.is_some() { crate::pictures::IconView::none(&draft_snap) } else { self.icon_view(ui.ctx(), &draft_snap, nbsp15) };
+                let game_tr = if tr_raw || ghost.is_some() { None } else { self.game_field_job(&ui.ctx().clone(), &draft_snap, 15.0) };
                 let out = frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());
+                    let game = game_tr.clone();
                     let mut lay = |ui: &egui::Ui, text: &str, wrap: f32| {
+                        // поле не активне: рядок «як у грі» (шрифт, кольори, піктограми гри); активне — звичайний текст із кодами
+                        if let (Some((job, _)), true) = (&game, text == draft_snap) {
+                            let mut job = job.clone();
+                            job.wrap.max_width = wrap;
+                            return ui.fonts(|f| f.layout_job(job));
+                        }
                         let shown = if !tr_view.is_empty() && text == draft_snap { tr_view.text.clone() } else { text.to_owned() };
                         let mut job = egui::text::LayoutJob::simple(shown, ip(15.0), TEXT, wrap);
                         job.sections.iter_mut().for_each(|s| s.format.line_height = Some(22.5));
@@ -3966,7 +3976,9 @@ impl App {
                         edit = edit.hint_text(RichText::new(&g.text).italics().font(ip(15.0)).color(GHOST_INK));
                     }
                     let teo = edit.show(ui);
-                    if !tr_view.is_empty() {
+                    if let Some((_, slots)) = &game_tr {
+                        crate::pictures::paint_icon_slots(ui.painter(), &teo.galley, teo.galley_pos, slots);
+                    } else if !tr_view.is_empty() {
                         crate::pictures::paint_icon_slots(ui.painter(), &teo.galley, teo.galley_pos, &tr_view.slots);
                     } else {
                         dst_at = Some((teo.galley_pos, teo.galley.clone()));
@@ -4251,12 +4263,6 @@ impl App {
                             self.st.dismiss("guard", &l.key);
                         }
                     }
-                }
-                // «Як у грі» для перекладу: так само, як для оригіналу (шрифт гри, кольори, піктограми, форми за родом)
-                if !self.draft.trim().is_empty() && (crate::gameview::needs_view(&self.draft) || crate::gameview::needs_view(&src)) {
-                    ui.add_space(8.0);
-                    let draft = self.draft.clone();
-                    self.game_view(ui, ui.id().with(("gv-tr", r)), "перекладу", &draft);
                 }
                 // примітки QA одразу під полем (помилку виправляють у полі, тож вона має бути поруч), далі повтори й внески
                 let iss = self.st.issues(f, r, &self.draft);

@@ -412,7 +412,7 @@ fn card_head_x(ui: &mut egui::Ui, title: &str, sub: Option<&str>, sub_col: Color
 
 /// Зауваження QA смугами-попередженнями (як `.st-warn` у налаштуваннях): кольорова смуга зліва, круглий значок «!», перше речення жирним, далі текст.
 /// Червона — помилка, жовта — порада.
-pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) -> Option<String> {
+pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) -> Option<(String, bool)> {
     let mut ignore = None;
     for (n, i) in issues.iter().enumerate() {
         if n > 0 {
@@ -424,8 +424,10 @@ pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) 
         };
         let bad = i.severity == transly_core::qa::Severity::Bad;
         // порада (жовта) має «Лишити так»; помилку лишити не можна: її виправляють
-        if crate::stshell::warn_banner_act(ui, bad, head, rest, (!bad).then_some("Лишити так")) {
-            ignore = Some(i.key.clone());
+        match crate::stshell::warn_banner_act(ui, bad, head, rest, (!bad).then_some("Лишити так")) {
+            1 => ignore = Some((i.key.clone(), false)),
+            2 => ignore = Some((i.key.clone(), true)),
+            _ => {}
         }
     }
     ignore
@@ -1639,8 +1641,12 @@ impl App {
             egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 6, bottom: 12 }).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
                 let iss = if self.scene_mode || self.focus { Vec::new() } else { self.st.issues(f, r, &self.draft) };
-                if let Some(key) = qa_banners(ui, &iss) {
-                    self.st.ignore_issue(f, r, &key);
+                if let Some((key, all)) = qa_banners(ui, &iss) {
+                    if all {
+                        self.st.mute_issue_kind(&key);
+                    } else {
+                        self.st.ignore_issue(f, r, &key);
+                    }
                 }
                 for m in self.st.tm_matches(f, r) {
                     // `.thc.mem`: сітка «стовпчик 12 + 1fr», проміжки 12/6, поля 7×10, рамка 1, радіус 8; крапка 9 кольору `#7d828b` по центру першого блока,
@@ -4057,8 +4063,12 @@ impl App {
                 let iss = self.st.issues(f, r, &self.draft);
                 if !iss.is_empty() {
                     ui.add_space(12.0);
-                    if let Some(key) = qa_banners(ui, &iss) {
-                        self.st.ignore_issue(f, r, &key);
+                    if let Some((key, all)) = qa_banners(ui, &iss) {
+                        if all {
+                            self.st.mute_issue_kind(&key);
+                        } else {
+                            self.st.ignore_issue(f, r, &key);
+                        }
                     }
                 }
                 self.contributions_ui(ui, f, r);

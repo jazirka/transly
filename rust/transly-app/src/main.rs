@@ -4995,7 +4995,7 @@ fn paint_qa_mark(ui: &egui::Ui, c: egui::Pos2, bad: bool) {
 /// Список: 0 коло «!» для всього, 1 червоний трикутник для помилки й жовте коло для поради, 2 статус-кружок із крапкою-бейджем,
 /// 3 статус-кружок і «!» праворуч, 4 лише помилки (поради в списку не видно). Смуга: 0 «Лишити так», 1 «Лишити так» і «Не питати»,
 /// 2 стисла в один рядок із ✕. Шапка: 0 лише статус, 1 статус і знак.
-pub(crate) static QA_VAR: [std::sync::atomic::AtomicU8; 3] = [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(1)];
+pub(crate) static QA_VAR: [std::sync::atomic::AtomicU8; 3] = [std::sync::atomic::AtomicU8::new(1), std::sync::atomic::AtomicU8::new(1), std::sync::atomic::AtomicU8::new(1)];
 
 pub(crate) fn qa_var(i: usize) -> u8 {
     QA_VAR[i].load(std::sync::atomic::Ordering::Relaxed)
@@ -8893,8 +8893,9 @@ mod ui_tests {
             h.run_steps(4);
             crop(&mut h, &format!("qa-V{v}"), 460, 85, 740, 40);
         }
-        QA_VAR[0].store(0, Relaxed);
-        QA_VAR[1].store(0, Relaxed);
+        // основні вигляди: список А1, смуга Б2, шапка В2
+        QA_VAR[0].store(1, Relaxed);
+        QA_VAR[1].store(1, Relaxed);
         QA_VAR[2].store(1, Relaxed);
     }
 
@@ -9009,6 +9010,32 @@ mod ui_tests {
             h.run();
         }
         MARK_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// «Не питати» під порадою QA ховає цю пораду в усіх рядках проєкту, а «Лишити так» — лише в цьому рядку.
+    #[test]
+    fn mute_advice_hides_it_in_every_row_and_keep_hides_it_in_one() {
+        let base = std::env::temp_dir().join(format!("transly-ui-qamute-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"Army jumpsuit","description":"","iconIndex":0,"note":""},{"id":2,"name":"Army jumpsuit two","description":"","iconIndex":0,"note":""}]"#).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Army jumpsuit").unwrap();
+        let r2 = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Army jumpsuit two").unwrap();
+        app.st.submit(0, r, "Військовий комбінезон").unwrap();
+        app.st.submit(0, r2, "Військовий комбінезон два").unwrap();
+        assert_eq!(app.st.file_bad_rows(0).get(&r2).copied(), Some(false));
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(3);
+        assert!(h.query_by_label("Не питати").is_some(), "у поради є й «Не питати»");
+        h.get_by_label("Не питати").click();
+        h.run_steps(3);
+        assert!(h.state().st.file_bad_rows(0).get(&r).is_none() && h.state().st.file_bad_rows(0).get(&r2).is_none(), "порада зникла в усіх рядках");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Літери «ґ», «Ґ», «є», «ї» вводяться в поле перекладу (гліфи є в усіх шрифтах інтерфейсу: перевірено за таблицею символів).

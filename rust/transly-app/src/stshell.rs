@@ -314,11 +314,12 @@ pub(crate) fn banner_box(ui: &mut egui::Ui, tint: Color32, w: f32, h: f32) -> Re
 
 /// Смуга-попередження `.st-warn`: значок 22 («!»), жирний перший рядок і текст; `bad` — червона, інакше жовта.
 pub(crate) fn warn_banner(ui: &mut egui::Ui, bad: bool, head: &str, text: &str) {
-    warn_banner_act(ui, bad, head, text, None);
+    let _ = warn_banner_act(ui, bad, head, text, None);
 }
 
 /// Смуга-попередження з кнопкою справа (наприклад, «Лишити так» для поради QA). Повертає, чи натиснули кнопку.
-pub(crate) fn warn_banner_act(ui: &mut egui::Ui, bad: bool, head: &str, text: &str, action: Option<&str>) -> bool {
+/// Повертає 1, коли натиснуто основну кнопку, 2 — другу («Не питати»), 0 — нічого.
+pub(crate) fn warn_banner_act(ui: &mut egui::Ui, bad: bool, head: &str, text: &str, action: Option<&str>) -> u8 {
     let dot = if bad { BAD } else { WARN };
     let w = ui.available_width();
     // варіант 2 (порівняння на справжньому інтерфейсі): стисла примітка в один рядок із хрестиком
@@ -339,7 +340,7 @@ pub(crate) fn warn_banner_act(ui: &mut egui::Ui, bad: bool, head: &str, text: &s
             ui.painter().rect_filled(xr, CornerRadius::same(R2), GHOST_HOVER);
         }
         icons::paint(ui, Rect::from_center_size(xr.center(), vec2(11.0, 11.0)), "close", if resp.hovered() { TEXT } else { MUTE });
-        return resp.on_hover_text("Лишити так: примітка зникне, поки ви не зміните рядок знову").clicked();
+        return u8::from(resp.on_hover_text("Лишити так: примітка зникне, поки ви не зміните рядок знову").clicked());
     }
     let second = (action.is_some() && crate::qa_var(1) == 1).then_some("Не питати");
     let sec = second.map(|a| ui.painter().layout_no_wrap(a.to_string(), ip(12.5), TEXT));
@@ -356,8 +357,8 @@ pub(crate) fn warn_banner_act(ui: &mut egui::Ui, bad: bool, head: &str, text: &s
     let x = r.left() + 14.0 + 22.0 + 12.0;
     ui.painter().galley(pos2(x, r.top() + 12.0), hg.clone(), Color32::WHITE);
     ui.painter().galley(pos2(x, r.top() + 12.0 + hg.size().y), tg, TEXT);
-    let Some(g) = btn else { return false };
-    let mut clicked = false;
+    let Some(g) = btn else { return 0 };
+    let mut clicked = 0u8;
     let mut right = r.right() - 12.0;
     if let Some(sg) = sec {
         let sr = Rect::from_min_size(pos2(right - (sg.size().x + 24.0), r.center().y - 14.0), vec2(sg.size().x + 24.0, 28.0));
@@ -365,7 +366,9 @@ pub(crate) fn warn_banner_act(ui: &mut egui::Ui, bad: bool, head: &str, text: &s
         sresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Не питати"));
         ui.painter().rect(sr, CornerRadius::same(R2), if sresp.hovered() { BTN_HOVER } else { PANEL2 }, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
         ui.painter().galley(pos2(sr.left() + 12.0, sr.center().y - sg.size().y / 2.0), sg.clone(), TEXT);
-        clicked |= sresp.on_hover_text("Не питати про цю пораду в цьому рядку").clicked();
+        if sresp.on_hover_text("Не питати: ця порада більше не показуватиметься в жодному рядку проєкту").clicked() {
+            clicked = 2;
+        }
         right = sr.left() - 6.0;
     }
     let br = Rect::from_min_size(pos2(right - (g.size().x + 24.0), r.center().y - 14.0), vec2(g.size().x + 24.0, 28.0));
@@ -373,7 +376,10 @@ pub(crate) fn warn_banner_act(ui: &mut egui::Ui, bad: bool, head: &str, text: &s
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, action.unwrap_or_default()));
     ui.painter().rect(br, CornerRadius::same(R2), if resp.hovered() { BTN_HOVER } else { PANEL2 }, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
     ui.painter().galley(pos2(br.left() + 12.0, br.center().y - g.size().y / 2.0), g, TEXT);
-    clicked | resp.on_hover_text("Бачили й згодні: примітка зникне, поки ви не зміните рядок знову").clicked()
+    if resp.on_hover_text("Бачили й згодні: примітка зникне, поки ви не зміните рядок знову").clicked() {
+        clicked = 1;
+    }
+    clicked
 }
 
 /// Кнопка рядка внизу `.st-bar .btn`: 28 заввишки, відступи по 18 (ширина за текстом).

@@ -2166,7 +2166,13 @@ impl AppState {
         let Some(e) = self.entry(f, r) else { return };
         let approved = row_state(Some(e)) == RowState::Approved;
         let ign = e.ign.clone().unwrap_or_default();
-        v.retain(|i| !(i.severity == transly_core::qa::Severity::Warn && (approved || ign.contains(&i.key))) && !(ign.contains(&i.key) && i.severity == transly_core::qa::Severity::Bad && false));
+        v.retain(|i| !(i.severity == transly_core::qa::Severity::Warn && (approved || ign.contains(&i.key) || self.is_dismissed("qa", &i.key))));
+    }
+
+    /// «Не питати»: порада цього виду більше не показується в жодному рядку проєкту (лежить на цьому пристрої, як і інші відкладені; повертається через «Скинути відкладене»).
+    pub fn mute_issue_kind(&mut self, key: &str) {
+        self.dismiss("qa", key);
+        self.rev += 1;
     }
 
     /// «Лишити так»: порада QA більше не показується для цього рядка (ключ правила зберігається в `Entry.ign`, зливається об'єднанням).

@@ -3491,9 +3491,7 @@ impl App {
             return; // як у старому: одну сторінку без перемикача
         }
         let page = cur_pos.map_or(0, |p| p / 50) + 1;
-        // без затінення: список просто закінчується над смужкою перемикача тонкою лінією
-        let fade_right = fade_out.inner_rect.right();
-        ui.painter().line_segment([pos2(area.left() + 6.0, list_rect.bottom() + 0.5), pos2(fade_right - 6.0, list_rect.bottom() + 0.5)], Stroke::new(1.0_f32, LINE));
+        // нічого над перемикачем: ні затінення, ні лінії; список просто закінчується над його смужкою
         let (page, pages) = (page as i64, pages as i64);
         let cy = area.bottom() - pager_h / 2.0;
         // таблетка «‹ 13 / 14 ›» посередині знизу

@@ -8485,7 +8485,7 @@ mod ui_tests {
         app.rows_scroll_to = Some(true);
         let mut h = harness(app);
         h.run_steps(4);
-        for (k, (fh, fm)) in [(0u32, 0u32), (12, 55), (20, 70), (30, 85)].into_iter().enumerate() {
+        for (k, (fh, fm)) in [(0u32, 0u32), (14, 100), (22, 100), (34, 100)].into_iter().enumerate() {
             layout::set_pager_fade(fh, fm);
             h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(700.0, 500.0)));
             h.run_steps(8);

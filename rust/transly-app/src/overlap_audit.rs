@@ -448,9 +448,6 @@ fn audit(sizes: &[(f32, f32, &str)], extended: bool) -> (BTreeSet<String>, usize
         h.state_mut().activity_win = true;
         snap(&mut h, "діалог активності", &mut found, &mut states);
         h.state_mut().activity_win = false;
-        h.state_mut().qar_win = true;
-        snap(&mut h, "діалог QA", &mut found, &mut states);
-        h.state_mut().qar_win = false;
         for page in ["look", "branches", "danger", "lang", "qa", "github"] {
             h.state_mut().settings = h.state().st.settings_view();
             h.state_mut().nav_proj.cur = page;

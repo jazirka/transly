@@ -2348,21 +2348,6 @@ impl AppState {
         c.bad.clone().unwrap_or_default()
     }
 
-    /// Скільки рядків файлу мають термін в оригіналі: для таблиці глосарія.
-    pub fn term_uses(&self, f: usize) -> Vec<usize> {
-        let terms = self.terms();
-        let mut n = vec![0usize; terms.len()];
-        for r in 0..self.row_count(f) {
-            let p = prepare_text(&self.source_of(f, r));
-            for (i, t) in terms.iter().enumerate() {
-                if !term_ranges_in(&p, &t.en).is_empty() {
-                    n[i] += 1;
-                }
-            }
-        }
-        n
-    }
-
     /// Налаштування QA проєкту: допуск довжини й межа рядка.
     pub fn qa_options(&self) -> transly_core::qa::QaOptions {
         let mut qa = default_qa();

@@ -276,7 +276,6 @@ struct App {
     activity_win: bool,
     tsync_win: Option<TermSyncWin>,
     wrap_win: Option<(transly_core::wrapconfig::WrapSettings, String, bool)>,
-    qar_win: bool,
     br_win: Option<String>,
     merge_win: Option<(String, Vec<transly_core::branches::DiffRow>, std::collections::HashMap<String, transly_core::branches::Decision>)>,
     rename_win: Option<(String, String)>,
@@ -302,8 +301,6 @@ struct App {
     chrome_own: bool,
     find_win: Option<(String, String, bool, bool)>,
     settings: Option<state::SettingsView>,
-    btab: usize,
-    bottom_open: bool,
     focus: bool,
     was_edit: u8,
     /// Картинки гри (піктограми, обличчя, вороги) як текстури; None — файлу в теці гри немає.
@@ -557,13 +554,8 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, qar_win: false, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, btab: 0, bottom_open: false, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
-}
-
-/// Картка оболонки: заокруглена панель на тлі між картками (як у старому застосунку).
-fn card() -> egui::Frame {
-    egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(crate::theme::R3)).outer_margin(egui::Margin { left: 4, right: 4, top: 0, bottom: 6 }).inner_margin(egui::Margin::ZERO)
 }
 
 /// Шрифт інтерфейсу (Inter) заданого розміру.
@@ -659,14 +651,14 @@ const PALETTE_COMMANDS: &[(&str, &str, u8)] = &[
     ("Правила QA…", "", 10),
     ("Знайти й замінити…", "", 11),
     ("Гілки перекладу…", "", 12),
-    ("Групи рядків…", "", 13),
+    ("Добірки рядків…", "", 13),
     ("Мовці…", "", 14),
     ("Додати довідкову мову…", "", 15),
     ("Прийняти підказки…", "", 16),
     ("Перенесення рядків…", "", 17),
     ("Гарячі клавіші", "", 18),
     ("Імпорт пам’яті й глосарія…", "", 19),
-    ("Групувати чи не групувати однакові рядки", "", 20),
+    ("Об’єднувати однакові рядки: увімкнути чи вимкнути", "", 20),
 ];
 
 fn fit_font(ui: &egui::Ui, text: &str, max_w: f32, font: FontId) -> String {
@@ -911,6 +903,11 @@ impl App {
                         act = Some(10 + i as u8);
                     }
                 }
+                // підказки для порожніх рядків усього файлу (повтори, пам'ять, знайомі слова): вікно з порогом довіри
+                let has_empty = self.st.file_progress().get(f).is_some_and(|(total, done)| total > done);
+                if mi(ui, "Прийняти підказки…", has_empty).on_hover_text("Переклад для порожніх рядків файлу з повторів, пам'яті й знайомих слів: оберіть, від скількох відсотків довіри приймати").clicked() {
+                    act = Some(13);
+                }
                 menu_sep(ui);
                 if mi(ui, "Зняти виділення", n > 1 || !self.checked.1.is_empty()).clicked() {
                     act = Some(20);
@@ -943,6 +940,7 @@ impl App {
                 self.message = self.st.bulk_memory(f, &set);
                 self.checked.1.clear();
             }
+            Some(13) => self.hints_open = true,
             Some(20) => self.checked.1.clear(),
             _ => {}
         }
@@ -1115,136 +1113,41 @@ fn inbox_item(ui: &mut egui::Ui, icon: Option<&str>, title: &str, sub: &str) -> 
     resp
 }
 
-/// Вигляд головних меню (варіант 3 — основний, як у IDE; інші лишено для порівняння): 0 — як було, 1 — скорочені (без дублів) у тому самому вигляді,
-/// 2 — скорочені з розділами, значками й поясненнями під назвою, 3 — класичне компактне меню: один рядок, галочка стану ліворуч, сполучення клавіш справа.
-pub(crate) static MENU_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(3);
-
-/// Як у меню показано стан пункту (поточний режим, перемикачі) — для порівняння на справжньому інтерфейсі: 0 нічого, 1 колір значка й назви, 2 смужка зліва,
-/// 3 заливка-пігулка, 4 крапка справа (режим) і перемикач-повзунок (прапорці), 5 слово справа («зараз», «увімк.»).
-pub(crate) static MARK_VAR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-
-pub(crate) fn mark_var() -> u8 {
-    MARK_VAR.load(std::sync::atomic::Ordering::Relaxed)
+/// Пункт меню: один рядок, ліворуч колонка під значок, сполучення клавіш простим сірим текстом справа.
+fn menu_item(ui: &mut egui::Ui, icon: &str, title: &str, key: &str, enabled: bool) -> egui::Response {
+    menu_item_m(ui, icon, title, key, enabled, 0)
 }
 
-pub(crate) fn menu_var() -> u8 {
-    MENU_VAR.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// Пункт меню в одному з двох виглядів: простий (`mi`) чи багатий (значок, назва, пояснення під нею, сполучення клавіш справа).
-fn menu_item(ui: &mut egui::Ui, fancy: bool, icon: &str, title: &str, sub: &str, key: &str, enabled: bool) -> egui::Response {
-    menu_item_m(ui, fancy, icon, title, sub, key, enabled, 0)
-}
-
-/// Те саме зі станом пункту: `mark` 1 — поточний (режим), 2 — увімкнено, 3 — вимкнено (вигляд — `MARK_VAR`).
-#[allow(clippy::too_many_arguments)]
-fn menu_item_m(ui: &mut egui::Ui, fancy: bool, icon: &str, title: &str, sub: &str, key: &str, enabled: bool, mark: u8) -> egui::Response {
-    // варіант 3 — класичне компактне меню (як у IDE): один рядок, ліворуч колонка під значок чи галочку, сполучення клавіш простим сірим текстом справа
-    if menu_var() == 3 {
-        let w = ui.available_width();
-        let tg = ui.painter().layout_no_wrap(title.to_string(), ip(13.0), if enabled { TEXT } else { DIM });
-        let kg = ui.painter().layout_no_wrap(key.to_string(), ip(12.5), if enabled { MUTE } else { DIM });
-        let need = 12.0 + 28.0 + tg.size().x + if key.is_empty() { 0.0 } else { 28.0 + kg.size().x } + 14.0;
-        let (rect, resp) = ui.allocate_exact_size(vec2(w.max(need), 32.0), if enabled { Sense::click() } else { Sense::hover() });
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, title));
-        if enabled && resp.hovered() {
-            ui.painter().rect_filled(rect.shrink2(vec2(4.0, 1.0)), CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.07));
-        }
-        let c = pos2(rect.left() + 12.0 + 8.0, rect.center().y);
-        // галочка — поточний режим чи увімкнений прапорець; інакше значок дії (якщо є)
-        if mark == 1 || mark == 2 {
-            icons::paint(ui, Rect::from_center_size(c, vec2(14.0, 14.0)), "check", TEXT);
-        } else if !icon.is_empty() && mark == 0 {
-            icons::paint(ui, Rect::from_center_size(c, vec2(16.0, 16.0)), icon, if enabled { MUTE } else { DIM });
-        }
-        ui.painter().galley(pos2(rect.left() + 12.0 + 28.0, rect.center().y - tg.size().y / 2.0), tg, TEXT);
-        if !key.is_empty() {
-            ui.painter().galley(pos2(rect.right() - 14.0 - kg.size().x, rect.center().y - kg.size().y / 2.0), kg, MUTE);
-        }
-        return resp;
-    }
-    if !fancy {
-        return mi(ui, if key.is_empty() { title.to_string() } else { format!("{title}  ({key})") }, enabled);
-    }
-    // відступи: зліва/справа 12, зверху й знизу 6, між назвою й поясненням 1; значок у колонці 22; підсвітка відступає від країв меню на 4
+/// Те саме зі станом пункту: `mark` 1 — поточний, 2 — увімкнено (обидва з галочкою), 3 — вимкнено (без значка).
+fn menu_item_m(ui: &mut egui::Ui, icon: &str, title: &str, key: &str, enabled: bool, mark: u8) -> egui::Response {
     let w = ui.available_width();
-    let tint = (mark == 1 || mark == 2) && matches!(mark_var(), 1 | 3);
-    let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), if tint { accent_text() } else if enabled { TEXT } else { DIM }, w - 12.0 - 24.0 - 64.0);
-    let sg = (!sub.is_empty()).then(|| ui.painter().layout(sub.to_string(), ip(11.5), MUTE, w - 12.0 - 24.0 - 12.0));
-    let title_h = tg.size().y.max(16.0);
-    let sub_h = sg.as_ref().map_or(0.0, |g| 1.0 + g.size().y);
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 6.0 + title_h + sub_h + 6.0), if enabled { Sense::click() } else { Sense::hover() });
+    let tg = ui.painter().layout_no_wrap(title.to_string(), ip(13.0), if enabled { TEXT } else { DIM });
+    let kg = ui.painter().layout_no_wrap(key.to_string(), ip(12.5), if enabled { MUTE } else { DIM });
+    let need = 12.0 + 28.0 + tg.size().x + if key.is_empty() { 0.0 } else { 28.0 + kg.size().x } + 14.0;
+    let (rect, resp) = ui.allocate_exact_size(vec2(w.max(need), 32.0), if enabled { Sense::click() } else { Sense::hover() });
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, title));
-    let var = mark_var();
-    let on = mark == 1 || mark == 2;
-    if on && var == 3 {
-        ui.painter().rect_filled(rect.shrink2(vec2(4.0, 1.0)), CornerRadius::same(8), theme::over(PANEL, accent(), 0.16));
-    }
     if enabled && resp.hovered() {
         ui.painter().rect_filled(rect.shrink2(vec2(4.0, 1.0)), CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.07));
     }
-    if on && var == 2 {
-        ui.painter().rect_filled(Rect::from_min_max(pos2(rect.left() + 4.0, rect.top() + 6.0), pos2(rect.left() + 7.0, rect.bottom() - 6.0)), CornerRadius::same(2), accent_text());
+    let c = pos2(rect.left() + 12.0 + 8.0, rect.center().y);
+    // галочка — поточний режим чи увімкнений прапорець; інакше значок дії (якщо є)
+    if mark == 1 || mark == 2 {
+        icons::paint(ui, Rect::from_center_size(c, vec2(14.0, 14.0)), "check", TEXT);
+    } else if !icon.is_empty() && mark == 0 {
+        icons::paint(ui, Rect::from_center_size(c, vec2(16.0, 16.0)), icon, if enabled { MUTE } else { DIM });
     }
-    let top = rect.top() + 6.0;
-    if !icon.is_empty() {
-        icons::paint(ui, Rect::from_min_size(pos2(rect.left() + 12.0, top + (title_h - 16.0) / 2.0), vec2(16.0, 16.0)), icon, if tint { accent_text() } else if enabled { MUTE } else { DIM });
-    }
-    // справа: крапка/повзунок/слово — залежно від варіанта (сполучення клавіш лишається поруч)
-    let mut right = rect.right() - 12.0;
-    if mark != 0 {
-        match var {
-            4 if mark == 1 => {
-                ui.painter().circle_filled(pos2(right - 5.0, top + title_h / 2.0), 4.0, accent_text());
-                right -= 22.0;
-            }
-            4 => {
-                let sw = Rect::from_min_size(pos2(right - 28.0, top + title_h / 2.0 - 8.0), vec2(28.0, 16.0));
-                ui.painter().rect_filled(sw, CornerRadius::same(8), if mark == 2 { accent_solid() } else { TRACK });
-                let kx = if mark == 2 { sw.right() - 8.0 } else { sw.left() + 8.0 };
-                ui.painter().circle_filled(pos2(kx, sw.center().y), 6.0, Color32::WHITE);
-                right -= 40.0;
-            }
-            5 => {
-                let (t, c) = match mark { 1 => ("зараз", accent_text()), 2 => ("увімк.", accent_text()), _ => ("вимк.", MUTE) };
-                let g = ui.painter().layout_no_wrap(t.to_string(), ip(11.5), c);
-                ui.painter().galley(pos2(right - g.size().x, top + (title_h - g.size().y) / 2.0), g.clone(), c);
-                right -= g.size().x + 12.0;
-            }
-            _ => {}
-        }
-    }
-    ui.painter().galley(pos2(rect.left() + 12.0 + 24.0, top + (title_h - tg.size().y) / 2.0), tg, TEXT);
-    if let Some(g) = sg {
-        ui.painter().galley(pos2(rect.left() + 12.0 + 24.0, top + title_h + 1.0), g, MUTE);
-    }
+    ui.painter().galley(pos2(rect.left() + 12.0 + 28.0, rect.center().y - tg.size().y / 2.0), tg, TEXT);
     if !key.is_empty() {
-        let kg = ui.painter().layout_no_wrap(key.to_string(), mp(11.0), MUTE);
-        let kr = Rect::from_min_size(pos2(right - kg.size().x - 10.0, top + (title_h - 18.0) / 2.0), vec2(kg.size().x + 10.0, 18.0));
-        ui.painter().rect(kr, CornerRadius::same(R1), PANEL2, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-        ui.painter().galley(pos2(kr.left() + 5.0, kr.center().y - kg.size().y / 2.0), kg, MUTE);
+        ui.painter().galley(pos2(rect.right() - 14.0 - kg.size().x, rect.center().y - kg.size().y / 2.0), kg, MUTE);
     }
     resp
 }
 
-/// Розділ меню: у багатому вигляді — приглушений заголовок, у простому — лише лінія між групами.
-fn menu_group(ui: &mut egui::Ui, fancy: bool, first: bool, title: &str) {
-    if !fancy {
-        if !first {
-            menu_sep(ui);
-        }
-        return;
-    }
-    // тонка лінія з відступами 12 між групами, заголовок великими літерами: зверху 8 (6 у першій групі), знизу 3
+/// Розділ меню: лише лінія між групами (заголовків груп немає).
+fn menu_group(ui: &mut egui::Ui, first: bool) {
     if !first {
-        ui.add_space(5.0);
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-        ui.painter().hline((r.left() + 12.0)..=(r.right() - 12.0), r.center().y, Stroke::new(1.0_f32, crate::theme::MENU_SEP));
+        menu_sep(ui);
     }
-    let g = crate::layout::spaced(ui, &title.to_uppercase(), 10.5, MUTE, 0.07);
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), if first { 6.0 } else { 9.0 } + g.size().y + 3.0), Sense::hover());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, title));
-    ui.painter().galley(pos2(r.left() + 12.0, r.top() + if first { 6.0 } else { 9.0 }), g, MUTE);
 }
 
 /// Вигляд випадних меню, як `.mdd`/`.mi` у вебі: ширина від 260, пункти без проміжків, наведення — біле 7 %, без рамок і заливки.
@@ -1443,7 +1346,6 @@ impl App {
     pub(crate) fn any_dialog(&self) -> bool {
         self.keys_win
             || self.activity_win
-            || self.qar_win
             || self.tsync_win.is_some()
             || self.wrap_win.is_some()
             || self.br_win.is_some()
@@ -1610,7 +1512,6 @@ impl App {
             }
         }
         self.statusbar(ctx);
-        self.bottom(ctx);
         self.settings_window(ctx);
         self.app_settings_window(ctx);
         self.relay_auto();
@@ -1626,7 +1527,6 @@ impl App {
         self.reference_window(ctx);
         self.groups_window(ctx);
         self.branches_window(ctx);
-        self.qarules_window(ctx);
         self.merge_window(ctx);
         self.rename_window(ctx);
         self.wrap_window(ctx);
@@ -2014,77 +1914,7 @@ impl App {
 
     fn menu_file(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
-        if menu_var() > 0 {
-            return self.menu_file2(ui, menu_var() == 2);
-        }
-        if self.update_ready() {
-            let busy = self.upd.rx.is_some();
-            let (label, tip) = if self.update_downloaded() {
-                ("Перезапустити й оновити", "Нова версія вже завантажена: проєкт буде збережено, застосунок закриється й сам запуститься оновленим")
-            } else if busy {
-                ("Оновлюю застосунок…", "Нова версія завантажується; щойно вона буде готова, застосунок перезапуститься")
-            } else {
-                ("Оновити застосунок до нової версії", "Завантажити нову збірку, замінити файл і запустити застосунок знову (проєкт буде збережено)")
-            };
-            if mi(ui, label, !busy || self.update_downloaded()).on_hover_text(tip).clicked() {
-                self.update_download();
-                ui.close_menu();
-            }
-            menu_sep(ui);
-        }
-            if mi(ui, "Відкрити гру…", true).clicked() {
-                self.open_dialog();
-                ui.close_menu();
-            }
-            let recent: Vec<std::path::PathBuf> = self.st.recent.iter().filter(|p| self.st.dir.as_deref() != Some(p.as_path())).cloned().collect();
-            if !recent.is_empty() {
-                let mut open: Option<std::path::PathBuf> = None;
-                ui.menu_button("Недавні ігри", |ui| {
-                    menu_style(ui);
-                    for p in &recent {
-                        if mi(ui, state::game_title(p), true).on_hover_text(p.to_string_lossy()).clicked() {
-                            open = Some(p.clone());
-                            ui.close_menu();
-                        }
-                    }
-                });
-                if let Some(p) = open {
-                    self.open_dir(&p);
-                    ui.close_menu();
-                }
-            }
-            if mi(ui, "Зберегти проєкт", self.st.is_open()).clicked() {
-                self.message = self.st.save_project().map(|p| format!("Збережено: {p}")).unwrap_or_else(|e| e);
-                ui.close_menu();
-            }
-            if mi(ui, "Відкрити проєкт із файлу…", self.st.is_open()).on_hover_text("Наприклад, файл, збережений зі старого застосунку: переклади й налаштування беруться з нього").clicked() {
-                if let Some(p) = rfd::FileDialog::new().add_filter("Проєкт Transly", &["json"]).pick_file() {
-                    self.message = self.st.open_project_file(&p).unwrap_or_else(|e| e);
-                    self.draft_for = None;
-                }
-                ui.close_menu();
-            }
-            if mi(ui, "Злити з іншим проєктом…", self.st.is_open()).clicked() {
-                self.act_merge();
-                ui.close_menu();
-            }
-            if mi(ui, "Повернути оригінали гри", self.st.is_open()).clicked() {
-                self.act_restore();
-                ui.close_menu();
-            }
-            menu_sep(ui);
-            if mi(ui, "Імпорт пам’яті й глосарія…", self.st.is_open()).clicked() {
-                self.import_win = Some((0, String::new()));
-                ui.close_menu();
-            }
-            if mi(ui, "Додати довідкову мову…", self.st.is_open()).clicked() {
-                self.ref_win = Some(String::new());
-                ui.close_menu();
-            }
-            if mi(ui, "Налаштування…", self.st.is_open()).clicked() {
-                self.app_set = self.st.settings_view();
-                ui.close_menu();
-            }
+        self.menu_file2(ui);
     }
 
     /// Виконує команду палітри (Ctrl+K) за номером зі списку `PALETTE_COMMANDS`: ті самі дії, що й у меню.
@@ -2102,7 +1932,7 @@ impl App {
                 self.scene_mode = id == 9;
                 self.pane = Pane::Centre;
             }
-            10 => self.qar_win = true,
+            10 => self.act_qa_rules(),
             11 => self.find_win = Some((String::new(), String::new(), false, false)),
             12 => self.br_win = Some(String::new()),
             13 => self.groups_win = Some(String::new()),
@@ -2507,146 +2337,28 @@ impl App {
 
     fn menu_view(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
-        if menu_var() > 0 {
-            return self.menu_view2(ui, menu_var() == 2);
-        }
-            // три режими (ті самі назви, що в шапці полотна); поточний — недоступний пункт з позначкою
-            let cur_mode = if self.scene_mode { 2 } else { usize::from(self.focus) };
-            for (i, label) in ["Таблиця  (F1)", "Редагування  (F2)", "Сцена  (F3)"].into_iter().enumerate() {
-                let text = if i == cur_mode { format!("● {label}") } else { format!("   {label}") };
-                if mi(ui, text, self.st.is_open() && i != cur_mode).clicked() {
-                    self.focus = i == 1;
-                    self.scene_mode = i == 2;
-                    self.pane = Pane::Centre;
-                    ui.close_menu();
-                }
-            }
-            menu_sep(ui);
-            if mi(ui, if self.bottom_open { "Сховати нижню панель" } else { "Показати нижню панель" }, true).clicked() {
-                self.bottom_open = !self.bottom_open;
-                ui.close_menu();
-            }
-            menu_sep(ui);
-            if mi(ui, if self.st.group_same { "Не групувати повтори" } else { "Групувати повтори" }, self.st.is_open()).on_hover_text("Рядки з таким самим оригіналом складаються в групу «×N»: у списку й таблиці видно один, решту можна розгорнути").clicked() {
-                self.st.group_same = !self.st.group_same;
-                ui.close_menu();
-            }
-            menu_sep(ui);
-            if mi(ui, if self.show_keys { "Не показувати ключі в таблиці" } else { "Показувати ключі в таблиці" }, self.st.is_open()).clicked() {
-                self.show_keys = !self.show_keys;
-                ui.close_menu();
-            }
-            if mi(ui, if self.show_counts { "Не показувати кількість знаків" } else { "Показувати кількість знаків" }, self.st.is_open()).clicked() {
-                self.show_counts = !self.show_counts;
-                ui.close_menu();
-            }
-            if self.st.group_same {
-                if let Some(f) = self.st.file {
-                    menu_sep(ui);
-                    if mi(ui, "Розгорнути всі групи", self.st.is_open()).clicked() {
-                        self.st.set_all_groups(f, true);
-                        ui.close_menu();
-                    }
-                    if mi(ui, "Згорнути всі групи", self.st.is_open()).clicked() {
-                        self.st.set_all_groups(f, false);
-                        ui.close_menu();
-                    }
-                }
-            }
-            menu_sep(ui);
-            if mi(ui, if self.chrome_own { "Системний заголовок вікна" } else { "Власний заголовок вікна" }, true).on_hover_text("Смуга з кнопками «Згорнути», «Розгорнути» і «Закрити»: своя в застосунку чи системна від Windows").clicked() {
-                let ctx = ui.ctx().clone();
-                self.toggle_chrome(&ctx);
-                ui.close_menu();
-            }
+        self.menu_view2(ui);
     }
 
     fn menu_tools(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
-        if menu_var() > 0 {
-            return self.menu_tools2(ui, menu_var() == 2);
-        }
-            if mi(ui, "Глосарій…  (F4)", self.st.is_open()).clicked() {
-                self.lex_open = true;
-                ui.close_menu();
-            }
-            ui.menu_button("Масові дії", |ui| self.menu_actions(ui));
-            menu_sep(ui);
-            if mi(ui, if self.st.syncing() { "Синхронізація триває…" } else { "Синхронізація через GitHub…" }, self.st.is_open()).clicked() {
-                self.act_sync();
-                ui.close_menu();
-            }
-            if mi(ui, "Конструкції…", self.st.is_open()).on_hover_text("Звороти на кшталт «take … off», які рядки вже передають одним словом, а в глосарії їх ще немає").clicked() {
-                self.mine_win = true;
-                ui.close_menu();
-            }
-            if mi(ui, if self.st.syncing() { "Синхронізація триває…" } else { "Синхронізація через реле…" }, self.st.is_open()).clicked() {
-                self.act_relay();
-                ui.close_menu();
-            }
-            if mi(ui, "Тексти плагінів…", self.st.is_open()).on_hover_text("Деякі ігри показують текст командами плагінів, а не вікнами повідомлень: позначте, які команди брати").clicked() {
-                let (names, asked) = self.st.plugin_choice();
-                let mut chosen: std::collections::BTreeSet<String> = names.into_iter().collect();
-                if !asked {
-                    chosen.extend(self.st.plugin_candidates().into_iter().filter(|c| c.likely).map(|c| c.name));
-                }
-                if self.st.note_descriptions_on() {
-                    chosen.insert(NOTE_FLAG.to_string());
-                }
-                self.plug_win = Some(chosen);
-                ui.close_menu();
-            }
-            if mi(ui, "Активність…", self.st.is_open()).clicked() {
-                self.activity_win = true;
-                ui.close_menu();
-            }
-            if mi(ui, "Оновити за глосарієм…", self.st.last_term_change.is_some()).clicked() {
-                self.open_term_sync();
-                ui.close_menu();
-            }
-            if mi(ui, "Перенесення рядків…", self.st.is_open()).clicked() {
-                self.wrap_win = Some((self.st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг, якого він не бачив багато років.".into(), false));
-                ui.close_menu();
-            }
-            if mi(ui, "Правила QA…", self.st.is_open()).clicked() {
-                self.qar_win = true;
-                ui.close_menu();
-            }
-            if mi(ui, "Гілки перекладу…", self.st.is_open()).clicked() {
-                self.br_win = Some(String::new());
-                ui.close_menu();
-            }
-            if mi(ui, "Групи рядків…", self.st.is_open()).clicked() {
-                self.groups_win = Some(String::new());
-                ui.close_menu();
-            }
-            if mi(ui, "Мовці…", self.st.is_open()).clicked() {
-                self.spk_win = Some(self.st.speaker_candidates());
-                ui.close_menu();
-            }
-            if mi(ui, "Розширення…", true).clicked() {
-                self.act_plugins();
-                ui.close_menu();
-            }
+        self.menu_tools2(ui);
     }
 
     /// Меню «Файл» (скорочене): лише дії з файлами гри й проєкту; налаштування, імпорт, довідкові мови й «Повернути оригінали» — в «Налаштуваннях» і палітрі.
-    fn menu_file2(&mut self, ui: &mut egui::Ui, fancy: bool) {
-        if fancy {
-            ui.set_min_width(340.0);
-        }
+    fn menu_file2(&mut self, ui: &mut egui::Ui) {
         if self.update_ready() {
             let busy = self.upd.rx.is_some();
-            let (label, sub) = if self.update_downloaded() { ("Перезапустити й оновити", "Нова версія вже завантажена: проєкт буде збережено") } else if busy { ("Оновлюю застосунок…", "Нова версія завантажується") } else { ("Оновити застосунок до нової версії", "Завантажити нову збірку й перезапустити") };
-            if menu_item(ui, fancy, "refresh", label, sub, "", !busy || self.update_downloaded()).clicked() {
+            let (label, _sub) = if self.update_downloaded() { ("Перезапустити й оновити", "Нова версія вже завантажена: проєкт буде збережено") } else if busy { ("Оновлюю застосунок…", "Нова версія завантажується") } else { ("Оновити застосунок до нової версії", "Завантажити нову збірку й перезапустити") };
+            if menu_item(ui, "refresh", label, "", !busy || self.update_downloaded()).clicked() {
                 self.update_download();
                 ui.close_menu();
             }
             menu_sep(ui);
         }
         let open = self.st.is_open();
-        menu_group(ui, fancy, true, "ГРА І ПРОЄКТ");
-        if menu_item(ui, fancy, "game", "Відкрити гру…", "Папка гри (data)", "", true).clicked() {
+        menu_group(ui, true);
+        if menu_item(ui, "game", "Відкрити гру…", "", true).clicked() {
             self.open_dialog();
             ui.close_menu();
         }
@@ -2654,9 +2366,7 @@ impl App {
         if !recent.is_empty() {
             let mut pick: Option<std::path::PathBuf> = None;
             ui.scope(|ui| {
-                if fancy || menu_var() == 3 {
-                    ui.spacing_mut().button_padding.x = if fancy { 36.0 } else { 40.0 };
-                }
+                ui.spacing_mut().button_padding.x = 40.0;
                 ui.menu_button("Недавні ігри", |ui| {
                     menu_style(ui);
                     for p in &recent {
@@ -2672,73 +2382,52 @@ impl App {
                 ui.close_menu();
             }
         }
-        if menu_item(ui, fancy, "file", "Відкрити проєкт із файлу…", "Наприклад, збережений зі старого застосунку", "", open).clicked() {
+        if menu_item(ui, "file", "Відкрити проєкт із файлу…", "", open).clicked() {
             if let Some(p) = rfd::FileDialog::new().add_filter("Проєкт Transly", &["json"]).pick_file() {
                 self.message = self.st.open_project_file(&p).unwrap_or_else(|e| e);
                 self.draft_for = None;
             }
             ui.close_menu();
         }
-        if menu_item(ui, fancy, "db", "Зберегти проєкт", "Зберігається й сам; тут — одразу", "", open).clicked() {
+        if menu_item(ui, "db", "Зберегти проєкт", "", open).clicked() {
             self.message = self.st.save_project().map(|p| format!("Збережено: {p}")).unwrap_or_else(|e| e);
             ui.close_menu();
         }
-        if menu_item(ui, fancy, "branch", "Злити з іншим проєктом…", "Об'єднати переклади з файлу", "", open).clicked() {
+        if menu_item(ui, "branch", "Злити з іншим проєктом…", "", open).clicked() {
             self.act_merge();
             ui.close_menu();
         }
-        menu_group(ui, fancy, false, "НАЛАШТУВАННЯ");
-        if menu_item(ui, fancy, "sliders", "Налаштування…", "Проєкт, застосунок, мови, імпорт, правила QA", "", open).clicked() {
+        menu_group(ui, false);
+        if menu_item(ui, "sliders", "Налаштування…", "", open).clicked() {
             self.app_set = self.st.settings_view();
             ui.close_menu();
         }
     }
 
-    /// Меню «Вигляд» (скорочене): режими, панелі й усе, що стосується таблиці, зібрано в групи; перемикач заголовка вікна — у «Налаштуваннях → Вигляд».
-    fn menu_view2(&mut self, ui: &mut egui::Ui, fancy: bool) {
-        if fancy {
-            ui.set_min_width(340.0);
-        }
+    /// Меню «Вигляд»: лише перемикачі вигляду таблиці. Режими («Таблиця / Редагування / Сцена») — у списку біля назви файлу й на F1–F3; решта налаштувань вигляду — на сторінці «Вигляд» у налаштуваннях застосунку.
+    fn menu_view2(&mut self, ui: &mut egui::Ui) {
         let open = self.st.is_open();
-        menu_group(ui, fancy, true, "РЕЖИМ");
-        let cur_mode = if self.scene_mode { 2 } else { usize::from(self.focus) };
-        for (i, (icon, label, sub, key)) in [("table", "Таблиця", "Усі рядки файлу", "F1"), ("edit", "Редагування", "Один рядок із довідками й полем", "F2"), ("scene", "Сцена", "Діалог так, як його видно в грі", "F3")].into_iter().enumerate() {
-            // поточний режим позначається за `MARK_VAR` (пункт лишається доступним: повторний вибір нічого не змінює)
-            let title = if i == cur_mode && !fancy && menu_var() != 3 { format!("● {label}") } else { label.to_string() };
-            let mk = u8::from(i == cur_mode);
-            if menu_item_m(ui, fancy, icon, &title, sub, key, open, mk).clicked() {
-                self.focus = i == 1;
-                self.scene_mode = i == 2;
-                self.pane = Pane::Centre;
-                ui.close_menu();
-            }
-        }
-        menu_group(ui, fancy, false, "ПАНЕЛІ");
-        if menu_item(ui, fancy, "rows", if self.bottom_open { "Сховати нижню панель" } else { "Показати нижню панель" }, "Журнал збірки й повідомлення", "", true).clicked() {
-            self.bottom_open = !self.bottom_open;
-            ui.close_menu();
-        }
-        menu_group(ui, fancy, false, "ТАБЛИЦЯ");
-        let flip = mark_var() < 4 && menu_var() != 3;
-        if menu_item_m(ui, fancy, "copies", if flip && self.st.group_same { "Не групувати повтори" } else { "Групувати повтори" }, "Рядки з однаковим оригіналом — одним рядком", "", open, if flip { 0 } else if self.st.group_same { 2 } else { 3 }).clicked() {
+        let on = |b: bool| if b { 2 } else { 3 };
+        if menu_item_m(ui, "copies", "Об’єднувати однакові рядки", "", open, on(self.st.group_same)).on_hover_text("Рядки з однаковим оригіналом показуються одним рядком").clicked() {
             self.st.group_same = !self.st.group_same;
             ui.close_menu();
         }
-        if menu_item_m(ui, fancy, "json", if flip && self.show_keys { "Не показувати ключі" } else { "Показувати ключі" }, "Службова назва рядка в таблиці", "", open, if flip { 0 } else if self.show_keys { 2 } else { 3 }).clicked() {
+        if menu_item_m(ui, "json", "Показувати ключі", "", open, on(self.show_keys)).on_hover_text("Службова назва рядка в таблиці").clicked() {
             self.show_keys = !self.show_keys;
             ui.close_menu();
         }
-        if menu_item_m(ui, fancy, "pencil", if flip && self.show_counts { "Не показувати кількість знаків" } else { "Показувати кількість знаків" }, "Довжина оригіналу й перекладу", "", open, if flip { 0 } else if self.show_counts { 2 } else { 3 }).clicked() {
+        if menu_item_m(ui, "pencil", "Показувати кількість знаків", "", open, on(self.show_counts)).on_hover_text("Довжина оригіналу й перекладу").clicked() {
             self.show_counts = !self.show_counts;
             ui.close_menu();
         }
         if self.st.group_same {
             if let Some(f) = self.st.file {
-                if menu_item(ui, fancy, "expand", "Розгорнути всі групи", "", "", open).clicked() {
+                menu_group(ui, false);
+                if menu_item(ui, "expand", "Розгорнути всі групи", "", open).clicked() {
                     self.st.set_all_groups(f, true);
                     ui.close_menu();
                 }
-                if menu_item(ui, fancy, "minus", "Згорнути всі групи", "", "", open).clicked() {
+                if menu_item(ui, "minus", "Згорнути всі групи", "", open).clicked() {
                     self.st.set_all_groups(f, false);
                     ui.close_menu();
                 }
@@ -2748,25 +2437,25 @@ impl App {
 
     /// Меню «Інструменти» (скорочене): лише окремі інструменти. Правила QA, перенесення рядків, гілки, розширення, GitHub і власний сервер
     /// відкриваються з «Налаштувань» (і палітри Ctrl+K), гілки — ще й із верхньої стрічки; «Оновити за глосарієм» з'являється, лише коли є що оновлювати.
-    fn menu_tools2(&mut self, ui: &mut egui::Ui, fancy: bool) {
-        if fancy {
-            ui.set_min_width(340.0);
-        }
+    fn menu_tools2(&mut self, ui: &mut egui::Ui) {
         let open = self.st.is_open();
-        menu_group(ui, fancy, true, "ТЕРМІНИ Й ТЕКСТИ");
-        if menu_item(ui, fancy, "book", "Глосарій…", "Терміни, правила, переклад зі слів", "F4", open).clicked() {
+        menu_group(ui, true);
+        if menu_item(ui, "book", "Глосарій…", "F4", open).clicked() {
             self.lex_open = true;
             ui.close_menu();
         }
-        if menu_item(ui, fancy, "wrap", "Конструкції…", "Звороти на кшталт «take … off»", "", open).clicked() {
+        // число знайдених конструкцій видно в меню; коли їх немає, пункт неактивний (раніше відкривалося вікно «нових не знайдено»)
+        let (mined, mining) = if open { self.st.mine_cards() } else { (Default::default(), false) };
+        let mine_label = if mining { "Конструкції…".to_string() } else { format!("Конструкції · {}", mined.len()) };
+        if menu_item(ui, "wrap", &mine_label, "", open && (mining || !mined.is_empty())).clicked() {
             self.mine_win = true;
             ui.close_menu();
         }
-        if self.st.last_term_change.is_some() && menu_item(ui, fancy, "refresh", "Оновити за глосарієм…", "Рядки зі старою формою терміна", "", open).clicked() {
+        if self.st.last_term_change.is_some() && menu_item(ui, "refresh", "Оновити за глосарієм…", "", open).clicked() {
             self.open_term_sync();
             ui.close_menu();
         }
-        if menu_item(ui, fancy, "plug", "Тексти плагінів…", "Текст, який гра бере з плагінів, а не з вікон", "", open).clicked() {
+        if menu_item(ui, "plug", "Тексти плагінів…", "", open).clicked() {
             let (names, asked) = self.st.plugin_choice();
             let mut chosen: std::collections::BTreeSet<String> = names.into_iter().collect();
             if !asked {
@@ -2778,28 +2467,26 @@ impl App {
             self.plug_win = Some(chosen);
             ui.close_menu();
         }
-        menu_group(ui, fancy, false, "РЯДКИ");
-        if menu_item(ui, fancy, "rows", "Групи рядків…", "Розділи гри для фільтрів і звітів", "", open).clicked() {
+        menu_group(ui, false);
+        if menu_item(ui, "rows", "Добірки рядків…", "", open).clicked() {
             self.groups_win = Some(String::new());
             ui.close_menu();
         }
-        if menu_item(ui, fancy, "person", "Мовці…", "Імена персонажів у діалогах", "", open).clicked() {
+        if menu_item(ui, "person", "Мовці…", "", open).clicked() {
             self.spk_win = Some(self.st.speaker_candidates());
             ui.close_menu();
         }
         // «Масові дії» — підменю: текст вирівняно з назвами інших пунктів (значок + 24)
         ui.scope(|ui| {
-            if fancy || menu_var() == 3 {
-                ui.spacing_mut().button_padding.x = if fancy { 36.0 } else { 40.0 };
-            }
+            ui.spacing_mut().button_padding.x = 40.0;
             ui.menu_button("Масові дії", |ui| self.menu_actions(ui));
         });
-        menu_group(ui, fancy, false, "КОМАНДА");
-        if menu_item(ui, fancy, "history", "Активність…", "Хто, коли й що змінював", "", open).clicked() {
+        menu_group(ui, false);
+        if menu_item(ui, "history", "Історія масових дій…", "", open).clicked() {
             self.activity_win = true;
             ui.close_menu();
         }
-        if menu_item(ui, fancy, "cloud", if self.st.syncing() { "Синхронізація триває…" } else { "Синхронізація…" }, "GitHub чи власний сервер", "", open).clicked() {
+        if menu_item(ui, "cloud", if self.st.syncing() { "Синхронізація триває…" } else { "Синхронізація…" }, "", open).clicked() {
             self.act_sync();
             ui.close_menu();
         }
@@ -2948,16 +2635,10 @@ impl App {
         self.nav_proj.cur = "github";
     }
 
-    /// «Синхронізація через реле…»: сторінка «Власний сервер» загальних налаштувань.
-    fn act_relay(&mut self) {
-        self.app_set = self.st.settings_view();
-        self.nav_app.cur = "server";
-    }
-
-    /// «Плагіни…»: сторінка «Розширення» загальних налаштувань.
-    fn act_plugins(&mut self) {
-        self.app_set = self.st.settings_view();
-        self.nav_app.cur = "ext";
+    /// «Правила QA…»: сторінка «Правила QA» налаштувань проєкту (окремого вікна більше немає).
+    fn act_qa_rules(&mut self) {
+        self.settings = self.st.settings_view();
+        self.nav_proj.cur = "qa";
     }
 
     fn act_settings(&mut self) {
@@ -2999,7 +2680,15 @@ impl App {
                         if let Some(f) = self.st.file {
                             let n = self.st.row_count(f);
                             let c = self.st.filter_counts(f);
-                            ui.label(small(format!("Вичитано {} з {} · чекають {}", c[4], n, c[3]), MUTE));
+                            if c[3] > 0 {
+                                // рядки, що чекають вичитування: клік показує лише їх
+                                let r = ui.add(egui::Label::new(small(format!("{} {}", c[3], transly_core::plural::plural_form(c[3] as i64, ["чекає вичитування", "чекають вичитування", "чекають вичитування"])), MUTE)).sense(Sense::click()));
+                                if r.on_hover_text(format!("Показати лише ці рядки · вичитано {} з {}", c[4], n)).clicked() {
+                                    self.st.filter = Filter::Sent;
+                                }
+                            } else {
+                                ui.label(small(format!("Вичитано {} з {}", c[4], n), MUTE));
+                            }
                         }
                     }
                 });
@@ -3007,6 +2696,7 @@ impl App {
                 // ліворуч: сегменти за важливістю; що не вміщається у вузькому вікні, зникає (раніше написи налазили один на одного)
                 let mut segs: Vec<(u8, String, Color32)> = Vec::new();
                 let mut dot = OK;
+                let mut save_tip = String::new();
                 if self.st.is_open() {
                     let (d, text) = if self.st.saving() {
                         (INFO, "Зберігаю…".to_string())
@@ -3015,26 +2705,16 @@ impl App {
                     } else if let Some(ms) = self.st.saved_ms {
                         let t = chrono::DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&chrono::Local).format("%H:%M:%S").to_string()).unwrap_or_default();
                         let copy = transly_core::stamps::ago(ms as f64, chrono::Utc::now().timestamp_millis() as f64);
-                        (OK, format!("Збережено о {t} · копія {copy}"))
+                        save_tip = format!("Копія для відкату: {copy}");
+                        (OK, format!("Збережено о {t}"))
                     } else {
                         (OK, "Проєкт відкрито".to_string())
                     };
                     dot = d;
                     segs.push((0, text, if dot == OK { OK } else if dot == INFO { MUTE } else { WARN }));
+                    // формат файлу — у підказці до стану збереження; де саме ви (файл, рядок, стан) уже видно в заголовку полотна
                     if let Some(f) = self.st.file {
-                        segs.push((3, self.st.format_label(f).to_string(), MUTE));
-                        let stem = self.st.file_names().get(f).cloned().unwrap_or_default().trim_end_matches(".json").to_string();
-                        let mut here = stem;
-                        if let Some(r) = self.st.row {
-                            let st = match self.st.row_view(f, r).2 {
-                                RowStatus::Untranslated => "без перекладу",
-                                RowStatus::Draft => "чернетка",
-                                RowStatus::Sent => "чекає вичитування",
-                                RowStatus::Approved => "вичитано",
-                            };
-                            here += &format!(" · рядок {} з {} · {st}", r + 1, self.st.row_count(f));
-                        }
-                        segs.push((1, here, MUTE));
+                        save_tip = format!("{}{}{}", self.st.format_label(f), if save_tip.is_empty() { "" } else { " · " }, save_tip);
                     }
                     let build = match self.st.last_build() {
                         Some((at, rows)) => if rows > 0 { format!("Збірка {} · {} рядків", transly_core::stamps::ago(at as f64, now), fmt_n(rows)) } else { format!("Збірка {}", transly_core::stamps::ago(at as f64, now)) },
@@ -3069,7 +2749,10 @@ impl App {
                             ui.painter().circle_filled(r.center(), 3.5, dot);
                             ui.add_space(-8.0);
                         }
-                        ui.label(small(t.clone(), *c));
+                        let l = ui.label(small(t.clone(), *c));
+                        if *pr == 0 && !save_tip.is_empty() {
+                            l.on_hover_text(save_tip.clone());
+                        }
                     }
                 });
             });
@@ -3090,93 +2773,6 @@ impl App {
         icons::paint(ui, Rect::from_center_size(pos2(r.left() + 5.0 + 6.5, r.center().y), vec2(13.0, 13.0)), if errs == 0 { "check" } else { "warn" }, ink);
         ui.painter().galley(pos2(r.left() + 5.0 + 13.0 + 5.0, r.center().y - g.size().y / 2.0), g, ink);
         pop_right_at(ui, &resp.on_hover_text("Помилки QA в проєкті: клік показує, що потребує уваги"), "qapop", 340.0, true, |ui| self.inbox_menu(ui));
-    }
-
-    fn bottom(&mut self, ctx: &egui::Context) {
-        if self.focus && !self.scene_mode {
-            return;
-        }
-        let Some(f) = self.st.file else { return };
-        // у старому застосунку згорнутої смужки немає зовсім: панель відкривається з меню «Вигляд»
-        if !self.bottom_open {
-            return;
-        }
-        let h = 210.0;
-        egui::TopBottomPanel::bottom("bottom").exact_height(h).resizable(false).show_separator_line(false).frame(card()).show(ctx, |ui| {
-            let issues = self.st.file_issues(f);
-            let bad = issues.iter().filter(|i| i.2).count();
-            let terms = self.st.terms();
-            let (tabs, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-            ui.painter().hline(tabs.x_range(), tabs.bottom(), Stroke::new(1.0_f32, LINE));
-            let mut x = tabs.left() + 4.0;
-            for (i, (t, n, is_bad)) in [("Глосарій", terms.len(), false), ("QA", issues.len(), bad > 0)].iter().enumerate() {
-                let label = format!("{t}  {n}");
-                let w = label.chars().count() as f32 * 7.2 + 24.0;
-                let r = Rect::from_min_size(pos2(x, tabs.top()), vec2(w, 30.0));
-                let resp = ui.interact(r, ui.id().with(("btab", i)), Sense::click());
-                let on = self.btab == i && self.bottom_open;
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, label.clone()));
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, label, FontId::proportional(crate::theme::snap(12.5)), if on || resp.hovered() { TEXT } else { MUTE });
-                if *is_bad {
-                    ui.painter().circle_filled(pos2(r.right() - 8.0, r.center().y - 5.0), 3.0, BAD);
-                }
-                if on {
-                    ui.painter().hline(r.x_range(), tabs.bottom() - 1.0, Stroke::new(2.0_f32, accent()));
-                }
-                if resp.clicked() {
-                    self.btab = i;
-                    self.bottom_open = true;
-                }
-                x += w;
-            }
-            let toggle = Rect::from_min_size(pos2(tabs.right() - 28.0, tabs.top()), vec2(24.0, 30.0));
-            let tr = ui.interact(toggle, ui.id().with("btoggle"), Sense::click());
-            ui.painter().text(toggle.center(), Align2::CENTER_CENTER, if self.bottom_open { "v" } else { "^" }, FontId::proportional(crate::theme::snap(12.0)), MUTE);
-            if tr.clicked() {
-                self.bottom_open = !self.bottom_open;
-            }
-            if !self.bottom_open {
-                return;
-            }
-            egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                if self.btab == 0 {
-                    let uses = self.st.term_uses(f);
-                    for (i, t) in terms.iter().enumerate() {
-                        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
-                        if i % 2 == 1 {
-                            ui.painter().rect_filled(rect, CornerRadius::ZERO, ZEBRA);
-                        }
-                        ui.painter().circle_filled(pos2(rect.left() + 16.0, rect.center().y), 3.5, TERM_COLORS[i % TERM_COLORS.len()]);
-                        ui.painter().text(pos2(rect.left() + 30.0, rect.center().y), Align2::LEFT_CENTER, &t.en, FontId::proportional(crate::theme::snap(12.5)), TEXT);
-                        ui.painter().text(pos2(rect.left() + 260.0, rect.center().y), Align2::LEFT_CENTER, &t.uk, FontId::proportional(crate::theme::snap(12.5)), TEXT);
-                        ui.painter().text(pos2(rect.right() - 12.0, rect.center().y), Align2::RIGHT_CENTER, format!("у {} рядках", uses.get(i).copied().unwrap_or(0)), FontId::monospace(crate::theme::snap(11.0)), MUTE);
-                    }
-                    if terms.is_empty() {
-                        ui.add_space(10.0);
-                        ui.label(RichText::new("   Глосарій порожній: додайте термін у панелі «Пов’язане»").color(MUTE));
-                    }
-                } else {
-                    for (row, msg, is_bad) in issues.iter().take(500) {
-                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
-                        if resp.hovered() {
-                            ui.painter().rect_filled(rect, CornerRadius::ZERO, GHOST_HOVER);
-                        }
-                        ui.painter().circle_filled(pos2(rect.left() + 16.0, rect.center().y), 4.0, if *is_bad { BAD } else { WARN });
-                        ui.painter().text(pos2(rect.left() + 30.0, rect.center().y), Align2::LEFT_CENTER, format!("{}", row + 1), FontId::monospace(crate::theme::snap(11.0)), MUTE);
-                        ui.painter().text(pos2(rect.left() + 80.0, rect.center().y), Align2::LEFT_CENTER, msg, FontId::proportional(crate::theme::snap(12.5)), TEXT);
-                        if resp.clicked() {
-                            self.st.row = Some(*row);
-                            self.st.filter = Filter::All;
-                        }
-                    }
-                    if issues.is_empty() {
-                        ui.add_space(10.0);
-                        ui.label(RichText::new("   Приміток QA немає").color(OK));
-                    }
-                }
-            });
-        });
     }
 
     /// Дерево сторінок «Налаштувань проєкту»: усе, що стосується самого проєкту (воно лежить у `project.json`). Загальні налаштування — окреме вікно, сторінки не повторюються.
@@ -3242,7 +2838,7 @@ impl App {
             }
             "spk" => self.spk_win = Some(self.st.speaker_candidates()),
             "ref" => self.ref_win = Some(String::new()),
-            "qa" => self.qar_win = true,
+            "qa" => self.act_qa_rules(),
             "wrap" => self.wrap_win = Some((self.st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг, якого він не бачив багато років.".into(), false)),
             "branches" => self.br_win = Some(String::new()),
             "save" => self.message = self.st.save_project().map(|p| format!("Збережено: {p}")).unwrap_or_else(|e| e),
@@ -3287,6 +2883,15 @@ impl App {
         let syncing = self.st.syncing();
         let mut token = std::mem::take(&mut self.token);
         let mut nav = std::mem::replace(&mut self.nav_proj, stshell::StNav::new("look"));
+        // «Правила QA» розкриваються прямо на сторінці (раніше — кнопка «Налаштувати…» й окреме вікно): дані готуємо до замикання, дії застосовуємо після
+        let qa_f = self.st.file.unwrap_or(0);
+        let qa_rules = if nav.cur == "qa" { self.st.qa_rules_view(qa_f) } else { Vec::new() };
+        let (mut qa_apo, mut qa_words) = self.keep_edit.take().unwrap_or_else(|| self.st.qa_keep());
+        let qa_before = (qa_apo.clone(), qa_words.clone());
+        let mut qa_typo = self.typo_edit.take().unwrap_or_else(|| self.st.qa_typo());
+        let qa_typo_before = qa_typo.clone();
+        let mut qa_set: Option<(String, &'static str)> = None;
+        let mut qa_fix: Option<String> = None;
         let (mut apply, mut save, mut cancel) = (false, false, false);
         let mut branch_act: Option<(String, u8)> = None;
         let mut new_branch = false;
@@ -3517,12 +3122,50 @@ impl App {
                         stshell::number(ui, egui::DragValue::new(&mut v.line_limit).range(0.0..=500.0), w);
                     });
                     stshell::check(ui, &mut v.block_errors, "Не надсилати рядок із помилкою QA");
-                    stshell::grid_row(ui, "Правила перевірки тексту (літери, пробіли, апостроф, коди)", |ui| {
-                        if plain_button(ui, "Налаштувати…").clicked() {
-                            go = Some("qa");
+                    stshell::hint(ui, "Довжина тексту не обмежується: застосунок лише радить.");
+                    ui.add_space(8.0);
+                    stshell::sub(ui, "Якими знаками пишемо", false, |ui| {
+                        let choice_row = |ui: &mut egui::Ui, name: &str, cur: &mut String, items: &[(&str, &str)]| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.allocate_ui_with_layout(vec2(86.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.label(name);
+                                });
+                                for (val, label) in items {
+                                    stshell::chip_val(ui, cur, val.to_string(), label);
+                                }
+                            });
+                        };
+                        choice_row(ui, "Апостроф", &mut qa_apo, &[("any", "будь-який правильний"), ("’", "лише ’"), ("ʼ", "лише ʼ"), ("'", "лише '")]);
+                        choice_row(ui, "Лапки", &mut qa_typo.quotes, &[("«»", "«ялинки»"), ("„“", "„українські“"), ("\"\"", "\"прямі\"")]);
+                        choice_row(ui, "Тире", &mut qa_typo.dash, &[("—", "довге —"), ("–", "середнє –")]);
+                        choice_row(ui, "Три крапки", &mut qa_typo.ellipsis, &[("…", "один знак (…)"), ("...", "три крапки (...)")]);
+                        stshell::hint(ui, "Вибір працює, коли ввімкнено відповідне правило нижче («Лапки», «Тире», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
+                        ui.label(RichText::new("Латинські слова, які дозволено лишати в українському тексті (по слову в рядку):").size(crate::theme::snap(11.5)).color(MUTE));
+                        stshell::textarea(ui, &mut qa_words, 2);
+                    });
+                    stshell::sub(ui, "Правила", true, |ui| {
+                        for (id, title, explain, level, rows, fixable) in &qa_rules {
+                            egui::Frame::new().fill(PANEL2).corner_radius(CornerRadius::same(R2)).inner_margin(egui::Margin::symmetric(10, 7)).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(RichText::new(title).color(TEXT));
+                                    ui.label(RichText::new(format!("рядків: {rows}")).size(crate::theme::snap(11.0)).color(MUTE));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if *fixable > 0 && ui.small_button(format!("Виправити ({fixable})")).clicked() {
+                                            qa_fix = Some(id.clone());
+                                        }
+                                        for (lv, label) in [("bad", "Помилка"), ("warn", "Порада"), ("off", "Вимкнено")] {
+                                            if ui.selectable_label(level == lv, label).clicked() {
+                                                qa_set = Some((id.clone(), lv));
+                                            }
+                                        }
+                                    });
+                                });
+                                ui.label(RichText::new(explain).size(crate::theme::snap(11.0)).color(MUTE));
+                            });
+                            ui.add_space(4.0);
                         }
                     });
-                    stshell::hint(ui, "Які перевірки ввімкнено й що вони вважають помилкою чи порадою. Довжина тексту не обмежується: застосунок лише радить.");
                 }
                 "wrap" => {
                     stshell::grid_row(ui, "Перенесення рядків у повідомленнях гри", |ui| {
@@ -3612,6 +3255,22 @@ impl App {
                 }
             },
         );
+        // правила QA: зміни застосовуються одразу
+        if let Some((id, lv)) = qa_set {
+            self.st.set_rule_level(&id, lv);
+        }
+        if let Some(id) = qa_fix {
+            let n = self.st.fix_qa_rule(&id);
+            self.message = format!("Виправлено рядків: {n}");
+        }
+        if (qa_apo.clone(), qa_words.clone()) != qa_before {
+            self.st.set_qa_keep(&qa_apo, &qa_words);
+        }
+        if qa_typo != qa_typo_before {
+            self.st.set_qa_typo(&qa_typo);
+        }
+        self.keep_edit = Some((qa_apo, qa_words));
+        self.typo_edit = Some(qa_typo);
         self.nav_proj = nav;
         self.token = token;
         self.imp_terms = imp_terms;
@@ -3703,6 +3362,8 @@ impl App {
         let esc_armed = self.esc_at.is_some_and(|t| t.elapsed().as_secs() < 4);
         let mut sysbar = false;
         let own_chrome = self.chrome_own;
+        // налаштування вигляду: ті самі прапорці, що й у меню «Вигляд» і в меню «⋮» списку рядків; змінені тут застосовуються одразу
+        let mut view = (self.compact_rows, self.rows_zebra, self.st.group_same, self.show_keys, self.show_counts);
         let esc = stshell::StShell { key: "app", aria: "Налаштування", crumb: String::new(), height: 640.0, groups: Self::APP_PAGES, search: true, dirty, esc_armed }.show(
             ctx,
             &mut nav,
@@ -3728,11 +3389,27 @@ impl App {
                     });
                 }
                 "look" => {
-                    let mut sys = !own_chrome;
-                    if stshell::check(ui, &mut sys, "Системний заголовок вікна").changed() {
-                        sysbar = true;
-                    }
-                    stshell::hint(ui, "Запасний варіант: якщо власного заголовка не видно або його кнопки не працюють. Застосовується одразу.");
+                    stshell::sub(ui, "Список рядків", false, |ui| {
+                        stshell::check(ui, &mut view.0, "Щільний список");
+                        stshell::hint(ui, "Невибрані рядки — по два тексти в 44 px; вибраний розгортається в повну картку.");
+                        stshell::check(ui, &mut view.1, "Смугасті рядки");
+                        stshell::hint(ui, "Кожен другий рядок списку трохи світліший: легше вести оком.");
+                    });
+                    stshell::sub(ui, "Таблиця", false, |ui| {
+                        stshell::check(ui, &mut view.2, "Об’єднувати однакові рядки");
+                        stshell::hint(ui, "Рядки з однаковим оригіналом показуються одним рядком із позначкою «×N».");
+                        stshell::check(ui, &mut view.3, "Показувати ключі");
+                        stshell::hint(ui, "Службова назва рядка (наприклад, [2].name) у окремій колонці.");
+                        stshell::check(ui, &mut view.4, "Показувати кількість знаків");
+                        stshell::hint(ui, "Довжина перекладу й оригіналу: відхилення підсвічується.");
+                    });
+                    stshell::sub(ui, "Вікно", true, |ui| {
+                        let mut sys = !own_chrome;
+                        if stshell::check(ui, &mut sys, "Системний заголовок вікна").changed() {
+                            sysbar = true;
+                        }
+                        stshell::hint(ui, "Запасний варіант: якщо власного заголовка не видно або його кнопки не працюють. Застосовується одразу.");
+                    });
                 }
                 "ext" => extensions_page(ui, &ext_rows, &ext_gloss, &ext_cmds, &mut ext),
                 "update" => {
@@ -3813,6 +3490,7 @@ impl App {
             },
         );
         self.nav_app = nav;
+        (self.compact_rows, self.rows_zebra, self.st.group_same, self.show_keys, self.show_counts) = view;
         if sysbar {
             self.toggle_chrome(ctx);
         }
@@ -4546,7 +4224,7 @@ impl App {
         let mut act: Option<(String, u8)> = None; // 0 рядок, 1 сцена, 2 файл, 3 показати, 4 видалити
         let mut create = false;
         let mut auto: Option<bool> = None;
-        dlg("Групи рядків").open(&mut open).collapsible(false).default_width(560.0).show(ctx, |ui| {
+        dlg("Добірки рядків").open(&mut open).collapsible(false).default_width(560.0).show(ctx, |ui| {
             ui.label(RichText::new("Група — набір рядків, який зручно перекладати разом (персонаж, квест, мапа). Додайте вибраний рядок, його сцену чи файл.").size(crate::theme::snap(11.5)).color(MUTE));
             ui.add_space(6.0);
             for g in self.st.groups_view() {
@@ -4687,83 +4365,6 @@ impl App {
             }
             _ => self.st.delete_branch(&n).map(|_| format!("Гілку «{n}» видалено")).unwrap_or_else(|e| e),
         };
-    }
-
-    fn qarules_window(&mut self, ctx: &egui::Context) {
-        if !self.qar_win {
-            return;
-        }
-        let f = self.st.file.unwrap_or(0);
-        let mut open = true;
-        let mut set: Option<(String, &'static str)> = None;
-        let mut fix: Option<String> = None;
-        let (mut apo, mut words) = self.keep_edit.take().unwrap_or_else(|| self.st.qa_keep());
-        let before = (apo.clone(), words.clone());
-        let mut typo = self.typo_edit.take().unwrap_or_else(|| self.st.qa_typo());
-        let typo_before = typo.clone();
-        dlg("Правила QA").open(&mut open).collapsible(false).default_width(620.0).default_height(440.0).show(ctx, |ui| {
-            ui.label(RichText::new("Правила про форму перекладу: літери чужого алфавіту, приховані знаки, пробіли тощо. Кількість — у поточному файлі.").size(crate::theme::snap(11.5)).color(MUTE));
-            ui.add_space(6.0);
-            stshell::field_label(ui, "ЯКИМИ ЗНАКАМИ ПИШЕМО");
-            let choice_row = |ui: &mut egui::Ui, name: &str, cur: &mut String, items: &[(&str, &str)]| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.allocate_ui_with_layout(vec2(86.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.label(name);
-                    });
-                    for (v, label) in items {
-                        stshell::chip_val(ui, cur, v.to_string(), label);
-                    }
-                });
-            };
-            choice_row(ui, "Апостроф", &mut apo, &[("any", "будь-який правильний"), ("’", "лише ’"), ("ʼ", "лише ʼ"), ("'", "лише '")]);
-            choice_row(ui, "Лапки", &mut typo.quotes, &[("«»", "«ялинки»"), ("„“", "„українські“"), ("\"\"", "\"прямі\"")]);
-            choice_row(ui, "Тире", &mut typo.dash, &[("—", "довге —"), ("–", "середнє –")]);
-            choice_row(ui, "Три крапки", &mut typo.ellipsis, &[("…", "один знак (…)"), ("...", "три крапки (...)")]);
-            stshell::hint(ui, "Вибір працює, коли ввімкнено відповідне правило нижче («Лапки», «Тире», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
-            ui.add_space(4.0);
-            ui.label(RichText::new("Латинські слова, які дозволено лишати в українському тексті (по слову в рядку):").size(crate::theme::snap(11.5)).color(MUTE));
-            stshell::textarea(ui, &mut words, 2);
-            ui.add_space(6.0);
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for (id, title, explain, level, rows, fixable) in self.st.qa_rules_view(f) {
-                    egui::Frame::new().fill(PANEL2).corner_radius(CornerRadius::same(R2)).inner_margin(egui::Margin::symmetric(10, 7)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(&title).color(TEXT));
-                            ui.label(RichText::new(format!("рядків: {rows}")).size(crate::theme::snap(11.0)).color(MUTE));
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if fixable > 0 && ui.small_button(format!("Виправити ({fixable})")).clicked() {
-                                    fix = Some(id.clone());
-                                }
-                                for (lv, label) in [("bad", "Помилка"), ("warn", "Порада"), ("off", "Вимкнено")] {
-                                    if ui.selectable_label(level == lv, label).clicked() {
-                                        set = Some((id.clone(), lv));
-                                    }
-                                }
-                            });
-                        });
-                        ui.label(RichText::new(&explain).size(crate::theme::snap(11.0)).color(MUTE));
-                    });
-                    ui.add_space(4.0);
-                }
-            });
-        });
-        if let Some((id, lv)) = set {
-            self.st.set_rule_level(&id, lv);
-        }
-        if let Some(id) = fix {
-            let n = self.st.fix_qa_rule(&id);
-            self.message = format!("Виправлено рядків: {n}");
-        }
-        if (apo.clone(), words.clone()) != before {
-            self.st.set_qa_keep(&apo, &words);
-        }
-        if typo != typo_before {
-            self.st.set_qa_typo(&typo);
-        }
-        self.keep_edit = if open { Some((apo, words)) } else { None };
-        self.typo_edit = if open { Some(typo) } else { None };
-        self.qar_win = open;
     }
 
     fn wrap_window(&mut self, ctx: &egui::Context) {
@@ -4960,7 +4561,7 @@ impl App {
         }
         let mut open = true;
         let mut undo: Option<String> = None;
-        dlg("Активність").open(&mut open).collapsible(false).default_width(640.0).default_height(460.0).show(ctx, |ui| {
+        dlg("Історія масових дій").open(&mut open).collapsible(false).default_width(640.0).default_height(460.0).show(ctx, |ui| {
             ui.label(RichText::new("Масові дії (надсилання, вичитка, автозаповнення, заміни, злиття) можна скасувати, поки рядки не змінено, і потім повторити.").size(crate::theme::snap(11.5)).color(MUTE));
             ui.add_space(6.0);
             let items = self.st.activity();
@@ -5023,55 +4624,16 @@ fn paint_qa_mark(ui: &egui::Ui, c: egui::Pos2, bad: bool) {
     ui.painter().text(c + vec2(0.0, 0.5), Align2::CENTER_CENTER, "!", ipw(10.5, 800), Color32::from_rgb(0x1b, 0x1c, 0x1f));
 }
 
-/// Варіанти оформлення приміток QA для порівняння на справжньому інтерфейсі: `[список, смуга під полем, шапка рядка]`.
-/// Список: 0 коло «!» для всього, 1 червоний трикутник для помилки й жовте коло для поради, 2 статус-кружок із крапкою-бейджем,
-/// 3 статус-кружок і «!» праворуч, 4 лише помилки (поради в списку не видно). Смуга: 0 «Лишити так», 1 «Лишити так» і «Не питати»,
-/// 2 стисла в один рядок із ✕. Шапка: 0 лише статус, 1 статус і знак.
-pub(crate) static QA_VAR: [std::sync::atomic::AtomicU8; 3] = [std::sync::atomic::AtomicU8::new(1), std::sync::atomic::AtomicU8::new(1), std::sync::atomic::AtomicU8::new(1)];
-
-pub(crate) fn qa_var(i: usize) -> u8 {
-    QA_VAR[i].load(std::sync::atomic::Ordering::Relaxed)
-}
-
 fn paint_qa_triangle(ui: &egui::Ui, c: egui::Pos2) {
     let tri = vec![pos2(c.x, c.y - 5.5), pos2(c.x + 5.5, c.y + 4.5), pos2(c.x - 5.5, c.y + 4.5)];
     ui.painter().add(egui::Shape::convex_polygon(tri, BAD, Stroke::NONE));
 }
 
-/// Значок стану рядка; `mark` — примітка QA: `Some(true)` помилка, `Some(false)` порада (вигляд залежить від варіанта `QA_VAR[0]`).
+/// Значок стану рядка; `mark` — примітка QA: `Some(true)` помилка (червоний трикутник), `Some(false)` порада (жовте коло «!»).
 fn paint_state(ui: &egui::Ui, c: egui::Pos2, s: RowStatus, mark: Option<bool>) {
     if let Some(bad) = mark {
-        match qa_var(0) {
-            1 => {
-                if bad { paint_qa_triangle(ui, c) } else { paint_qa_mark(ui, c, false) }
-                return;
-            }
-            2 => {
-                paint_state(ui, c, s, None);
-                let bc = c + vec2(6.0, -6.0);
-                ui.painter().circle_filled(bc, 5.5, BG);
-                ui.painter().circle_filled(bc, 4.0, if bad { BAD } else { WARN });
-                return;
-            }
-            3 => {
-                paint_state(ui, c, s, None);
-                paint_qa_mark(ui, pos2(ui.max_rect().right() - 56.0, c.y + 14.0), bad);
-                return;
-            }
-            4 => {
-                if bad {
-                    paint_qa_triangle(ui, c);
-                    return;
-                }
-                // порада в списку не показується: малюється лише статус
-                paint_state(ui, c, s, None);
-                return;
-            }
-            _ => {
-                paint_qa_mark(ui, c, bad);
-                return;
-            }
-        }
+        if bad { paint_qa_triangle(ui, c) } else { paint_qa_mark(ui, c, false) }
+        return;
     }
     let p = ui.painter();
     match s {
@@ -7323,9 +6885,14 @@ mod ui_tests {
         assert_eq!(app.st.twin_ghost_count(f), 3, "три порожні двійники мають примару");
         let mut h = harness(app);
         h.run();
-        // у таблиці: рядок з підказкою називається «… — підказка: …» і є кнопка «Прийняти підказки»
+        // у таблиці: рядок з підказкою називається «… — підказка: …»; окремої кнопки «Прийняти підказки» в шапці немає: вона в меню рядків
         assert_eq!(h.get_all_by_label_contains("— підказка: Ласкаво просимо до села, мандрівнику").count(), 3, "три рядки з підказкою");
-        h.get_by_label("Прийняти підказки");
+        assert!(h.query_by_label("Прийняти підказки").is_none(), "кнопки в шапці немає");
+        h.state_mut().row_menu = Some((egui::pos2(500.0, 300.0), f, vec![rows[1]]));
+        h.run();
+        assert!(h.query_by_label("Прийняти підказки…").is_some(), "пункт у меню рядків");
+        h.state_mut().row_menu = None;
+        h.run();
         assert_eq!(h.state().st.progress(), before, "примари не рахуються у відсотках");
         assert!(h.state().st.target_of(f, rows[1]).is_empty());
         // Tab на вибраному рядку приймає примару й веде до наступного рядка
@@ -7335,7 +6902,9 @@ mod ui_tests {
         assert_eq!(h.state().st.target_of(f, rows[1]), "Ласкаво просимо до села, мандрівнику");
         assert_eq!(h.state().st.row.map(|r| r > rows[1]), Some(true), "перейшли далі");
         // «Прийняти підказки»: вікно з повзунком; повтори мають довіру 100 %, тож проходять будь-який поріг
-        h.get_by_label("Прийняти підказки").click();
+        h.state_mut().row_menu = Some((egui::pos2(500.0, 300.0), f, vec![rows[1]]));
+        h.run();
+        h.get_by_label("Прийняти підказки…").click();
         h.run_steps(6);
         h.get_by_label("Прийняти 2").click();
         h.run();
@@ -7644,9 +7213,9 @@ mod ui_tests {
         h.state_mut().build_win = Some(h.state().st.build_defaults());
         frame(&mut h, "діалог «Збірка в гру»");
         h.state_mut().build_win = None;
-        h.state_mut().qar_win = true;
-        frame(&mut h, "діалог «Правила QA»");
-        h.state_mut().qar_win = false;
+        h.state_mut().act_qa_rules();
+        frame(&mut h, "сторінка «Правила QA»");
+        h.state_mut().settings = None;
         h.state_mut().find_win = Some(("Thing number 1".into(), "Предмет".into(), false, false));
         frame(&mut h, "діалог «Знайти й замінити» з текстом");
         h.state_mut().find_win = None;
@@ -7660,7 +7229,7 @@ mod ui_tests {
         frame(&mut h, "діалог «Мовці»");
         h.state_mut().spk_win = None;
         h.state_mut().groups_win = Some(String::new());
-        frame(&mut h, "діалог «Групи рядків»");
+        frame(&mut h, "діалог «Добірки рядків»");
         h.state_mut().groups_win = None;
         h.state_mut().br_win = Some(String::new());
         frame(&mut h, "діалог «Гілки»");
@@ -7861,7 +7430,7 @@ mod ui_tests {
         let data = game("tall");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
-        app.qar_win = true;
+        app.wrap_win = Some((app.st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені.".into(), false));
         let mut h = Harness::builder().with_size(egui::vec2(1360.0, 420.0)).build_state(|ctx, app: &mut App| {
             theme::apply(ctx);
             app.frame(ctx);
@@ -7869,7 +7438,7 @@ mod ui_tests {
         for _ in 0..4 {
             h.run();
         }
-        let r = h.ctx.memory(|m| m.area_rect(egui::Id::new(("dlg", "Правила QA")))).expect("діалог є");
+        let r = h.ctx.memory(|m| m.area_rect(egui::Id::new(("dlg", "Перенесення рядків")))).expect("діалог є");
         assert!((r.height() - (420.0 - 64.0)).abs() < 1.5, "висота вікно − 64: {}", r.height());
         let cl = h.get_by_label("Закрити").bounding_box().unwrap();
         assert!(cl.y1 as f32 <= r.bottom() && (r.bottom() - cl.y1 as f32 - 3.0).abs() < 1.5, "кнопка внизу вікна діалогу: {} від низу", r.bottom() - cl.y1 as f32);
@@ -7878,7 +7447,7 @@ mod ui_tests {
         for _ in 0..4 {
             h.run();
         }
-        assert!(!h.state().qar_win);
+        assert!(h.state().wrap_win.is_none());
     }
 
     /// Поки відкрито діалог, кнопки вікна («Згорнути», «Розгорнути», «Закрити») лишаються над підложкою й працюють (у вебі вони над `.dlg-scrim`).
@@ -8089,9 +7658,9 @@ mod ui_tests {
             h.state_mut().wrap_win = Some((wrap, "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг.".into(), false));
             shot(&mut h, "w1-wrap");
             h.state_mut().wrap_win = None;
-            h.state_mut().qar_win = true;
+            h.state_mut().act_qa_rules();
             shot(&mut h, "w2-qa-rules");
-            h.state_mut().qar_win = false;
+            h.state_mut().settings = None;
             let bd = h.state().st.build_defaults();
             h.state_mut().build_win = Some(bd);
             shot(&mut h, "w3-build");
@@ -8655,7 +8224,7 @@ mod ui_tests {
         let data = game("typochoice");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
-        app.qar_win = true;
+        app.act_qa_rules();
         let mut h = harness(app);
         h.run();
         h.run();
@@ -8873,64 +8442,6 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Знімки варіантів приміток QA на справжньому інтерфейсі: `TRANSLY_SHOTS=<тека> cargo test -p transly-app qa_variants_shots -- --ignored`.
-    #[test]
-    #[ignore]
-    fn qa_variants_shots() {
-        use std::sync::atomic::Ordering::Relaxed;
-        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
-        std::fs::create_dir_all(&out).unwrap();
-        let base = std::env::temp_dir().join(format!("transly-ui-qavar-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let data = base.join("MyGame").join("data");
-        std::fs::create_dir_all(&data).unwrap();
-        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"\\C[2]Soldier\\C[0]","description":"","iconIndex":0,"note":""},{"id":2,"name":"Army jumpsuit","description":"","iconIndex":0,"note":""},{"id":3,"name":"Medic","description":"","iconIndex":0,"note":""}]"#).unwrap();
-        let mut app = App::default();
-        app.st.open_game(&data).unwrap();
-        let rows: Vec<usize> = (0..app.st.row_count(0)).collect();
-        let find = |app: &App, s: &str| rows.iter().copied().find(|r| app.st.source_of(0, *r).contains(s)).unwrap();
-        let (re, ra, rc) = (find(&app, "Soldier"), find(&app, "Army"), find(&app, "Medic"));
-        app.st.edit(0, re, "Солдат");
-        app.st.submit(0, ra, "Військовий комбінезон").unwrap();
-        app.st.edit(0, rc, "Медик");
-        println!("помилка: {:?}, порада: {:?}", app.st.file_bad_rows(0).get(&re), app.st.file_bad_rows(0).get(&ra));
-        app.focus = true;
-        let mut h = harness(app);
-        let crop = |h: &mut egui_kittest::Harness<'_, App>, name: &str, x: u32, y: u32, w: u32, hh: u32| {
-            let img = h.render().unwrap();
-            image::imageops::crop_imm(&img, x, y, w, hh).to_image().save(out.join(format!("{name}.png"))).unwrap();
-        };
-        // список: A0..A4
-        for a in 0..=4u8 {
-            QA_VAR[0].store(a, Relaxed);
-            h.state_mut().st.row = Some(ra);
-            h.run_steps(4);
-            crop(&mut h, &format!("qa-A{a}"), 40, 76, 300, 150);
-        }
-        // смуга під полем: Б1..Б3 (порада), Б4 (помилка)
-        for b in 0..=2u8 {
-            QA_VAR[1].store(b, Relaxed);
-            h.state_mut().st.row = Some(ra);
-            h.run_steps(4);
-            crop(&mut h, &format!("qa-B{b}"), 460, 380, 740, 120);
-        }
-        h.state_mut().st.row = Some(re);
-        h.run_steps(4);
-        crop(&mut h, "qa-B3", 460, 380, 740, 140);
-        // шапка: В0, В1
-        QA_VAR[0].store(0, Relaxed);
-        for v in 0..=1u8 {
-            QA_VAR[2].store(v, Relaxed);
-            h.state_mut().st.row = Some(ra);
-            h.run_steps(4);
-            crop(&mut h, &format!("qa-V{v}"), 460, 85, 740, 40);
-        }
-        // основні вигляди: список А1, смуга Б2, шапка В2
-        QA_VAR[0].store(1, Relaxed);
-        QA_VAR[1].store(1, Relaxed);
-        QA_VAR[2].store(1, Relaxed);
-    }
-
     /// Знімки бігунка з рисками, що розходяться: `TRANSLY_SHOTS=<тека> cargo test -p transly-app grip_distance_shots -- --ignored`.
     #[test]
     #[ignore]
@@ -8965,83 +8476,6 @@ mod ui_tests {
             image::imageops::crop_imm(&img, 296, 70, 52, 690).to_image().save(out.join(format!("grip-{k}.png"))).unwrap();
         }
         let _ = n;
-    }
-
-    /// Знімки трьох виглядів головних меню: `TRANSLY_SHOTS=<тека> cargo test -p transly-app menu_variants_shots -- --ignored`.
-    #[test]
-    #[ignore]
-    fn menu_variants_shots() {
-        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
-        std::fs::create_dir_all(&out).unwrap();
-        let data = game("menuvar");
-        let mut app = App::default();
-        app.st.open_game(&data).unwrap();
-        app.st.row = Some(0);
-        let mut h = Harness::builder().with_size(egui::vec2(1000.0, 760.0)).build_state(|ctx, app: &mut App| {
-            theme::apply(ctx);
-            app.frame(ctx);
-        }, app);
-        h.run();
-        h.run();
-        for v in [3u8] {
-            MENU_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
-            for (k, label) in ["Меню Файл", "Меню Вигляд", "Меню Інструменти"].into_iter().enumerate() {
-                if h.query_by_label("Головне меню").is_some() {
-                    h.get_by_label("Головне меню").click();
-                    h.run();
-                    h.run();
-                }
-                let p = center_of(&h, label);
-                press_at(&mut h, p);
-                h.run();
-                h.run();
-                let img = h.render().unwrap();
-                image::imageops::crop_imm(&img, 0, 0, 640, 740).to_image().save(out.join(format!("menu-M{v}-{k}.png"))).unwrap();
-                press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
-                h.run();
-                h.run();
-                h.run();
-            }
-        }
-        MENU_VAR.store(3, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Знімки способів показати стан пункту в меню «Вигляд»: `TRANSLY_SHOTS=<тека> cargo test -p transly-app menu_mark_shots -- --ignored`.
-    #[test]
-    #[ignore]
-    fn menu_mark_shots() {
-        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
-        std::fs::create_dir_all(&out).unwrap();
-        let data = game("menumark");
-        let mut app = App::default();
-        app.st.open_game(&data).unwrap();
-        app.st.row = Some(0);
-        app.show_keys = true;
-        let mut h = Harness::builder().with_size(egui::vec2(1000.0, 760.0)).build_state(|ctx, app: &mut App| {
-            theme::apply(ctx);
-            app.frame(ctx);
-        }, app);
-        h.run();
-        h.run();
-        for v in 0..=5u8 {
-            MARK_VAR.store(v, std::sync::atomic::Ordering::Relaxed);
-            if h.query_by_label("Головне меню").is_some() {
-                h.get_by_label("Головне меню").click();
-                h.run();
-                h.run();
-            }
-            let p = center_of(&h, "Меню Вигляд");
-            press_at(&mut h, p);
-            h.run();
-            h.run();
-            let img = h.render().unwrap();
-            image::imageops::crop_imm(&img, 150, 30, 500, 530).to_image().save(out.join(format!("mark-K{v}.png"))).unwrap();
-            press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
-            h.run();
-            h.run();
-            h.run();
-        }
-        MARK_VAR.store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// «Не питати» під порадою QA ховає цю пораду в усіх рядках проєкту, а «Лишити так» — лише в цьому рядку.
@@ -9736,6 +9170,39 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Кілька QA-приміток до одного рядка — одна картка з «Лишити все так» і меню «⋮» біля кожної (а не стопка однакових смуг із повторами кнопок).
+    #[test]
+    fn several_qa_notes_make_one_card() {
+        let data = game("qacard");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.edit(0, 0, "  Подвійні  пробіли  ");
+        app.focus = true;
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run_steps(4);
+        assert!(h.query_by_label_contains("зауваження до рядка").is_some() || h.query_by_label_contains("зауважень до рядка").is_some(), "картка з кількома зауваженнями");
+        h.get_by_label("Лишити все так");
+        assert!(h.query_all_by_label("Не питати").next().is_none(), "окремих «Не питати» на кожній примітці більше немає");
+    }
+
+    /// Нижній рядок не повторює, де ви зараз (це вже в заголовку), а лічильник вичитування клікабельний і показує лише ці рядки.
+    #[test]
+    fn the_status_bar_does_not_repeat_the_position_and_counts_are_clickable() {
+        let data = game("statusbar");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.edit(0, 0, "Герой");
+        let _ = app.st.submit(0, 0, "Герой");
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("рядок 1 з").is_none(), "положення рядка в нижньому рядку не повторюється");
+        h.get_by_label_contains("вичитування").click();
+        h.run_steps(2);
+        assert_eq!(h.state().st.filter, Filter::Sent);
+    }
+
     /// Клавіатурне виділення рядків: Shift+↓ тягне виділення, Shift+↑ повертає назад, Ctrl+A — усі, Esc знімає.
     #[test]
     fn rows_are_selected_with_the_keyboard() {
@@ -9853,7 +9320,7 @@ mod ui_tests {
         let data = game("qashot");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
-        app.qar_win = true;
+        app.act_qa_rules();
         let mut h = harness(app);
         h.run();
         h.run();
@@ -10165,14 +9632,14 @@ mod ui_tests {
         press_at(&mut h, p);
         h.run();
         h.run();
-        assert!(h.query_by_label("Групи рядків…").is_some(), "меню Інструменти відкрилось");
-        let p = center_of(&h, "Групи рядків…");
+        assert!(h.query_by_label("Добірки рядків…").is_some(), "меню Інструменти відкрилось");
+        let p = center_of(&h, "Добірки рядків…");
         h.input_mut().events.push(egui::Event::PointerMoved(p));
         h.run();
         press_at(&mut h, p);
         h.run();
         h.run();
-        assert!(h.state().groups_win.is_some(), "пункт «Групи рядків…» спрацював від кліку мишею");
+        assert!(h.state().groups_win.is_some(), "пункт «Добірки рядків…» спрацював від кліку мишею");
         h.run();
         h.run();
         assert!(!h.state().menu_row && h.query_by_label("Головне меню").is_some(), "після вибору пункту стрічка повернулась до бургера");
@@ -10544,12 +10011,6 @@ mod ui_tests {
         h.state_mut().activity_win = true;
         shot(&mut h, "d3-activity");
         h.state_mut().activity_win = false;
-        h.state_mut().qar_win = true;
-        shot(&mut h, "d4-qa");
-        h.set_size(egui::vec2(1360.0, 420.0));
-        shot(&mut h, "d5-qa-short");
-        h.set_size(egui::vec2(1360.0, 800.0));
-        h.state_mut().qar_win = false;
         for (n, page) in [("d6-proj-look", "look"), ("d7-proj-branches", "branches"), ("d8-proj-danger", "danger"), ("d12-proj-lang", "lang"), ("d13-proj-qa", "qa")] {
             h.state_mut().settings = h.state().st.settings_view();
             h.state_mut().nav_proj.cur = page;
@@ -10712,7 +10173,6 @@ mod ui_tests {
         h.run();
         h.render().unwrap().save(dir_out.join("edit.png")).unwrap();
         h.state_mut().focus = false;
-        h.state_mut().qar_win = true;
         h.state_mut().wrap_win = Some((h.state().st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг.".into(), false));
         h.state_mut().groups_win = Some(String::new());
         h.run();

@@ -412,25 +412,112 @@ fn card_head_x(ui: &mut egui::Ui, title: &str, sub: Option<&str>, sub_col: Color
 
 /// Зауваження QA смугами-попередженнями (як `.st-warn` у налаштуваннях): кольорова смуга зліва, круглий значок «!», перше речення жирним, далі текст.
 /// Червона — помилка, жовта — порада.
-pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) -> Option<(String, bool)> {
-    let mut ignore = None;
-    for (n, i) in issues.iter().enumerate() {
-        if n > 0 {
-            ui.add_space(8.0);
+pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = Vec::new();
+    let split = |m: &str| -> (String, String) {
+        match m.find(". ") {
+            Some(p) => (m[..=p].to_string(), m[p + 2..].trim().to_string()),
+            None => (m.to_string(), String::new()),
         }
-        let (head, rest) = match i.message.find(". ") {
-            Some(p) => (&i.message[..=p], i.message[p + 2..].trim()),
-            None => (i.message.as_str(), ""),
-        };
+    };
+    // одна примітка: звичайна смуга; кілька — одна картка зі списком (а не стопка однакових смуг із повторами кнопок)
+    if issues.len() == 1 {
+        let i = &issues[0];
+        let (head, rest) = split(&i.message);
         let bad = i.severity == transly_core::qa::Severity::Bad;
         // порада (жовта) має «Лишити так»; помилку лишити не можна: її виправляють
-        match crate::stshell::warn_banner_act(ui, bad, head, rest, (!bad).then_some("Лишити так")) {
-            1 => ignore = Some((i.key.clone(), false)),
-            2 => ignore = Some((i.key.clone(), true)),
+        match crate::stshell::warn_banner_act(ui, bad, &head, &rest, (!bad).then_some("Лишити так")) {
+            1 => out.push((i.key.clone(), false)),
+            2 => out.push((i.key.clone(), true)),
             _ => {}
         }
+        return out;
     }
-    ignore
+    if issues.is_empty() {
+        return out;
+    }
+    let any_bad = issues.iter().any(|i| i.severity == transly_core::qa::Severity::Bad);
+    let tint = if any_bad { BAD } else { WARN };
+    let (bg, ring) = (theme::over(BG, tint, 0.14), theme::over(BG, tint, 0.60));
+    let n = issues.len();
+    let title = format!("{n} {} до рядка", transly_core::plural::plural_form(n as i64, ["зауваження", "зауваження", "зауважень"]));
+    egui::Frame::new().fill(bg).stroke(Stroke::new(1.0_f32, ring)).corner_radius(CornerRadius::same(crate::theme::R3)).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+        let warns = issues.iter().filter(|i| i.severity != transly_core::qa::Severity::Bad).count();
+        let stacked = ui.available_width() < 330.0;
+        let head = |ui: &mut egui::Ui, out: &mut Vec<(String, bool)>| {
+            let (c, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+            ui.painter().circle_filled(c.center(), 11.0, tint);
+            ui.painter().text(c.center(), Align2::CENTER_CENTER, "!", ipw(14.0, 800), Color32::from_rgb(0x1b, 0x1c, 0x1f));
+            ui.label(RichText::new(&title).font(ipw(12.5, 700)).color(Color32::WHITE));
+            if warns > 0 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(egui::Button::new(RichText::new("Лишити все так").font(ip(12.5)).color(TEXT)).min_size(vec2(0.0, 28.0))).on_hover_text("Бачили й згодні: примітки зникнуть, поки ви не зміните рядок знову").clicked() {
+                        for i in issues.iter().filter(|i| i.severity != transly_core::qa::Severity::Bad) {
+                            out.push((i.key.clone(), false));
+                        }
+                    }
+                });
+            }
+        };
+        if stacked {
+            ui.horizontal(|ui| {
+                let (c, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                ui.painter().circle_filled(c.center(), 11.0, tint);
+                ui.painter().text(c.center(), Align2::CENTER_CENTER, "!", ipw(14.0, 800), Color32::from_rgb(0x1b, 0x1c, 0x1f));
+                ui.label(RichText::new(&title).font(ipw(12.5, 700)).color(Color32::WHITE));
+            });
+            if warns > 0 && ui.add(egui::Button::new(RichText::new("Лишити все так").font(ip(12.5)).color(TEXT)).min_size(vec2(0.0, 28.0))).on_hover_text("Бачили й згодні: примітки зникнуть, поки ви не зміните рядок знову").clicked() {
+                for i in issues.iter().filter(|i| i.severity != transly_core::qa::Severity::Bad) {
+                    out.push((i.key.clone(), false));
+                }
+            }
+        } else {
+            ui.horizontal(|ui| head(ui, &mut out));
+        }
+        for (k, i) in issues.iter().enumerate() {
+            let (h, rest) = split(&i.message);
+            let bad = i.severity == transly_core::qa::Severity::Bad;
+            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().hline(line.x_range(), line.center().y, Stroke::new(1.0_f32, ring));
+            ui.horizontal(|ui| {
+                let dot = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover()).0;
+                ui.painter().circle_filled(dot.center(), 3.0, if bad { BAD } else { WARN });
+                let menu_w = if bad { 0.0 } else { 30.0 };
+                ui.scope(|ui| {
+                    ui.set_max_width((ui.available_width() - menu_w).max(80.0));
+                    let mut job = egui::text::LayoutJob::default();
+                    job.append(&h, 0.0, egui::TextFormat { font_id: ipw(12.5, 700), color: Color32::WHITE, ..Default::default() });
+                    if !rest.is_empty() {
+                        job.append(&format!(" {rest}"), 0.0, egui::TextFormat { font_id: ip(12.5), color: TEXT, ..Default::default() });
+                    }
+                    ui.add(egui::Label::new(job).wrap());
+                });
+                if !bad {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (r, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                        if resp.hovered() {
+                            ui.painter().rect_filled(r, CornerRadius::same(8), GHOST_HOVER);
+                        }
+                        icons::paint(ui, Rect::from_center_size(r.center(), vec2(14.0, 14.0)), "dots", if resp.hovered() { TEXT } else { MUTE });
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Дії з приміткою: {h}")));
+                        let resp = resp.on_hover_text("Лишити так або більше не питати про цей тип");
+                        crate::pop(ui, &resp, &format!("qa-note-{k}"), |ui| {
+                            ui.set_min_width(260.0);
+                            if crate::mi(ui, "Лишити так", true).clicked() {
+                                out.push((i.key.clone(), false));
+                            }
+                            if crate::mi(ui, "Не питати про цей тип у проєкті", true).clicked() {
+                                out.push((i.key.clone(), true));
+                            }
+                        });
+                    });
+                }
+            });
+        }
+    });
+    out
 }
 
 /// Пунктирний розділювач продовження опису (колір `EDGE`): починається й закінчується повним штрихом, проміжки однакові;
@@ -1653,7 +1740,7 @@ impl App {
             egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 6, bottom: 12 }).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
                 let iss = if self.scene_mode || self.focus { Vec::new() } else { self.st.issues(f, r, &self.draft) };
-                if let Some((key, all)) = qa_banners(ui, &iss) {
+                for (key, all) in qa_banners(ui, &iss) {
                     if all {
                         self.st.mute_issue_kind(&key);
                     } else {
@@ -2259,22 +2346,8 @@ impl App {
     /// (статус, мовець, довжина). Коли поле відкрито, воно накриває назву й займає все місце. `right` — правий край (ліворуч від ⋮); повертає лівий край поля.
     fn table_field(&mut self, ui: &mut egui::Ui, f: usize, hd: Rect, right: f32, open: bool) -> f32 {
         let top = hd.top() + 5.0;
-        // підказки (повтори, пам'ять, переклад зі слів): кнопка праворуч від поля відкриває вікно прийняття
-        let mut field_right = right;
-        let empty_left = self.st.file_progress().get(f).is_some_and(|(total, done)| total > done);
-        if empty_left {
-            let label = "Прийняти підказки".to_string();
-            let g = ui.painter().layout_no_wrap(label.clone(), ip(12.0), Color32::WHITE);
-            let rect = Rect::from_min_size(pos2(right - (g.size().x + 20.0), top), vec2(g.size().x + 20.0, 24.0));
-            let resp = ui.interact(rect, ui.id().with("accept-hints"), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label.clone()));
-            ui.painter().rect_filled(rect, CornerRadius::same(8), if resp.hovered() { accent_hover() } else { accent_solid() });
-            ui.painter().galley(pos2(rect.left() + 10.0, rect.center().y - g.size().y / 2.0), g, Color32::WHITE);
-            if resp.on_hover_text("Переклад для порожніх рядків із повторів, пам'яті й знайомих слів: оберіть, від скількох відсотків довіри приймати").clicked() {
-                self.hints_open = true;
-            }
-            field_right = rect.left() - 6.0;
-        }
+        // «Прийняти підказки» — масова дія: живе в меню рядків (правий клік), в «Інструменти» й у Ctrl+K, а не окремою кнопкою в шапці
+        let field_right = right;
         // мітки активних фільтрів: (назва, значення, колір, що скинути)
         let len_names = ["", "далеко від оригіналу", "довші за оригінал", "коротші за оригінал"];
         let mut tks: Vec<(&str, String, Color32, u8)> = Vec::new();
@@ -2292,7 +2365,7 @@ impl App {
         }
         if let Some(id) = self.st.group_filter.clone() {
             let name = self.st.groups_view().into_iter().find(|g| g.id == id).map_or(String::new(), |g| g.name);
-            tks.push(("група", name, INFO, 4));
+            tks.push(("добірка", name, INFO, 4));
         }
         let focused_now = open;
         let x1 = field_right.max(hd.left() + 120.0);
@@ -3603,7 +3676,7 @@ impl App {
                 };
                 let lg = ui.painter().layout_no_wrap(label.to_string(), ip(12.0), MUTE);
                 // примітка QA рядка: той самий знак «!», що в списку й під полем (червоний — помилка, жовтий — порада)
-                let qa_mark = self.st.file_bad_rows(f).get(&r).copied().filter(|_| crate::qa_var(2) == 1);
+                let qa_mark = self.st.file_bad_rows(f).get(&r).copied();
                 let pr = Rect::from_min_max(pos2(cr.right() - (lg.size().x + 36.0 + if qa_mark.is_some() { 22.0 } else { 0.0 }), cr.top()), cr.right_bottom());
                 // шлях і тип рядка стискаються, щоб не налізти на позначку стану праворуч (раніше довгий оригінал заходив під неї)
                 let kind = self.st.kind_label(f, r);
@@ -4081,7 +4154,7 @@ impl App {
                 let iss = self.st.issues(f, r, &self.draft);
                 if !iss.is_empty() {
                     ui.add_space(12.0);
-                    if let Some((key, all)) = qa_banners(ui, &iss) {
+                    for (key, all) in qa_banners(ui, &iss) {
                         if all {
                             self.st.mute_issue_kind(&key);
                         } else {

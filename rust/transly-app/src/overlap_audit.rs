@@ -464,13 +464,11 @@ fn audit(sizes: &[(f32, f32, &str)], extended: bool) -> (BTreeSet<String>, usize
         snap(&mut h, "гарячі клавіші", &mut found, &mut states);
         h.state_mut().keys_win = false;
         // меню
-        for (label, name) in [("Головне меню", "головне меню")] {
-            if h.query_by_label(label).is_some() {
-                h.get_by_label(label).click();
-                snap(&mut h, name, &mut found, &mut states);
-                h.input_mut().events.push(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });
-                h.run_steps(3);
-            }
+        if h.query_by_label("Головне меню").is_some() {
+            h.get_by_label("Головне меню").click();
+            snap(&mut h, "головне меню", &mut found, &mut states);
+            h.input_mut().events.push(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });
+            h.run_steps(3);
         }
     }
     (found, states)

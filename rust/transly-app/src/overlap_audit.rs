@@ -293,7 +293,7 @@ fn audit(sizes: &[(f32, f32, &str)], extended: bool) -> (BTreeSet<String>, usize
             covered_text(&layers, screen, &format!("{tag} {name}"), found);
             *states += 1;
             // знімок кожного стану, де знайшлося щось нове (для огляду очима)
-            if found.len() > before {
+            if found.len() > before || std::env::var_os("TRANSLY_ALL").is_some() {
                 if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
                     std::fs::create_dir_all(&dir).unwrap();
                     let file: String = format!("{tag}-{name}").chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();

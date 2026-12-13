@@ -2988,9 +2988,27 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 14.0;
                 let small = |t: String, c: Color32| RichText::new(t).size(crate::theme::snap(11.0)).color(c);
                 let now = chrono::Utc::now().timestamp_millis() as f64;
+                let full = ui.max_rect();
+                // праворуч: щит QA, сесія, лічильник вичитування (малюються першими, щоб знати, скільки місця лишилось ліворуч)
+                let right = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    if self.st.is_open() {
+                        self.qa_chip(ui);
+                        let mins = ((now as i64 - self.st.session_start) / 60000).max(0);
+                        ui.label(small(format!("Сесія: {} змін · {mins} хв", self.st.session_edits), MUTE));
+                        if let Some(f) = self.st.file {
+                            let n = self.st.row_count(f);
+                            let c = self.st.filter_counts(f);
+                            ui.label(small(format!("Вичитано {} з {} · чекають {}", c[4], n, c[3]), MUTE));
+                        }
+                    }
+                });
+                let room_right = right.response.rect.left() - 14.0;
+                // ліворуч: сегменти за важливістю; що не вміщається у вузькому вікні, зникає (раніше написи налазили один на одного)
+                let mut segs: Vec<(u8, String, Color32)> = Vec::new();
+                let mut dot = OK;
                 if self.st.is_open() {
-                    // збереження
-                    let (dot, text) = if self.st.saving() {
+                    let (d, text) = if self.st.saving() {
                         (INFO, "Зберігаю…".to_string())
                     } else if self.st.dirty {
                         (WARN, "Є незбережені зміни".to_string())
@@ -3001,12 +3019,10 @@ impl App {
                     } else {
                         (OK, "Проєкт відкрито".to_string())
                     };
-                    let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                    ui.painter().circle_filled(r.center(), 3.5, dot);
-                    ui.add_space(-8.0);
-                    ui.label(small(text, if dot == OK { OK } else if dot == INFO { MUTE } else { WARN }));
+                    dot = d;
+                    segs.push((0, text, if dot == OK { OK } else if dot == INFO { MUTE } else { WARN }));
                     if let Some(f) = self.st.file {
-                        ui.label(small(self.st.format_label(f).to_string(), MUTE));
+                        segs.push((3, self.st.format_label(f).to_string(), MUTE));
                         let stem = self.st.file_names().get(f).cloned().unwrap_or_default().trim_end_matches(".json").to_string();
                         let mut here = stem;
                         if let Some(r) = self.st.row {
@@ -3018,28 +3034,42 @@ impl App {
                             };
                             here += &format!(" · рядок {} з {} · {st}", r + 1, self.st.row_count(f));
                         }
-                        ui.label(small(here, MUTE));
+                        segs.push((1, here, MUTE));
                     }
-                    match self.st.last_build() {
-                        Some((at, rows)) => ui.label(small(if rows > 0 { format!("Збірка {} · {} рядків", transly_core::stamps::ago(at as f64, now), fmt_n(rows)) } else { format!("Збірка {}", transly_core::stamps::ago(at as f64, now)) }, MUTE)),
-                        None => ui.label(small("Збірки ще не було".into(), MUTE)),
+                    let build = match self.st.last_build() {
+                        Some((at, rows)) => if rows > 0 { format!("Збірка {} · {} рядків", transly_core::stamps::ago(at as f64, now), fmt_n(rows)) } else { format!("Збірка {}", transly_core::stamps::ago(at as f64, now)) },
+                        None => "Збірки ще не було".to_string(),
                     };
+                    segs.push((2, build, MUTE));
                 } else {
-                    ui.label(small("Гру не відкрито".into(), MUTE));
+                    segs.push((0, "Гру не відкрито".into(), MUTE));
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 14.0;
-                    if self.st.is_open() {
-                        self.qa_chip(ui);
+                // скільки місця займає кожен сегмент; беремо за пріоритетом (0 — найважливіший), пропускаючи ті, що не влізли
+                let widths: Vec<f32> = segs.iter().map(|(_, t, c)| ui.painter().layout_no_wrap(t.clone(), ip(11.0), *c).size().x + 14.0).collect();
+                let mut order: Vec<usize> = (0..segs.len()).collect();
+                order.sort_by_key(|i| segs[*i].0);
+                let mut budget = (room_right - full.left()).max(0.0);
+                let mut keep = vec![false; segs.len()];
+                for i in order {
+                    if widths[i] <= budget {
+                        keep[i] = true;
+                        budget -= widths[i];
                     }
-                    if self.st.is_open() {
-                        let mins = ((now as i64 - self.st.session_start) / 60000).max(0);
-                        ui.label(small(format!("Сесія: {} змін · {mins} хв", self.st.session_edits), MUTE));
-                        if let Some(f) = self.st.file {
-                            let n = self.st.row_count(f);
-                            let c = self.st.filter_counts(f);
-                            ui.label(small(format!("Вичитано {} з {} · чекають {}", c[4], n, c[3]), MUTE));
+                }
+                let left_rect = Rect::from_min_max(full.min, pos2(room_right.max(full.left()), full.max.y));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(left_rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
+                    ui.spacing_mut().item_spacing.x = 14.0;
+                    ui.set_clip_rect(left_rect.intersect(ui.clip_rect()));
+                    for (i, (pr, t, c)) in segs.iter().enumerate() {
+                        if !keep[i] {
+                            continue;
                         }
+                        if *pr == 0 && self.st.is_open() {
+                            let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                            ui.painter().circle_filled(r.center(), 3.5, dot);
+                            ui.add_space(-8.0);
+                        }
+                        ui.label(small(t.clone(), *c));
                     }
                 });
             });

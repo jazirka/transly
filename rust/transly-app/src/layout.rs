@@ -1048,16 +1048,28 @@ impl App {
                     let name_right = if done > 0 || cur || total > 0 { list_progress(ui, rect, pct, cur) } else { rect.right() - 8.0 };
                     let clip = Rect::from_min_max(pos2(rect.left() + 20.0 + 22.0 + 6.0, rect.top()), pos2(name_right, rect.bottom()));
                     let painter = ui.painter().clip_in(clip);
+                    // довга назва закінчується «…» (раніше її просто різало посеред літери), повна — у підказці
+                    let room = clip.width();
+                    let shown_full;
+                    let mut full_name = stem.clone();
                     match self.st.map_title(i) {
                         Some(t) => {
-                            let tw = ui.painter().layout_no_wrap(t.clone(), ip(12.5), TEXT).size().x;
-                            painter.text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, t, ip(12.5), TEXT);
-                            painter.text(pos2(clip.left() + tw + 8.0, rect.center().y), Align2::LEFT_CENTER, &stem, ip(12.0), MUTE);
+                            full_name = format!("{t} · {stem}");
+                            let shown = crate::fit_font(ui, &t, room, ip(12.5));
+                            let tw = ui.painter().layout_no_wrap(shown.clone(), ip(12.5), TEXT).size().x;
+                            shown_full = shown == t;
+                            painter.text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, shown, ip(12.5), TEXT);
+                            if shown_full && tw + 8.0 + 24.0 < room {
+                                painter.text(pos2(clip.left() + tw + 8.0, rect.center().y), Align2::LEFT_CENTER, &stem, ip(12.0), MUTE);
+                            }
                         }
                         None => {
-                            painter.text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, &stem, ip(12.5), TEXT);
+                            let shown = crate::fit_font(ui, &stem, room, ip(12.5));
+                            shown_full = shown == stem;
+                            painter.text(pos2(clip.left(), rect.center().y), Align2::LEFT_CENTER, shown, ip(12.5), TEXT);
                         }
                     }
+                    let resp = if shown_full { resp } else { resp.on_hover_text(full_name) };
                     if resp.clicked() {
                         self.st.switch_file(i);
                         self.draft_for = None;
@@ -2333,9 +2345,13 @@ impl App {
         }
         // текст пошуку: поле вводу, коли поле відкрито; інакше підказка, клік відкриває
         let text_rect = Rect::from_min_max(pos2(cx + 2.0, fin.top() + 2.0), pos2((add_r.left() - 4.0).max(cx + 40.0), fin.bottom() - 2.0));
+        // підказка не обрізається посеред слова: повна, коли вміщається, інакше коротка «Пошук»
+        let avail = add_r.left() - 8.0 - (cx + 2.0);
+        let long_w = ui.painter().layout_no_wrap("Пошук і фільтри".to_string(), ip(12.5), DIM).size().x;
+        let hint_text = if tks.is_empty() && long_w <= avail { "Пошук і фільтри" } else { "Пошук" };
         if open {
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
-            let hint = if tks.is_empty() { "Пошук і фільтри" } else { "" };
+            let hint = if tks.is_empty() { hint_text } else { "" };
             let resp = inner.add(egui::TextEdit::singleline(&mut self.st.search).hint_text(crate::theme::hint(hint)).frame(false).desired_width(text_rect.width()).font(ip(12.5)));
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук і фільтри"));
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук рядків таблиці"));
@@ -2363,7 +2379,7 @@ impl App {
                 }
             }
         } else {
-            let hint = ui.painter().layout_no_wrap(if tks.is_empty() { "Пошук і фільтри".to_string() } else { "Пошук".to_string() }, ip(12.5), DIM);
+            let hint = ui.painter().layout_no_wrap(hint_text.to_string(), ip(12.5), DIM);
             let hr = Rect::from_min_max(pos2(cx, fin.top()), pos2(add_r.left() - 4.0, fin.bottom()));
             let resp = ui.interact(hr, ui.id().with("tf-open"), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Пошук і фільтри"));

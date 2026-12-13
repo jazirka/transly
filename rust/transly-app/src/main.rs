@@ -275,7 +275,7 @@ struct App {
     win_geom: (Option<(f32, f32)>, bool),
     activity_win: bool,
     tsync_win: Option<TermSyncWin>,
-    wrap_win: Option<(transly_core::wrapconfig::WrapSettings, String, bool)>,
+    wrap_edit: Option<(transly_core::wrapconfig::WrapSettings, String, bool)>,
     br_win: Option<String>,
     merge_win: Option<(String, Vec<transly_core::branches::DiffRow>, std::collections::HashMap<String, transly_core::branches::Decision>)>,
     rename_win: Option<(String, String)>,
@@ -554,7 +554,7 @@ fn game_job(text: &str, size: f32, actor_name: &dyn Fn(usize) -> Option<String>)
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_win: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: false, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -871,6 +871,9 @@ fn cfg_row(ui: &mut egui::Ui, icon: &str, title: &str, sub: &str, on: bool) -> (
     }
     (main.clicked(), go.clicked())
 }
+
+/// Приклад тексту для попереднього перегляду на сторінці «Перенесення рядків».
+const WRAP_SAMPLE: &str = "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг, якого він не бачив багато років.";
 
 impl App {
     /// Меню правого кліка на рядках: копіювання (оригінали, переклади, пари, таблиця, для перевірки ШІ) і масові дії над тими самими рядками.
@@ -1302,10 +1305,6 @@ fn extensions_page(ui: &mut egui::Ui, rows: &[plugins::PluginRow], glossaries: &
     }
 }
 
-fn label_caps(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text.to_uppercase()).size(crate::theme::snap(11.0)).color(MUTE));
-}
-
 fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(egui::Button::new(RichText::new(text).color(Color32::WHITE)).fill(accent_solid()).stroke(Stroke::new(1.0_f32, accent_hover())).min_size(vec2(0.0, 28.0)))
 }
@@ -1347,7 +1346,6 @@ impl App {
         self.keys_win
             || self.activity_win
             || self.tsync_win.is_some()
-            || self.wrap_win.is_some()
             || self.br_win.is_some()
             || self.merge_win.is_some()
             || self.rename_win.is_some()
@@ -1529,7 +1527,6 @@ impl App {
         self.branches_window(ctx);
         self.merge_window(ctx);
         self.rename_window(ctx);
-        self.wrap_window(ctx);
         self.term_sync_window(ctx);
         self.activity_window(ctx);
         self.keys_window(ctx);
@@ -1939,7 +1936,7 @@ impl App {
             14 => self.spk_win = Some(self.st.speaker_candidates()),
             15 => self.ref_win = Some(String::new()),
             16 => self.hints_open = self.st.file.is_some(),
-            17 => self.wrap_win = Some((self.st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг, якого він не бачив багато років.".into(), false)),
+            17 => self.act_wrap(),
             18 => self.keys_win = true,
             19 => self.import_win = Some((0, String::new())),
             20 => self.st.group_same = !self.st.group_same,
@@ -2635,6 +2632,12 @@ impl App {
         self.nav_proj.cur = "github";
     }
 
+    /// «Перенесення рядків…»: сторінка «Перенесення рядків» налаштувань проєкту (окремого вікна більше немає).
+    fn act_wrap(&mut self) {
+        self.settings = self.st.settings_view();
+        self.nav_proj.cur = "wrap";
+    }
+
     /// «Правила QA…»: сторінка «Правила QA» налаштувань проєкту (окремого вікна більше немає).
     fn act_qa_rules(&mut self) {
         self.settings = self.st.settings_view();
@@ -2839,7 +2842,7 @@ impl App {
             "spk" => self.spk_win = Some(self.st.speaker_candidates()),
             "ref" => self.ref_win = Some(String::new()),
             "qa" => self.act_qa_rules(),
-            "wrap" => self.wrap_win = Some((self.st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг, якого він не бачив багато років.".into(), false)),
+            "wrap" => self.act_wrap(),
             "branches" => self.br_win = Some(String::new()),
             "save" => self.message = self.st.save_project().map(|p| format!("Збережено: {p}")).unwrap_or_else(|e| e),
             "open" => {
@@ -2892,6 +2895,10 @@ impl App {
         let qa_typo_before = qa_typo.clone();
         let mut qa_set: Option<(String, &'static str)> = None;
         let mut qa_fix: Option<String> = None;
+        // «Перенесення рядків» — теж прямо на сторінці: правки йдуть у `wrap_edit`, застосовуємо після замикання
+        let (mut wr_w, mut wr_sample, mut wr_face) = self.wrap_edit.take().unwrap_or_else(|| (self.st.wrap_settings(), WRAP_SAMPLE.to_string(), false));
+        let wr_before = wr_w.clone();
+        let wr_preview = if nav.cur == "wrap" { self.st.wrap_preview(&wr_sample, wr_face) } else { (String::new(), 0) };
         let (mut apply, mut save, mut cancel) = (false, false, false);
         let mut branch_act: Option<(String, u8)> = None;
         let mut new_branch = false;
@@ -3168,12 +3175,40 @@ impl App {
                     });
                 }
                 "wrap" => {
-                    stshell::grid_row(ui, "Перенесення рядків у повідомленнях гри", |ui| {
-                        if plain_button(ui, "Налаштувати…").clicked() {
-                            go = Some("wrap");
-                        }
+                    use transly_core::wrapconfig::{HyphenMode, WrapKeep, WrapMode};
+                    stshell::hint(ui, "Вікно повідомлення в грі не переносить рядки саме. Тут обираєте, хто це робить і як. Довжина перекладу ніколи не обмежується, це лише рекомендації. Ширину задає «Правила QA → Найдовший рядок».");
+                    stshell::sub(ui, "Коли переносити", false, |ui| {
+                        stshell::radio_val(ui, &mut wr_w.mode, WrapMode::Build, "Під час збірки й запуску гри (рекомендовано)");
+                        stshell::radio_val(ui, &mut wr_w.mode, WrapMode::Text, "У тексті, коли надсилаю рядок");
+                        stshell::radio_val(ui, &mut wr_w.mode, WrapMode::Off, "Не переносити (лише попереджати)");
                     });
-                    stshell::hint(ui, "Коли й за якою шириною рядки розбиваються, чи переносяться слова з дефісом, коли попереджати про четвертий рядок.");
+                    stshell::sub(ui, "Переніс слів", false, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            stshell::chip_val(ui, &mut wr_w.hyphen, HyphenMode::Off, "не переносити слова");
+                            stshell::chip_val(ui, &mut wr_w.hyphen, HyphenMode::Needed, "лише коли треба");
+                            stshell::chip_val(ui, &mut wr_w.hyphen, HyphenMode::Fill, "коли краще заповнює");
+                        });
+                        stshell::grid_row(ui, "Літер до / після переносу", |ui| {
+                            ui.horizontal(|ui| {
+                                stshell::number(ui, egui::DragValue::new(&mut wr_w.min_left).range(1..=6), 72.0);
+                                stshell::number(ui, egui::DragValue::new(&mut wr_w.min_right).range(1..=6), 72.0);
+                            });
+                        });
+                    });
+                    stshell::sub(ui, "Розриви, які поставили ви", false, |ui| {
+                        stshell::radio_val(ui, &mut wr_w.keep, WrapKeep::Long, "Зберігати, переносити лише задовгі (рекомендовано)");
+                        stshell::radio_val(ui, &mut wr_w.keep, WrapKeep::Reflow, "Збирати текст заново завжди");
+                        stshell::grid_row(ui, "Попереджати, коли рядків більше, ніж (0 — вимкнено)", |ui| {
+                            let w = ui.available_width();
+                            stshell::number(ui, egui::DragValue::new(&mut wr_w.max_lines).range(0..=12), w.min(72.0));
+                        });
+                    });
+                    stshell::sub(ui, "Приклад", true, |ui| {
+                        stshell::textarea(ui, &mut wr_sample, 3);
+                        stshell::check(ui, &mut wr_face, "Поруч портрет персонажа");
+                        ui.label(RichText::new(&wr_preview.0).monospace().color(TEXT));
+                        ui.label(RichText::new(format!("Рядків: {}", wr_preview.1)).size(crate::theme::snap(11.0)).color(MUTE));
+                    });
                 }
                 "terms" => {
                     stshell::hint(ui, "З файлу: таблиця Google Sheets, збережена як веб-сторінка (.html), або .csv / .tsv із колонками «Оригінал», «Переклад 1…», «Опис», «Розділ».");
@@ -3269,6 +3304,10 @@ impl App {
         if qa_typo != qa_typo_before {
             self.st.set_qa_typo(&qa_typo);
         }
+        if wr_w != wr_before {
+            self.st.set_wrap_settings(&wr_w);
+        }
+        self.wrap_edit = Some((wr_w, wr_sample, wr_face));
         self.keep_edit = Some((qa_apo, qa_words));
         self.typo_edit = Some(qa_typo);
         self.nav_proj = nav;
@@ -4365,54 +4404,6 @@ impl App {
             }
             _ => self.st.delete_branch(&n).map(|_| format!("Гілку «{n}» видалено")).unwrap_or_else(|e| e),
         };
-    }
-
-    fn wrap_window(&mut self, ctx: &egui::Context) {
-        use transly_core::wrapconfig::{HyphenMode, WrapKeep, WrapMode};
-        let Some((mut w, mut sample, mut face)) = self.wrap_win.take() else { return };
-        let before = w.clone();
-        let mut open = true;
-        dlg("Перенесення рядків").open(&mut open).collapsible(false).default_width(560.0).show(ctx, |ui| {
-            ui.label(RichText::new("Вікно повідомлення в грі не переносить рядки саме. Тут обираєте, хто це робить і як. Довжина перекладу ніколи не обмежується, це лише рекомендації. Ширину задає «Налаштування проєкту → Правила QA → Найдовший рядок».").size(crate::theme::snap(11.0)).color(MUTE));
-            ui.add_space(6.0);
-            label_caps(ui, "Коли переносити");
-            stshell::radio_val(ui, &mut w.mode, WrapMode::Build, "Під час збірки й запуску гри (рекомендовано)");
-            stshell::radio_val(ui, &mut w.mode, WrapMode::Text, "У тексті, коли надсилаю рядок");
-            stshell::radio_val(ui, &mut w.mode, WrapMode::Off, "Не переносити (лише попереджати)");
-            ui.add_space(6.0);
-            label_caps(ui, "Переніс слів");
-            ui.horizontal(|ui| {
-                stshell::chip_val(ui, &mut w.hyphen, HyphenMode::Off, "не переносити слова");
-                stshell::chip_val(ui, &mut w.hyphen, HyphenMode::Needed, "лише коли треба");
-                stshell::chip_val(ui, &mut w.hyphen, HyphenMode::Fill, "коли краще заповнює");
-            });
-            ui.horizontal(|ui| {
-                ui.label("Літер до / після переносу");
-                stshell::number(ui, egui::DragValue::new(&mut w.min_left).range(1..=6), 72.0);
-                stshell::number(ui, egui::DragValue::new(&mut w.min_right).range(1..=6), 72.0);
-            });
-            ui.add_space(6.0);
-            label_caps(ui, "Розриви, які поставили ви");
-            stshell::radio_val(ui, &mut w.keep, WrapKeep::Long, "Зберігати, переносити лише задовгі (рекомендовано)");
-            stshell::radio_val(ui, &mut w.keep, WrapKeep::Reflow, "Збирати текст заново завжди");
-            ui.horizontal(|ui| {
-                ui.label("Попереджати, коли рядків більше, ніж (0 — вимкнено)");
-                stshell::number(ui, egui::DragValue::new(&mut w.max_lines).range(0..=12), 72.0);
-            });
-            ui.add_space(6.0);
-            label_caps(ui, "Приклад");
-            stshell::textarea(ui, &mut sample, 3);
-            stshell::check(ui, &mut face, "Поруч портрет персонажа");
-            let (shown, n) = self.st.wrap_preview(&sample, face);
-            ui.label(RichText::new(shown).monospace().color(TEXT));
-            ui.label(RichText::new(format!("Рядків: {n}")).size(crate::theme::snap(11.0)).color(MUTE));
-        });
-        if w != before {
-            self.st.set_wrap_settings(&w);
-        }
-        if open {
-            self.wrap_win = Some((w, sample, face));
-        }
     }
 
     fn merge_window(&mut self, ctx: &egui::Context) {
@@ -7222,9 +7213,9 @@ mod ui_tests {
         h.state_mut().activity_win = true;
         frame(&mut h, "діалог «Активність»");
         h.state_mut().activity_win = false;
-        h.state_mut().wrap_win = Some((h.state().st.wrap_settings(), "Приклад довгого рядка для перевірки перенесення слів".into(), false));
-        frame(&mut h, "діалог «Перенесення рядків»");
-        h.state_mut().wrap_win = None;
+        h.state_mut().act_wrap();
+        frame(&mut h, "сторінка «Перенесення рядків»");
+        h.state_mut().settings = None;
         h.state_mut().spk_win = Some(h.state().st.speaker_candidates());
         frame(&mut h, "діалог «Мовці»");
         h.state_mut().spk_win = None;
@@ -7430,7 +7421,7 @@ mod ui_tests {
         let data = game("tall");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
-        app.wrap_win = Some((app.st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені.".into(), false));
+        app.keys_win = true;
         let mut h = Harness::builder().with_size(egui::vec2(1360.0, 420.0)).build_state(|ctx, app: &mut App| {
             theme::apply(ctx);
             app.frame(ctx);
@@ -7438,7 +7429,7 @@ mod ui_tests {
         for _ in 0..4 {
             h.run();
         }
-        let r = h.ctx.memory(|m| m.area_rect(egui::Id::new(("dlg", "Перенесення рядків")))).expect("діалог є");
+        let r = h.ctx.memory(|m| m.area_rect(egui::Id::new(("dlg", "Гарячі клавіші")))).expect("діалог є");
         assert!((r.height() - (420.0 - 64.0)).abs() < 1.5, "висота вікно − 64: {}", r.height());
         let cl = h.get_by_label("Закрити").bounding_box().unwrap();
         assert!(cl.y1 as f32 <= r.bottom() && (r.bottom() - cl.y1 as f32 - 3.0).abs() < 1.5, "кнопка внизу вікна діалогу: {} від низу", r.bottom() - cl.y1 as f32);
@@ -7447,7 +7438,7 @@ mod ui_tests {
         for _ in 0..4 {
             h.run();
         }
-        assert!(h.state().wrap_win.is_none());
+        assert!(!h.state().keys_win);
     }
 
     /// Поки відкрито діалог, кнопки вікна («Згорнути», «Розгорнути», «Закрити») лишаються над підложкою й працюють (у вебі вони над `.dlg-scrim`).
@@ -7654,10 +7645,9 @@ mod ui_tests {
             h.state_mut().scene_mode = false;
             h.state_mut().focus = false;
             h.state_mut().rail = 0;
-            let wrap = h.state().st.wrap_settings();
-            h.state_mut().wrap_win = Some((wrap, "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг.".into(), false));
+            h.state_mut().act_wrap();
             shot(&mut h, "w1-wrap");
-            h.state_mut().wrap_win = None;
+            h.state_mut().settings = None;
             h.state_mut().act_qa_rules();
             shot(&mut h, "w2-qa-rules");
             h.state_mut().settings = None;
@@ -10021,9 +10011,9 @@ mod ui_tests {
         h.state_mut().nav_app.cur = "ext";
         shot(&mut h, "d14-extensions");
         h.state_mut().app_set = None;
-        h.state_mut().wrap_win = Some((h.state().st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені.".into(), false));
+        h.state_mut().act_wrap();
         shot(&mut h, "d17-wrap");
-        h.state_mut().wrap_win = None;
+        h.state_mut().settings = None;
         h.state_mut().ref_win = Some(String::new());
         shot(&mut h, "d18-ref");
         h.state_mut().ref_win = None;
@@ -10173,7 +10163,6 @@ mod ui_tests {
         h.run();
         h.render().unwrap().save(dir_out.join("edit.png")).unwrap();
         h.state_mut().focus = false;
-        h.state_mut().wrap_win = Some((h.state().st.wrap_settings(), "Мандрівник дістався перекладацького містечка наприкінці осені, і там на нього чекав старий друг.".into(), false));
         h.state_mut().groups_win = Some(String::new());
         h.run();
         h.render().unwrap().save(dir.join("windows.png")).unwrap();

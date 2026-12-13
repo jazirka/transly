@@ -413,9 +413,6 @@ fn audit(sizes: &[(f32, f32, &str)], extended: bool) -> (BTreeSet<String>, usize
             h.state_mut().mine_win = true;
             snap(&mut h, "добування термінів", &mut found, &mut states);
             h.state_mut().mine_win = false;
-            h.state_mut().wrap_win = Some((h.state().st.wrap_settings(), uk_long.into(), false));
-            snap(&mut h, "перенесення рядків", &mut found, &mut states);
-            h.state_mut().wrap_win = None;
             // дзвінок сповіщень і меню
             if h.query_by_label("Сповіщення: що потребує уваги й що змінили інші").is_some() {
                 h.get_by_label("Сповіщення: що потребує уваги й що змінили інші").click();
@@ -448,7 +445,7 @@ fn audit(sizes: &[(f32, f32, &str)], extended: bool) -> (BTreeSet<String>, usize
         h.state_mut().activity_win = true;
         snap(&mut h, "діалог активності", &mut found, &mut states);
         h.state_mut().activity_win = false;
-        for page in ["look", "branches", "danger", "lang", "qa", "github"] {
+        for page in ["look", "branches", "danger", "lang", "qa", "wrap", "github"] {
             h.state_mut().settings = h.state().st.settings_view();
             h.state_mut().nav_proj.cur = page;
             snap(&mut h, &format!("налаштування проєкту/{page}"), &mut found, &mut states);

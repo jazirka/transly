@@ -6526,6 +6526,46 @@ menu.quit=Quit game
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Однаковий оригінал у різних файлах: переклад в одному файлі стає підказкою в іншому (чернетка, надісланий, вичитаний).
+    #[test]
+    fn a_translation_in_one_file_becomes_a_hint_in_another() {
+        let base = std::env::temp_dir().join(format!("transly-app-crossfile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let page = |t: &str| format!(r#"{{"conditions":{{}},"list":[{},{},{}],"trigger":0}}"#, cmd(101, r#""",0,0,2"#), cmd(401, &format!("\"{t}\"")), cmd(0, ""));
+        let map = |t: &str| format!(r#"{{"displayName":"T","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{}]}}]}}"#, page(t));
+        std::fs::write(data.join("Map001.json"), map("Welcome to the village, traveler")).unwrap();
+        std::fs::write(data.join("Map002.json"), map("Welcome to the village, traveler")).unwrap();
+        std::fs::write(data.join("Map003.json"), map("Welcome to the village, traveler!")).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let find = |s: &AppState, name: &str| {
+            let f = s.file_names().iter().position(|n| n == name).unwrap();
+            let r = (0..s.row_count(f)).find(|r| s.source_of(f, *r).starts_with("Welcome")).unwrap();
+            (f, r)
+        };
+        let (f1, r1) = find(&s, "Map001.json");
+        let (f2, r2) = find(&s, "Map002.json");
+        let (f3, r3) = find(&s, "Map003.json");
+        s.ghost_budget.set(200);
+        // чернетка в першому файлі
+        s.edit(f1, r1, "Ласкаво просимо до села, мандрівнику");
+        let g2 = s.ghost_of(f2, r2);
+        let g3 = s.ghost_of(f3, r3);
+        assert_eq!(g2.map(|g| g.text), Some("Ласкаво просимо до села, мандрівнику".into()), "чернетка з іншого файлу стає підказкою");
+        assert!(g3.is_some(), "майже однаковий рядок (з «!») теж отримує підказку з пам'яті");
+        s.ghost_budget.set(200);
+        // надісланий
+        s.submit(f1, r1, "Ласкаво просимо до села, мандрівнику").unwrap();
+        let g2 = s.ghost_of(f2, r2);
+        assert!(g2.is_some(), "надісланий переклад теж підказка в іншому файлі");
+        // «×N» і групи повторів зараз лише в межах одного файлу
+        assert!(s.group_info(f1, r1).is_none(), "група повторів не охоплює інші файли");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn changing_a_term_offers_to_update_the_rows() {
         let base = std::env::temp_dir().join(format!("transly-app-termsync-{}", std::process::id()));

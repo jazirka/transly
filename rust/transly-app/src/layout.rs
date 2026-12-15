@@ -2144,6 +2144,8 @@ impl App {
         let n = v.lines.len();
         let done = v.lines.iter().filter(|x| x.status != RowStatus::Untranslated).count();
         let approved = v.lines.iter().filter(|x| x.status == RowStatus::Approved).count();
+        // подвійний клік по смузі прокручування сцени ставить поточну репліку точно посередині
+        let want_locate = self.locate == Some(5);
         let fade_out = egui::ScrollArea::vertical().id_salt("scenescroll").auto_shrink([false; 2]).show(ui, |ui| {
             egui::Frame::new().inner_margin(egui::Margin { left: side, right: side, top: 16, bottom: 28 }).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -2208,16 +2210,20 @@ impl App {
                 ui.add_space(12.0);
                 let many = v.lines.len() > 1;
                 for line in &v.lines {
-                    self.scene_card(ui, f, line, many);
+                    let card = self.scene_card(ui, f, line, many);
+                    if line.current && want_locate {
+                        ui.scroll_to_rect(card, Some(egui::Align::Center));
+                    }
                     ui.add_space(10.0);
                 }
             });
         });
-        scroll_fade(&fade_out, ui, BG);
+        let bar_dbl = scroll_fade(&fade_out, ui, BG);
+        self.locate_list(ui, bar_dbl, None, 5, "Повернутися до поточної репліки");
     }
 
     /// Картка репліки: стан, мовець, вид, номер, надсилання; оригінал; поле перекладу (зберігається при виході з поля).
-    fn scene_card(&mut self, ui: &mut egui::Ui, f: usize, line: &state::SceneLine, many: bool) {
+    fn scene_card(&mut self, ui: &mut egui::Ui, f: usize, line: &state::SceneLine, many: bool) -> Rect {
         // кільце показує, яка з кількох реплік поточна; єдина репліка не «світиться» без потреби
         let cur = line.current;
         let frame = egui::Frame::new().fill(if cur { PANEL2 } else { BG }).stroke(Stroke::new(1.0_f32, if cur && many { accent_ring() } else { LINE })).corner_radius(CornerRadius::same(crate::theme::R3)).inner_margin(egui::Margin::same(12));
@@ -2333,6 +2339,7 @@ impl App {
             self.row_menu_term = None;
             self.row_menu = Some((ui.input(|i| i.pointer.latest_pos()).unwrap_or(out.response.rect.center()), f, vec![line.row]));
         }
+        out.response.rect
     }
 
     /// Заголовок полотна: висота 34, як заголовки бічних карток («ФАЙЛИ ГРИ», «ПОВ'ЯЗАНЕ»): значок типу файлу, назва поточного файлу й кількість рядків. Вкладок немає
@@ -3437,13 +3444,13 @@ impl App {
         let extra = SEL_H - C_H;
         // щільний список: вибраний рядок — повна картка (68,8), решта — по 44 (два тексти, крапка, номер)
         let y_of = |i: usize| i as f32 * C_H + if cur_pos.is_some_and(|c| i > c) { extra } else { 0.0 };
-        // активний рядок виходить приблизно на середину видимої частини
-        let lead_rows = ((self.page_rows as f32) / 2.0 - 0.5).max(1.0);
         // коли є смуга прокручування, картки не заходять під неї: від краю картки до бігунка стільки ж (3), скільки від бігунка до межі, — тож справа 3 + 8 + 3
         let content_h = if compact { total as f32 * C_H + if cur_pos.is_some() { extra } else { 0.0 } + 6.0 + pager_h } else { total as f32 * row_h };
         let right_gap = if content_h > list_rect.height() { 14.0_f32 } else { 6.0 };
         // куди треба прокрутити, щоб активний рядок опинився приблизно посередині
-        let target = cur_pos.map(|p| if compact { (y_of(p) - lead_rows * C_H).max(0.0) } else { (p as f32 * row_h - lead_rows * row_h).max(0.0) });
+        // активний рядок — точно посередині видимої частини списку (його середина на середині вікна списку)
+        let half = list_rect.height() / 2.0;
+        let target = cur_pos.map(|p| if compact { (y_of(p) + SEL_H / 2.0 - half).max(0.0) } else { (p as f32 * row_h + row_h / 2.0 - half).max(0.0) });
         // «до активного рядка» з жесту (подвійний клік по бігунку чи номеру сторінки, кроки сторінок) гортається плавно; решта (стрілки, пошук) стрибає одразу
         let now = ui.input(|i| i.time);
         let animate = std::mem::take(&mut self.rows_anim_req);

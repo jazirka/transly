@@ -37,7 +37,8 @@ pub const ROW_HOVER: Color32 = Color32::from_rgb(0x26, 0x28, 0x2c);
 pub const ST_APPROVED: Color32 = OK;
 pub const ST_SENT: Color32 = INFO;
 pub const ST_DRAFT: Color32 = WARN;
-pub const TRACK: Color32 = Color32::from_rgb(0x3d, 0x40, 0x45);
+/// Доріжка смуги виконання: ледь темніша за фон списку (світла доріжка була зайвою).
+pub const TRACK: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 70);
 pub const FILTERS_BG: Color32 = Color32::from_rgb(0x22, 0x24, 0x27);
 pub const TREE_HOVER: Color32 = Color32::from_rgb(0x34, 0x36, 0x3a);
 pub const INPUT_BG: Color32 = Color32::from_rgb(0x17, 0x18, 0x1a);

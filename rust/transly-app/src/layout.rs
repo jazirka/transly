@@ -221,9 +221,9 @@ pub(crate) fn list_progress(ui: &egui::Ui, rect: Rect, c: &state::Counts, on: bo
     let done = c.draft + c.sent + c.approved;
     let pct = (done * 100).checked_div(c.total).unwrap_or(0);
     let bar = Rect::from_min_size(pos2(rect.right() - 8.0 - 26.0, rect.center().y - 2.0), vec2(26.0, 4.0));
-    // на вибраному рядку доріжка світліша за заливку, інакше шкала зливається з нею
+    // доріжка темніша за фон (на вибраному рядку трохи темніша ще)
     let rounded = ui.painter().clone();
-    status_bar(&rounded, bar, c, if on { Color32::from_white_alpha(46) } else { TRACK });
+    status_bar(&rounded, bar, c, if on { Color32::from_black_alpha(90) } else { TRACK });
     let all_approved = c.total > 0 && c.approved == c.total;
     let g = ui.painter().layout_no_wrap(format!("{pct}%"), mp(12.5), if all_approved { ST_APPROVED } else { MUTE });
     let gw = g.size().x;
@@ -3908,66 +3908,83 @@ impl App {
                 });
                 let cont_row = self.st.note_continuation(f, r).map(|(p, _, _)| p);
                 let all_refs = self.st.references_of(f, r);
-                // смужка «Довідки»: кожна мова вмикається й вимикається (запам'ятовується); шестерня відкриває керування мовами
-                if !self.st.reference_langs().is_empty() {
-                    ui.add_space(10.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                        let hg = spaced(ui, "Довідки", 12.0, MUTE, 0.04);
-                        ui.label(egui::WidgetText::Galley(hg));
-                        for code in self.st.reference_langs() {
-                            let shown = !self.st.reference_hidden(&code);
-                            let g = ui.painter().layout_no_wrap(code.to_uppercase(), ipw(12.5, 600), if shown { TEXT } else { MUTE });
-                            let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 24.0), Sense::click());
-                            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Довідка {}: {}", code.to_uppercase(), if shown { "сховати" } else { "показати" })));
-                            let (fill, ring) = if shown { (theme::over(PANEL, accent(), 0.18), accent_ring()) } else { (PANEL2, LINE) };
-                            ui.painter().rect(rect, CornerRadius::same(R3), if resp.hovered() { BTN_HOVER } else { fill }, Stroke::new(1.0_f32, ring), StrokeKind::Inside);
-                            ui.painter().galley(pos2(rect.left() + 10.0, rect.center().y - g.size().y / 2.0), g, if shown { TEXT } else { MUTE });
-                            if resp.on_hover_text(if shown { "Сховати цю довідку" } else { "Показати цю довідку" }).clicked() {
-                                self.st.toggle_reference(&code);
+                // довідки: чипи мов у шапці оригіналу (наведення показує довідку, клік закріплює її тихим текстом під оригіналом)
+                let ref_langs: Vec<String> = self.st.reference_langs().into_iter().filter(|l| !self.st.reference_hidden(l)).collect();
+                for (lang, text) in all_refs.iter().filter(|(l, _)| self.st.reference_pinned(l) && !self.st.reference_hidden(l)) {
+                    ui.add_space(6.0);
+                    let cont = cont_row.and_then(|p| self.st.references_of(f, p).into_iter().find(|(l, _)| l == lang).map(|(_, t)| t)).filter(|t| !t.trim().is_empty());
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                        let (lr, _) = ui.allocate_exact_size(vec2(28.0, 18.0), Sense::hover());
+                        ui.painter().text(pos2(lr.left() + 2.0, lr.center().y), Align2::LEFT_CENTER, lang.to_uppercase(), ipw(11.0, 500), DIM);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.add(egui::Label::new(RichText::new(text.replace('\n', " / ")).font(ip(13.0)).color(MUTE)).wrap());
+                            // продовження опису з примітки в цій мові (якщо воно є) — тихим рядком нижче
+                            if let Some(c) = &cont {
+                                ui.add(egui::Label::new(RichText::new(c.replace('\n', " / ")).font(ip(13.0)).color(MUTE)).wrap());
                             }
-                        }
-                        let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-                        if resp.hovered() {
-                            ui.painter().rect_filled(rect, CornerRadius::same(R2), GHOST_HOVER);
-                        }
-                        icons::paint(ui, Rect::from_center_size(rect.center(), vec2(14.0, 14.0)), "sliders", if resp.hovered() { TEXT } else { MUTE });
-                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Керувати довідковими мовами"));
-                        if resp.on_hover_text("Керувати довідковими мовами: додати, оновити, прибрати").clicked() {
-                            self.act_lang();
-                        }
-                    });
-                }
-                for (lang, text) in all_refs.into_iter().filter(|(l, _)| !self.st.reference_hidden(l)) {
-                    // продовження опису з примітки в цій довідковій мові (якщо її було додано, коли продовження вже зчитувалось)
-                    let cont_ref = cont_row.and_then(|p| self.st.references_of(f, p).into_iter().find(|(l, _)| *l == lang).map(|(_, t)| t)).filter(|t| !t.trim().is_empty());
-                    ui.add_space(10.0);
-                    // скільки знаків вжито в довідковому перекладі: з нею порівнюють довжину власного (інші мови мають свої обмеження рядка)
-                    let n = text.chars().count();
-                    let g = spaced(ui, &format!("Довідка · {lang} · {n} зн."), 12.0, MUTE, 0.04);
-                    ui.label(egui::WidgetText::Galley(g));
-                    ui.add_space(4.0);
-                    egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new(text).italics().font(ip(15.0)).color(SRC_TEXT));
-                        if let Some(c) = &cont_ref {
-                            ui.add_space(8.0);
-                            dashed_divider(ui, 0.0);
-                            ui.add_space(8.0);
-                            ui.label(RichText::new(c).italics().font(ip(15.0)).color(SRC_TEXT));
-                        }
+                        });
                     });
                 }
                 ui.add_space(6.0);
-                // Оригінал · EN ───▶ Переклад · UK
+                // Оригінал · EN [RU] [PL] ───▶ Переклад · UK
                 let (hr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 17.0), Sense::hover());
                 let lg = spaced(ui, &format!("Оригінал · {sl}"), 12.0, MUTE, 0.04);
                 let rg = spaced(ui, &format!("Переклад · {tl}"), 12.0, MUTE, 0.04);
                 let (lw, rw) = (lg.size().x, rg.size().x);
                 ui.painter().galley(pos2(hr.left(), hr.center().y - lg.size().y / 2.0), lg, MUTE);
                 ui.painter().galley(pos2(hr.right() - rw, hr.center().y - rg.size().y / 2.0), rg, MUTE);
-                let (x0, x1) = (hr.left() + lw + 10.0, hr.right() - rw - 18.0);
-                ui.painter().hline(x0..=x1, hr.center().y, Stroke::new(1.0_f32, crate::theme::EDGE));
+                // чипи довідкових мов праворуч від «Оригінал · EN»
+                let mut cx = hr.left() + lw + 10.0;
+                for code in &ref_langs {
+                    let have = all_refs.iter().find(|(l, _)| l == code).map(|(_, t)| t.clone());
+                    let pinned = self.st.reference_pinned(code);
+                    let g = ui.painter().layout_no_wrap(code.to_uppercase(), ipw(11.5, 600), if pinned { TEXT } else if have.is_some() { MUTE } else { DIM });
+                    let chip = Rect::from_min_size(pos2(cx, hr.center().y - 9.0), vec2(g.size().x + 16.0, 18.0));
+                    let resp = ui.interact(chip, ui.id().with(("ref-chip", code.as_str())), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Довідка {}: {}", code.to_uppercase(), if pinned { "відкріпити" } else { "закріпити" })));
+                    let (fill, ring) = if pinned { (theme::over(PANEL, accent(), 0.18), accent_ring()) } else { (PANEL2, LINE) };
+                    ui.painter().rect(chip, CornerRadius::same(9), if resp.hovered() { BTN_HOVER } else { fill }, Stroke::new(1.0_f32, ring), StrokeKind::Inside);
+                    ui.painter().galley(pos2(chip.left() + 8.0, chip.center().y - g.size().y / 2.0), g, if pinned { TEXT } else { MUTE });
+                    let cont_ref = cont_row.and_then(|p| self.st.references_of(f, p).into_iter().find(|(l, _)| l == code).map(|(_, t)| t)).filter(|t| !t.trim().is_empty());
+                    let resp = resp.on_hover_ui(|ui| {
+                        ui.set_max_width(420.0);
+                        match &have {
+                            Some(t) => {
+                                ui.label(RichText::new(t).italics().font(ip(13.5)).color(SRC_TEXT));
+                                if let Some(c) = &cont_ref {
+                                    ui.add_space(4.0);
+                                    ui.label(RichText::new(c).italics().font(ip(13.5)).color(SRC_TEXT));
+                                }
+                                ui.add_space(4.0);
+                                ui.label(RichText::new(format!("{} зн. · клік закріплює під оригіналом", t.chars().count())).font(ip(11.0)).color(MUTE));
+                            }
+                            None => {
+                                ui.label(RichText::new("Для цього рядка немає довідки цієї мови").font(ip(12.5)).color(MUTE));
+                            }
+                        }
+                    });
+                    if resp.clicked() {
+                        self.st.toggle_reference_pin(code);
+                    }
+                    cx += chip.width() + 6.0;
+                }
+                if !self.st.reference_langs().is_empty() {
+                    let sr = Rect::from_center_size(pos2(cx + 10.0, hr.center().y), vec2(20.0, 20.0));
+                    let sresp = ui.interact(sr, ui.id().with("ref-manage"), Sense::click());
+                    if sresp.hovered() {
+                        ui.painter().rect_filled(sr, CornerRadius::same(R2), GHOST_HOVER);
+                    }
+                    icons::paint(ui, Rect::from_center_size(sr.center(), vec2(12.0, 12.0)), "sliders", if sresp.hovered() { TEXT } else { MUTE });
+                    sresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Керувати довідковими мовами"));
+                    if sresp.on_hover_text("Керувати довідковими мовами: додати, оновити, прибрати").clicked() {
+                        self.act_lang();
+                    }
+                    cx += 26.0;
+                }
+                let (x0, x1) = (cx + 4.0, hr.right() - rw - 18.0);
+                ui.painter().hline(x0..=x1.max(x0), hr.center().y, Stroke::new(1.0_f32, crate::theme::EDGE));
                 ui.painter().add(egui::Shape::convex_polygon(vec![pos2(x1, hr.center().y - 3.5), pos2(x1 + 7.0, hr.center().y), pos2(x1, hr.center().y + 3.5)], crate::theme::EDGE, Stroke::NONE));
                 ui.add_space(6.0);
                 // примара порожнього рядка: підказка в полі (сірим), Tab вставляє

@@ -5422,6 +5422,8 @@ mod ui_tests {
         assert!(app.st.references_of(0, pos).iter().any(|(l, t)| l == "ru" && t.contains("быстрая выдержка")), "довідка зіставила й продовження");
         let mut h = harness(app);
         h.run_steps(3);
+        h.get_by_label("Довідка RU: закріпити").click();
+        h.run_steps(3);
         assert!(h.query_by_label_contains("Как выглядит быстрая выдержка").is_some(), "продовження в довідковій мові видно в картці довідки");
         // продовження в картці оригіналу — виділюване поле (клік дає йому фокус), а не намальований текст
         let cb = h.get_by_label("\"What does fast exposure look like?\"").bounding_box().unwrap();
@@ -5432,11 +5434,11 @@ mod ui_tests {
         h.input_mut().events.push(egui::Event::PointerButton { pos: cp, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
         h.run_steps(3);
         assert!(h.ctx.memory(|mm| mm.focused()).is_some(), "продовження можна виділяти: клік дає полю фокус");
-        // керування довідковими мовами: смужка «Довідки» ховає й повертає мову, вікно показує список
-        h.get_by_label("Довідка RU: сховати").click();
+        // довідки: чип мови закріплює чи відкріплює довідку під оригіналом, вікно керування показує список
+        h.get_by_label("Довідка RU: відкріпити").click();
         h.run_steps(3);
-        assert!(h.query_by_label_contains("Как выглядит быстрая выдержка").is_none(), "сховану мову не показано");
-        h.get_by_label("Довідка RU: показати").click();
+        assert!(h.query_by_label_contains("Как выглядит быстрая выдержка").is_none(), "відкріплену мову не показано під оригіналом");
+        h.get_by_label("Довідка RU: закріпити").click();
         h.run_steps(3);
         assert!(h.query_by_label_contains("Как выглядит быстрая выдержка").is_some(), "мову повернуто");
         h.get_by_label("Керувати довідковими мовами").click();

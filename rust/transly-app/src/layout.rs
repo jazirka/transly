@@ -198,15 +198,34 @@ pub(crate) fn list_badge(ui: &egui::Ui, left: f32, mid_y: f32, label: Option<&st
     }
 }
 
-/// Частка перекладеного праворуч у рядку списку: «40%» і шкала 26×4 (повна — зелена, інакше колір теми). Повертає, де закінчується місце під назву.
-pub(crate) fn list_progress(ui: &egui::Ui, rect: Rect, pct: usize, on: bool) -> f32 {
+/// Смуга виконання за станами: вичитано (зелений), надіслано (синій), чернетка (жовтий) за порядком, решта — доріжка. Одна для файлів, сцен і верхньої панелі.
+pub(crate) fn status_bar(painter: &egui::Painter, bar: Rect, c: &state::Counts, track: Color32) {
+    let r = CornerRadius::same(((bar.height() / 2.0).round() as u8).max(1));
+    painter.rect_filled(bar, r, track);
+    if c.total == 0 {
+        return;
+    }
+    let mut x = bar.left();
+    for (n, col) in [(c.approved, ST_APPROVED), (c.sent, ST_SENT), (c.draft, ST_DRAFT)] {
+        let w = bar.width() * n as f32 / c.total as f32;
+        if w > 0.0 {
+            painter.rect_filled(Rect::from_min_size(pos2(x, bar.top()), vec2(w.max(1.0), bar.height())), CornerRadius::ZERO, col);
+        }
+        x += w;
+    }
+}
+
+/// Частка перекладеного праворуч у рядку списку: «40%» і шкала 26×4 за станами (вичитано, надіслано, чернетка). Число — усе, що вже має переклад;
+/// зеленим, коли все вичитано. Повертає, де закінчується вільне місце для назви.
+pub(crate) fn list_progress(ui: &egui::Ui, rect: Rect, c: &state::Counts, on: bool) -> f32 {
+    let done = c.draft + c.sent + c.approved;
+    let pct = (done * 100).checked_div(c.total).unwrap_or(0);
     let bar = Rect::from_min_size(pos2(rect.right() - 8.0 - 26.0, rect.center().y - 2.0), vec2(26.0, 4.0));
     // на вибраному рядку доріжка світліша за заливку, інакше шкала зливається з нею
-    ui.painter().rect_filled(bar, CornerRadius::same(4), if on { Color32::from_white_alpha(46) } else { TRACK });
-    if pct > 0 {
-        ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * pct as f32 / 100.0, 4.0)), CornerRadius::same(4), if pct == 100 { OK } else { accent() });
-    }
-    let g = ui.painter().layout_no_wrap(format!("{pct}%"), mp(12.5), if pct == 100 { OK } else { MUTE });
+    let rounded = ui.painter().clone();
+    status_bar(&rounded, bar, c, if on { Color32::from_white_alpha(46) } else { TRACK });
+    let all_approved = c.total > 0 && c.approved == c.total;
+    let g = ui.painter().layout_no_wrap(format!("{pct}%"), mp(12.5), if all_approved { ST_APPROVED } else { MUTE });
     let gw = g.size().x;
     ui.painter().galley(pos2(bar.left() - 6.0 - gw, rect.center().y - g.size().y / 2.0), g, MUTE);
     bar.left() - 6.0 - gw - 6.0
@@ -1073,7 +1092,7 @@ impl App {
     }
 
     fn tree_body(&mut self, ui: &mut egui::Ui) {
-        let prog = self.st.file_progress();
+        let prog = self.st.file_status_counts();
         let names = self.st.file_names();
         let kind = |n: &str| -> usize {
             let b = n.rsplit('/').next().unwrap_or(n);
@@ -1163,9 +1182,8 @@ impl App {
                     };
                     list_badge(ui, rect.left() + 20.0, rect.center().y, Some(label), bg, fg);
                     let _ = bw;
-                    let (total, done) = prog.get(i).copied().unwrap_or((0, 0));
-                    let pct = (done * 100).checked_div(total).unwrap_or(0);
-                    let name_right = if done > 0 || cur || total > 0 { list_progress(ui, rect, pct, cur) } else { rect.right() - 8.0 };
+                    let counts = prog.get(i).cloned().unwrap_or_default();
+                    let name_right = if counts.total > 0 || cur { list_progress(ui, rect, &counts, cur) } else { rect.right() - 8.0 };
                     let clip = Rect::from_min_max(pos2(rect.left() + 20.0 + 22.0 + 6.0, rect.top()), pos2(name_right, rect.bottom()));
                     let painter = ui.painter().clip_in(clip);
                     // довга назва закінчується «…» (раніше її просто різало посеред літери), повна — у підказці
@@ -3199,15 +3217,21 @@ impl App {
                     // значок ▶ (той самий, що в дереві файлів), назва, кількість рядків, частка й шкала (спільна з файлами)
                     list_badge(ui, rect.left() + 8.0, rect.center().y, None, over_color(BG, INFO, 0.18), INFO);
                     // частка перекладеного: лише для рядків, що видно
-                    let mut pc = 0usize;
+                    let mut sc = state::Counts::default();
                     if ui.is_rect_visible(rect) {
                         if let Some(v) = self.st.scene_view(f, first) {
-                            let tot = v.lines.len().max(1);
-                            let d = v.lines.iter().filter(|x| x.status != RowStatus::Untranslated).count();
-                            pc = d * 100 / tot;
+                            sc.total = v.lines.len();
+                            for x in &v.lines {
+                                match x.status {
+                                    RowStatus::Draft => sc.draft += 1,
+                                    RowStatus::Sent => sc.sent += 1,
+                                    RowStatus::Approved => sc.approved += 1,
+                                    RowStatus::Untranslated => {}
+                                }
+                            }
                         }
                     }
-                    let bar_left = list_progress(ui, rect, pc, on);
+                    let bar_left = list_progress(ui, rect, &sc, on);
                     let count_right = bar_left - 8.0;
                     ui.painter().text(pos2(count_right, rect.center().y), Align2::RIGHT_CENTER, n.to_string(), mp(12.5), MUTE);
                     let clip = Rect::from_min_max(pos2(rect.left() + 36.0, rect.top()), pos2(count_right - 28.0, rect.bottom()));

@@ -1862,6 +1862,11 @@ impl AppState {
         v
     }
 
+    /// Рядки кожного файлу за станами: усього, чернетки, надіслані, вичитані.
+    pub fn file_status_counts(&self) -> std::rc::Rc<Vec<Counts>> {
+        self.file_counts()
+    }
+
     /// (усього, перекладено) для кожного файлу.
     pub fn file_progress(&self) -> Vec<(usize, usize)> {
         self.file_counts().iter().map(|c| (c.total, c.draft + c.sent + c.approved)).collect()

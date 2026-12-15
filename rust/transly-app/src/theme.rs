@@ -33,6 +33,10 @@ pub const BTN_HOVER: Color32 = Color32::from_rgb(0x3d, 0x40, 0x46);
 pub const GHOST_HOVER: Color32 = Color32::from_rgb(0x39, 0x3b, 0x40);
 pub const ZEBRA: Color32 = Color32::from_rgb(0x20, 0x22, 0x25);
 pub const ROW_HOVER: Color32 = Color32::from_rgb(0x26, 0x28, 0x2c);
+/// Єдина палітра станів рядка (крапки статусу, смуги виконання у файлах, сценах і верхній панелі): вичитано, надіслано, чернетка; неперекладений — без кольору (порожнє коло/доріжка).
+pub const ST_APPROVED: Color32 = OK;
+pub const ST_SENT: Color32 = INFO;
+pub const ST_DRAFT: Color32 = WARN;
 pub const TRACK: Color32 = Color32::from_rgb(0x3d, 0x40, 0x45);
 pub const FILTERS_BG: Color32 = Color32::from_rgb(0x22, 0x24, 0x27);
 pub const TREE_HOVER: Color32 = Color32::from_rgb(0x34, 0x36, 0x3a);

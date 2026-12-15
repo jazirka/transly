@@ -1874,13 +1874,7 @@ impl App {
                             ui.add(egui::Label::new("").sense(Sense::hover())).on_hover_text(full);
                         }
                         let (r, _) = ui.allocate_exact_size(vec2(if sw > 1500.0 { 110.0 } else if sw > 1180.0 { 80.0 } else { 60.0 }, 5.0), Sense::hover());
-                        ui.painter().rect_filled(r, CornerRadius::same(R1), TRACK);
-                        let mut x = r.left();
-                        for (n, col) in [(p.approved, OK), (p.sent, INFO), (p.draft, WARN)] {
-                            let w = if p.total > 0 { r.width() * n as f32 / p.total as f32 } else { 0.0 };
-                            ui.painter().rect_filled(Rect::from_min_size(pos2(x, r.top()), vec2(w, 5.0)), CornerRadius::ZERO, col);
-                            x += w;
-                        }
+                        layout::status_bar(ui.painter(), r, &p, TRACK);
                     }
                 });
             });
@@ -4549,9 +4543,15 @@ impl App {
 /// Позначка стану рядка, як у старому застосунку: ✓ вичитано, ● чернетка / чекає вичитування, ○ без перекладу, ▲ проблема QA.
 /// Знак примітки QA: коло з «!» (червоне — помилка, жовте — порада); однаковий у списку, таблиці, шапці рядка й під полем.
 fn paint_qa_mark(ui: &egui::Ui, c: egui::Pos2, bad: bool) {
-    let col = if bad { BAD } else { WARN };
-    ui.painter().circle_filled(c, 6.5, col);
-    ui.painter().text(c + vec2(0.0, 0.5), Align2::CENTER_CENTER, "!", ipw(11.0, 800), Color32::from_rgb(0x1b, 0x1c, 0x1f));
+    // QA — завжди трикутник (стан рядка — коло): помилка заповнена червоним, порада лише контурна жовта з «!»
+    if bad {
+        paint_qa_triangle(ui, c);
+        return;
+    }
+    let tri = vec![pos2(c.x, c.y - 6.0), pos2(c.x + 6.5, c.y + 5.0), pos2(c.x - 6.5, c.y + 5.0), pos2(c.x, c.y - 6.0)];
+    ui.painter().add(egui::Shape::line(tri, Stroke::new(1.5_f32, WARN)));
+    ui.painter().line_segment([pos2(c.x, c.y - 2.2), pos2(c.x, c.y + 1.0)], Stroke::new(1.5_f32, WARN));
+    ui.painter().circle_filled(pos2(c.x, c.y + 3.0), 0.9, WARN);
 }
 
 fn paint_qa_triangle(ui: &egui::Ui, c: egui::Pos2) {

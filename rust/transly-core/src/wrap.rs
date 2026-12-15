@@ -80,9 +80,32 @@ fn count(s: &str) -> usize {
     if s.is_empty() { 0 } else { s.split('\n').count() }
 }
 
+/// «Підпис» повідомлення: перший рядок виду `\>\i[1005]\}ІМ'Я\{\<` (миттєвий показ, закінчується `\<`), за яким іде сам текст. Такий рядок —
+/// окремий рядок вікна гри (ім'я героя над реплікою), тож перенесення його не зливає з текстом. Повертає (підпис, решта).
+fn split_caption(text: &str) -> Option<(&str, &str)> {
+    let (head, rest) = text.split_once('\n')?;
+    let h = crate::js::trim(head);
+    (h.starts_with("\\>") && h.ends_with("\\<") && !crate::js::trim(rest).is_empty()).then_some((head, rest))
+}
+
 /// Розбиває повідомлення на рядки для вікна гри. Текст спершу збирається в один потік (`unwrap`), тож раніше перенесений
-/// текст переноситься заново.
+/// текст переноситься заново; рядок-«підпис» з іменем (`\>…\<`) лишається першим окремим рядком.
 pub fn plan_wrap(text: &str, o: &WrapOptions) -> WrapResult {
+    if let Some((head, rest)) = split_caption(text) {
+        if o.width > 0.0 {
+            let inner = plan_wrap_flow(rest, o);
+            let out = format!("{head}\n{}", inner.text);
+            let lines = inner.lines + 1;
+            let head_wide = o.measure.as_ref().map_or_else(|| disp(head), |m| m(head)) > o.width;
+            let mut over: Vec<usize> = if head_wide { vec![0] } else { vec![] };
+            over.extend(inner.over.iter().map(|i| i + 1));
+            return WrapResult { changed: out != text, too_many: o.max_lines > 0 && lines > o.max_lines, lines, over, hyphenated: inner.hyphenated, text: out };
+        }
+    }
+    plan_wrap_flow(text, o)
+}
+
+fn plan_wrap_flow(text: &str, o: &WrapOptions) -> WrapResult {
     let measure = |s: &str| -> f64 { o.measure.as_ref().map_or_else(|| disp(s), |m| m(s)) };
     let width = o.width;
     let too_many = |n: usize| o.max_lines > 0 && n > o.max_lines;
@@ -310,4 +333,40 @@ pub fn too_wide(plan: &WrapPlan, unit: &MessageLike, text: &str) -> TooWide {
 /// `unwrap` для пошуку: текст без переносу повертається як є.
 pub fn flow_text(text: &str) -> String {
     if text.contains('\n') { unwrap(text) } else { text.to_string() }
+}
+
+#[cfg(test)]
+mod caption_tests {
+    use super::*;
+
+    fn opts(width: f64, keep: WrapKeep) -> WrapOptions {
+        WrapOptions { width, hyphen: HyphenMode::Off, keep, ..WrapOptions::default() }
+    }
+
+    /// Підпис з іменем (`\>…\<`) лишається окремим першим рядком, а текст під ним переноситься.
+    #[test]
+    fn a_name_caption_stays_its_own_line_when_the_message_is_reflowed() {
+        let text = "\\>\\i[1005]\\}ОЗОРЕЦЬ\\{\\<\n«Та ніхто й не чекає, що ти зрозумієш! Зрештою ти тупа людина!»";
+        let r = plan_wrap(text, &opts(30.0, WrapKeep::Reflow));
+        let lines: Vec<&str> = r.text.split('\n').collect();
+        assert_eq!(lines[0], "\\>\\i[1005]\\}ОЗОРЕЦЬ\\{\\<", "підпис не злито з текстом");
+        assert!(lines.len() >= 3, "текст під підписом розбито на рядки: {lines:?}");
+        assert!(lines[1..].iter().all(|l| display_length(l) <= 30));
+        assert_eq!(r.lines, lines.len());
+    }
+
+    /// Коли довгим є лише рядок-цитата, режим «лише довгі» теж переформовує текст, але підпис лишається.
+    #[test]
+    fn the_caption_survives_the_keep_long_mode_too() {
+        let text = "\\>\\}ІМ'Я\\{\\<\nдуже довге слово-речення що не влазить у вікно гри повністю";
+        let r = plan_wrap(text, &opts(20.0, WrapKeep::Long));
+        assert!(r.text.starts_with("\\>\\}ІМ'Я\\{\\<\n"), "{}", r.text);
+    }
+
+    /// Звичайний перший рядок без `\>…\<` зливається з рештою, як і раніше.
+    #[test]
+    fn an_ordinary_first_line_is_still_joined() {
+        let r = plan_wrap("Перший\nдругий", &opts(40.0, WrapKeep::Reflow));
+        assert_eq!(r.text, "Перший другий");
+    }
 }

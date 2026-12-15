@@ -5642,16 +5642,16 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
     }
 
-    /// Рядок із «підписом» (`\>…\<` і перенос після нього) показується одним абзацом: цитата йде в тому ж рядку, що й ім'я.
+    /// Рядок-«підпис» з іменем (`\>…\<`) і текст під ним — два рядки вікна гри: перенос після підпису зберігається.
     #[test]
-    fn a_line_break_after_the_name_tag_keeps_the_quote_on_the_same_line() {
+    fn a_line_break_after_the_name_tag_is_kept() {
         let data = game("nametag");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
         let ctx = egui::Context::default();
         let font = FontId::proportional(14.0);
         let (job, _) = app.game_layout(&ctx, "\\>\\}ОЗОРЕЦЬ\\{\\<\n«Та ніхто»\nдругий рядок", false, &font, 4.0, 300.0);
-        assert_eq!(job.text, "ОЗОРЕЦЬ «Та ніхто»\nдругий рядок", "після підпису перенос стає пробілом, решта переносів лишаються");
+        assert_eq!(job.text, "ОЗОРЕЦЬ\n«Та ніхто»\nдругий рядок", "перенос після підпису лишається, як у грі");
         let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
     }
 

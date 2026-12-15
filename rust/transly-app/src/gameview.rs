@@ -84,12 +84,7 @@ impl App {
                 continue;
             }
             if chars.get(i + 1).is_some_and(|c| ".|!><^$".contains(*c)) {
-                // після `\<` (кінець «підпису» з іменем, як `\>\i[73]\}ІМ'Я\{\<`) перенос рядка в цій грі не ламає рядок: текст іде далі в тому ж рядку
-                let soft = chars[i + 1] == '<' && matches!(chars.get(i + 2), Some('\n'));
-                i += if soft { 3 } else { 2 };
-                if soft {
-                    buf.push(' ');
-                }
+                i += 2;
                 continue;
             }
             let name: String = chars[i + 1..].iter().take_while(|c| c.is_ascii_alphabetic()).collect();

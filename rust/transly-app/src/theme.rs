@@ -221,14 +221,49 @@ fn install_fonts(ctx: &egui::Context) {
         chain.extend(proportional.iter().cloned());
         fonts.families.insert(FontFamily::Name(name.into()), chain);
     }
-    // шрифт самої гри (з її `fonts/gamefont.css`): для «Як у грі»; запасним лишається Inter, коли в ньому немає потрібних літер
-    if let Some(bytes) = GAME_FONT.lock().ok().and_then(|g| g.clone()) {
-        fonts.font_data.insert("GameFont".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes.as_ref().clone())));
-        let mut chain = vec!["GameFont".to_string()];
+    // шрифт самої гри (з її `fonts/gamefont.css`) для «Як у грі». Літер, яких у ньому немає (зазвичай кирилиці), гра (nw.js) бере зі
+    // стандартного шрифту із засічками — Times New Roman у Windows; беремо такий самий системний, щоб ширина літер і переноси збігалися.
+    // Запасним лишається Inter.
+    let game = GAME_FONT.lock().ok().and_then(|g| g.clone());
+    let serif = system_serif();
+    if game.is_some() || serif.is_some() {
+        let mut chain: Vec<String> = Vec::new();
+        if let Some(bytes) = game {
+            fonts.font_data.insert("GameFont".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes.as_ref().clone())));
+            chain.push("GameFont".into());
+        }
+        if let Some(bytes) = serif {
+            fonts.font_data.insert("GameSerif".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes.as_ref().clone())));
+            chain.push("GameSerif".into());
+        }
         chain.extend(proportional.iter().cloned());
         fonts.families.insert(FontFamily::Name("GameFont".into()), chain);
     }
     ctx.set_fonts(fonts);
+}
+
+/// Системний шрифт із засічками (Times New Roman або метрично рівний йому), прочитаний один раз; `None`, коли такого в системі немає.
+fn system_serif() -> Option<std::sync::Arc<Vec<u8>>> {
+    static SERIF: std::sync::OnceLock<Option<std::sync::Arc<Vec<u8>>>> = std::sync::OnceLock::new();
+    SERIF
+        .get_or_init(|| {
+            let win = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+            let candidates = [
+                format!("{win}\\Fonts\\times.ttf"),
+                "/System/Library/Fonts/Supplemental/Times New Roman.ttf".to_string(),
+                "/usr/share/fonts/truetype/msttcorefonts/Times_New_Roman.ttf".to_string(),
+                "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf".to_string(),
+                "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf".to_string(),
+                "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf".to_string(),
+            ];
+            candidates.iter().find_map(|p| std::fs::read(p).ok()).map(std::sync::Arc::new)
+        })
+        .clone()
+}
+
+#[cfg(test)]
+pub fn system_serif_for_tests() -> Option<std::sync::Arc<Vec<u8>>> {
+    system_serif()
 }
 
 /// Байти шрифту поточної гри (TTF/OTF); `None` — гра свого шрифту не дала.

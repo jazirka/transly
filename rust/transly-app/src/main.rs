@@ -5687,6 +5687,25 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(root.parent().unwrap());
     }
 
+    /// Літер, яких немає в шрифті гри (кирилиця), гра бере зі стандартного шрифту із засічками, а не з Inter: ширина літер і переноси мають збігатися.
+    #[test]
+    fn the_game_look_falls_back_to_a_serif_font_for_missing_letters() {
+        if super::theme::system_serif_for_tests().is_none() {
+            return; // у системі немає шрифту із засічками (CI без шрифтів) — перевіряти нема чого
+        }
+        let ctx = egui::Context::default();
+        super::theme::set_game_font(&ctx, None);
+        let mut widths = (0.0, 0.0);
+        for _ in 0..2 {
+            // нові шрифти egui застосовує з наступного кадру
+            let _ = ctx.run(Default::default(), |ctx| {
+                let game = super::theme::game_font(ctx, 28.0);
+                widths = ctx.fonts(|f| (f.glyph_width(&game, 'Ч'), f.glyph_width(&egui::FontId::proportional(28.0), 'Ч')));
+            });
+        }
+        assert!(widths.0 > 0.0 && (widths.0 - widths.1).abs() > 0.5, "кирилиця «як у грі» — не Inter: {widths:?}");
+    }
+
     /// «Як у грі» щоразу показує то чоловічу, то жіночу форму (чергуються самі).
     #[test]
     fn the_auto_mode_alternates_the_form_over_time() {

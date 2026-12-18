@@ -4125,7 +4125,10 @@ impl AppState {
         };
         // герой, обраний для запуску, веде групу (чи грає сам)
         let src = match self.play_hero() {
-            Some(h) => transly_core::jump::with_hero(&src, h),
+            Some(h) => {
+                let gender = self.gender_switches().map(|(male, female)| transly_core::jump::GenderSwitches { male, female, is_female: self.hero_female(h.actor) });
+                transly_core::jump::with_hero(&src, h, gender)
+            }
             None => src,
         };
         self.start_build(self.build_defaults(), AfterBuild::Jump(src, place))
@@ -4175,6 +4178,29 @@ impl AppState {
         let actor = v.get("actor")?.as_u64()?;
         let solo = v.get("solo").and_then(|x| x.as_bool()).unwrap_or(false);
         self.actors().iter().any(|(id, _)| *id == actor).then_some(transly_core::jump::Hero { actor, solo })
+    }
+
+    /// Перемикачі роду гри: номери перемикачів `MALE_CLASS` і `FEMALE_CLASS` із `System.json` (за назвою). `None`, коли таких нема:
+    /// тоді рід героя в запуску не ставиться.
+    pub fn gender_switches(&self) -> Option<(u64, u64)> {
+        let files = self.game_files();
+        let names = files.iter().find(|f| f.name.rsplit('/').next() == Some("System.json"))?.json.get("switches")?.as_array()?.clone();
+        let find = |want: &str| names.iter().position(|n| n.as_str().is_some_and(|n| n.trim().eq_ignore_ascii_case(want))).map(|i| i as u64);
+        Some((find("MALE_CLASS")?, find("FEMALE_CLASS")?))
+    }
+
+    /// Чи герой жінка (позначає перекладач; типово ні): від цього залежить, який із двох перемикачів роду вмикається в запуску.
+    pub fn hero_female(&self, actor: u64) -> bool {
+        self.project.as_ref().and_then(|p| p.settings.get("heroFemale")).and_then(|v| v.get(actor.to_string())).and_then(|v| v.as_bool()).unwrap_or(false)
+    }
+
+    pub fn set_hero_female(&mut self, actor: u64, female: bool) {
+        let Some(p) = self.project.as_mut() else { return };
+        let slot = p.settings.entry("heroFemale").or_insert_with(|| serde_json::json!({}));
+        if let Some(m) = slot.as_object_mut() {
+            m.insert(actor.to_string(), serde_json::json!(female));
+            self.dirty = true;
+        }
     }
 
     /// Запам'ятовує героя для запуску зі сцени (`None` — «як у грі»).
@@ -6171,7 +6197,7 @@ menu.quit=Quit game
         std::fs::create_dir_all(&data).unwrap();
         std::fs::create_dir_all(game_dir.join("js").join("plugins")).unwrap();
         std::fs::write(game_dir.join("js").join("plugins.js"), "var $plugins =\n[\n];\n").unwrap();
-        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G","switches":["","MALE_CLASS","FEMALE_CLASS"]}"#).unwrap();
         std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Hero","nickname":"","profile":"","note":""},{"id":2,"name":"Marina","nickname":"","profile":"","note":""}]"#).unwrap();
         let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
         let list = [cmd(101, r#""",0,0,2,"Анна""#), cmd(401, r#""Hello""#), cmd(0, "")].join(",");
@@ -6194,6 +6220,10 @@ menu.quit=Quit game
         s.set_play_hero(Some(transly_core::jump::Hero { actor: 9, solo: true }));
         assert!(s.play_hero().is_none(), "героя, якого в базі нема, не віддаємо");
         assert!(s.play_solo(), "типово лише він");
+        assert_eq!(s.gender_switches(), Some((1, 2)), "перемикачі роду знайдено за назвою");
+        assert!(!s.hero_female(2), "типово чоловік");
+        s.set_hero_female(2, true);
+        assert!(s.hero_female(2) && !s.hero_female(1));
         s.set_play_hero(Some(transly_core::jump::Hero { actor: 2, solo: true }));
         s.set_play_solo(false);
         assert_eq!(s.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: false }), "режим застосовано до обраного героя");
@@ -6205,6 +6235,7 @@ menu.quit=Quit game
         let plugin_path = game_dir.join("js").join("plugins").join("TranslyJump.js");
         let plugin = std::fs::read_to_string(&plugin_path).unwrap();
         assert!(plugin.contains("var HERO = { actor: 2, solo: false };"), "герой у плагіні старту");
+        assert!(plugin.contains("$gameSwitches.setValue(1, false);") && plugin.contains("$gameSwitches.setValue(2, true);"), "рід героя (жінка) — вмикається FEMALE_CLASS");
 
         // «Збірка (гра)»: гра запускається як є, без тестового старту зі сцени
         s.play_game().unwrap();

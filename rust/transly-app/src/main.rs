@@ -8686,6 +8686,7 @@ mod ui_tests {
         let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
         let page = format!(r#"{{"conditions":{{}},"list":[{},{},{}],"trigger":0}}"#, cmd(101, r#""",0,0,2"#), cmd(401, r#""Hello there, my friend""#), cmd(0, ""));
         std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Village","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{page}]}}]}}"#)).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G","switches":["","MALE_CLASS","FEMALE_CLASS"]}"#).unwrap();
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
         let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
@@ -8708,6 +8709,12 @@ mod ui_tests {
         h.get_by_label("Він веде групу").click();
         h.run();
         assert_eq!(h.state().st.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: false }));
+        // рід героя: «Жінка» ставить жіночий перемикач, не міняючи вибраного героя
+        assert!(!h.state().st.hero_female(2));
+        h.get_by_label("Жінка: Mage").click();
+        h.run();
+        assert!(h.state().st.hero_female(2));
+        assert_eq!(h.state().st.play_hero().map(|x| x.actor), Some(2));
         // «Як у грі» знімає вибір
         h.get_by_label("Як у грі").click();
         h.run();
@@ -8726,8 +8733,11 @@ mod ui_tests {
         let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
         let page = format!(r#"{{"conditions":{{}},"list":[{},{},{}],"trigger":0}}"#, cmd(101, r#""",0,0,2,"Марина""#), cmd(401, r#""You hear voices echoing from the beheaded wizard...""#), cmd(0, ""));
         std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Лабораторія","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{page}]}}]}}"#)).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G","switches":["","MALE_CLASS","FEMALE_CLASS"]}"#).unwrap();
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
+        app.st.set_hero_female(2, true);
+        app.st.set_hero_female(3, true);
         let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
         app.st.file = Some(f);
         app.st.row = Some((0..app.st.row_count(f)).find(|r| app.st.scene_view(f, *r).is_some()).unwrap());

@@ -3736,9 +3736,31 @@ impl App {
             let gs = ui.painter().layout_no_wrap(sub.to_string(), ip(12.0), MUTE);
             ui.painter().galley(pos2(rect.right() - 12.0 - gs.size().x, rect.center().y - gs.size().y / 2.0), gs, MUTE);
         } else if on {
-            icons::paint(ui, Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(13.0, 13.0)), "check", accent());
+            icons::paint(ui, Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), vec2(12.0, 12.0)), "check", accent());
         }
-        resp.clicked()
+        let mut clicked = resp.clicked();
+        // рід героя (для перемикачів роду гри): «Ч» і «Ж», показуються лише коли гра такі має
+        if let (Some(id), true) = (id, self.st.gender_switches().is_some()) {
+            let female = self.st.hero_female(id);
+            let mut x = rect.right() - 44.0;
+            for (text, is_f, tip) in [("Ж", true, "Жінка: у запуску ввімкнеться перемикач FEMALE_CLASS"), ("Ч", false, "Чоловік: у запуску ввімкнеться перемикач MALE_CLASS")] {
+                let chip = Rect::from_min_size(pos2(x, rect.center().y - 9.0), vec2(20.0, 18.0));
+                x -= 24.0;
+                let cr = ui.interact(chip, ui.id().with(("hero-gender", id, is_f)), Sense::click());
+                cr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{}: {name}", if is_f { "Жінка" } else { "Чоловік" })));
+                let active = female == is_f;
+                let fill = if active { theme::over(PANEL, accent(), 0.30) } else if cr.hovered() { BTN_HOVER } else { Color32::TRANSPARENT };
+                ui.painter().rect(chip, CornerRadius::same(6), fill, Stroke::new(1.0_f32, if active { accent_ring() } else { LINE }), StrokeKind::Inside);
+                let g = ui.painter().layout_no_wrap(text.to_string(), ipw(11.5, 600), if active { TEXT } else { MUTE });
+                ui.painter().galley(chip.center() - g.size() / 2.0, g, if active { TEXT } else { MUTE });
+                let cr = cr.on_hover_text(tip);
+                if cr.clicked() {
+                    self.st.set_hero_female(id, is_f);
+                    clicked = false;
+                }
+            }
+        }
+        clicked
     }
 
     /// Картинка гри як текстура (з кешу). `None`, коли в теці гри такого файлу немає.

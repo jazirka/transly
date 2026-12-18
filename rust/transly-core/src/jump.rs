@@ -253,9 +253,27 @@ pub struct Hero {
     pub solo: bool,
 }
 
+/// Перемикачі роду гри (у Fear & Hunger 2 — `MALE_CLASS` і `FEMALE_CLASS`): екран вибору героя вмикає один із них, і плагін гри за ним
+/// розкриває форми `\SEX[…|…]`. Запуск зі сцени екран вибору оминає, тому плагін старту вмикає потрібний перемикач сам.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GenderSwitches {
+    pub male: u64,
+    pub female: u64,
+    /// Рід обраного героя.
+    pub is_female: bool,
+}
+
 /// Дописує в готовий плагін старту (зі сцени чи з бази) вибір героя: після `DataManager.setupNewGame()` група перебудовується,
-/// щоб гравець керував обраним героєм. Без героя плагін не змінюється (див. `jump_plugin`).
-pub fn with_hero(plugin: &str, hero: Hero) -> String {
+/// щоб гравець керував обраним героєм, а коли відомі перемикачі роду, вмикається той, що відповідає героєві. Без героя плагін
+/// не змінюється (див. `jump_plugin`).
+pub fn with_hero(plugin: &str, hero: Hero, gender: Option<GenderSwitches>) -> String {
+    let switches = match gender {
+        Some(g) => format!(
+            "\n      // рід героя, як після екрана вибору героя: вмикається один із двох перемикачів\n      $gameSwitches.setValue({}, {});\n      $gameSwitches.setValue({}, {});",
+            g.male, !g.is_female, g.female, g.is_female
+        ),
+        None => String::new(),
+    };
     let block = format!(
         r##"  'use strict';
   // Transly: герой, за якого перекладач перевіряє сцену, стає першим у групі.
@@ -269,7 +287,7 @@ pub fn with_hero(plugin: &str, hero: Hero) -> String {
       for (var i = 0; i < ids.length; i++) $gameParty.removeActor(ids[i]);
       $gameParty.addActor(HERO.actor);
       if (!HERO.solo) for (var k = 0; k < ids.length; k++) if (ids[k] !== HERO.actor) $gameParty.addActor(ids[k]);
-      $gamePlayer.refresh();
+      $gamePlayer.refresh();{switches}
     }} catch (e) {{ try {{ console.error('Transly: ' + String(e)); }} catch (x) {{ /* no console */ }} }}
   }};
 "##,

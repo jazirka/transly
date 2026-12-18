@@ -2213,7 +2213,7 @@ impl App {
                         }
                         self.message = format!("Сцену вичитано: {ok} реплік{}", if bad > 0 { format!(", {bad} не пройшли перевірку") } else { String::new() });
                     }
-                    if plain_button(ui, "Запустити з цієї сцени").clicked() {
+                    if self.scene_run_button(ui) {
                         if self.st.game_exe().is_none() {
                             if let Some(p) = rfd::FileDialog::new().set_title("Оберіть програму гри (Game.exe)").add_filter("Програма", &["exe"]).pick_file() {
                                 self.st.set_game_exe(&p);
@@ -3611,6 +3611,134 @@ impl App {
                 self.rows_anim_req = true;
             }
         }
+    }
+
+    /// Обличчя героя бази як текстура (`None`, коли в героя нема обличчя чи його файлу).
+    fn actor_face(&mut self, ctx: &egui::Context, id: u64) -> Option<egui::TextureHandle> {
+        let (fi, ri) = self.st.actor_row(id)?;
+        let pic = self.st.pics_of(fi, ri).into_iter().find(|p| matches!(p, Pic::Face { .. }))?;
+        self.pic_texture(ctx, &pic)
+    }
+
+    /// «Запустити з цієї сцени» з вибором героя поруч (розкривна кнопка): основна частина запускає (повертає `true`), права відкриває список,
+    /// за кого грати. Без героїв у базі (чи без `Actors.json`) лишається проста кнопка.
+    fn scene_run_button(&mut self, ui: &mut egui::Ui) -> bool {
+        let label = "Запустити з цієї сцени";
+        let actors = self.st.actors();
+        if actors.is_empty() {
+            return plain_button(ui, label).clicked();
+        }
+        let hero = self.st.play_hero();
+        let hero_name = hero.and_then(|h| actors.iter().find(|(id, _)| *id == h.actor).map(|(_, n)| n.clone()));
+        let g_main = ui.painter().layout_no_wrap(label.to_string(), ip(13.0), TEXT);
+        let g_hero = ui.painter().layout_no_wrap(hero_name.clone().unwrap_or_else(|| "Як у грі".into()), ip(13.0), if hero.is_some() { TEXT } else { MUTE });
+        let (w_main, w_hero) = (g_main.size().x + 24.0, 10.0 + 22.0 + 6.0 + g_hero.size().x + 6.0 + 12.0 + 8.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(w_main + w_hero, 28.0), Sense::hover());
+        let main_r = Rect::from_min_size(rect.min, vec2(w_main, 28.0));
+        let hero_r = Rect::from_min_max(pos2(main_r.right(), rect.top()), rect.max);
+        let main = ui.interact(main_r, ui.id().with("run-scene"), Sense::click());
+        let pick = ui.interact(hero_r, ui.id().with("run-hero"), Sense::click());
+        main.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+        pick.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("За кого грати: {}", hero_name.clone().unwrap_or_else(|| "як у грі".into()))));
+        let stroke = Stroke::new(1.0_f32, LINE);
+        ui.painter().rect(main_r, CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }, if main.hovered() { BTN_HOVER } else { BTN }, stroke, StrokeKind::Inside);
+        ui.painter().rect(hero_r, CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 }, if pick.hovered() { BTN_HOVER } else { BTN }, stroke, StrokeKind::Inside);
+        ui.painter().galley(pos2(main_r.left() + 12.0, main_r.center().y - g_main.size().y / 2.0), g_main, TEXT);
+        if let Some(h) = hero {
+            self.paint_hero_avatar(ui, Rect::from_center_size(pos2(hero_r.left() + 10.0 + 11.0, hero_r.center().y), vec2(20.0, 20.0)), h.actor, hero_name.as_deref().unwrap_or(""));
+        } else {
+            icons::paint(ui, Rect::from_center_size(pos2(hero_r.left() + 10.0 + 11.0, hero_r.center().y), vec2(14.0, 14.0)), "flag", MUTE);
+        }
+        ui.painter().galley(pos2(hero_r.left() + 10.0 + 22.0 + 6.0, hero_r.center().y - g_hero.size().y / 2.0), g_hero.clone(), if hero.is_some() { TEXT } else { MUTE });
+        icons::paint(ui, Rect::from_center_size(pos2(hero_r.right() - 14.0, hero_r.center().y), vec2(10.0, 10.0)), "caret", MUTE);
+        let pick_resp = pick.on_hover_text("За кого грати в сцені: за героя зі сторінки події чи за вибраного вами");
+        pop_left(ui, &pick_resp, "hero-pop", 300.0, |ui| self.hero_menu(ui, &actors));
+        main.clicked()
+    }
+
+    /// Кругла мітка героя: його обличчя, а коли обличчя нема, перша літера на тлі за номером героя.
+    fn paint_hero_avatar(&mut self, ui: &egui::Ui, rect: Rect, id: u64, name: &str) {
+        let r = CornerRadius::same((rect.width() / 2.0) as u8);
+        if let Some(t) = self.actor_face(ui.ctx(), id) {
+            ui.painter().rect_filled(rect, r, BG);
+            ui.painter().add(egui::epaint::RectShape::filled(rect, r, Color32::WHITE).with_texture(t.id(), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0))));
+        } else {
+            let hsva = egui::ecolor::Hsva::new((id as f32 * 0.137).fract(), 0.45, 0.8, 1.0);
+            ui.painter().rect_filled(rect, r, Color32::from(hsva));
+            let initial = name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "·".into());
+            let g = ui.painter().layout_no_wrap(initial, ipw(rect.width() * 0.55, 700), BG);
+            ui.painter().galley(rect.center() - g.size() / 2.0, g, BG);
+        }
+    }
+
+    /// Список «за кого грати»: «Як у грі», герої бази з обличчями, перемикач «Лише він / Він веде групу».
+    fn hero_menu(&mut self, ui: &mut egui::Ui, actors: &[(u64, String)]) {
+        let hero = self.st.play_hero();
+        inbox_head(ui, "За кого грати");
+        if self.hero_row(ui, None, "Як у грі", "за подією", hero.is_none()) {
+            self.st.set_play_hero(None);
+            ui.memory_mut(|m| m.close_popup());
+        }
+        menu_sep(ui);
+        egui::ScrollArea::vertical().id_salt("hero-scroll").max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
+            for (id, name) in actors {
+                if name.trim().is_empty() {
+                    continue;
+                }
+                if self.hero_row(ui, Some(*id), name, "", hero.is_some_and(|h| h.actor == *id)) {
+                    let solo = self.st.play_solo();
+                    self.st.set_play_hero(Some(transly_core::jump::Hero { actor: *id, solo }));
+                    ui.memory_mut(|m| m.close_popup());
+                }
+            }
+        });
+        menu_sep(ui);
+        let solo = self.st.play_solo();
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+        let seg = Rect::from_min_max(pos2(rect.left() + 6.0, rect.top() + 4.0), pos2(rect.right() - 6.0, rect.bottom() - 4.0));
+        let half = seg.width() / 2.0;
+        ui.painter().rect_stroke(seg, CornerRadius::same(8), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+        for (i, (text, want_solo)) in [("Лише він", true), ("Він веде групу", false)].into_iter().enumerate() {
+            let r = Rect::from_min_size(pos2(seg.left() + i as f32 * half, seg.top()), vec2(half, seg.height()));
+            let resp = ui.interact(r, ui.id().with(("hero-seg", i)), Sense::click());
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, solo == want_solo, text));
+            let on = solo == want_solo;
+            if on {
+                ui.painter().rect_filled(r.shrink(1.0), CornerRadius::same(7), over_color(PANEL, Color32::WHITE, 0.12));
+            } else if resp.hovered() {
+                ui.painter().rect_filled(r.shrink(1.0), CornerRadius::same(7), over_color(PANEL, Color32::WHITE, 0.06));
+            }
+            let g = ui.painter().layout_no_wrap(text.to_string(), ip(12.5), if on { TEXT } else { MUTE });
+            ui.painter().galley(r.center() - g.size() / 2.0, g, if on { TEXT } else { MUTE });
+            if resp.clicked() && !on {
+                self.st.set_play_solo(want_solo);
+            }
+        }
+    }
+
+    /// Рядок героя в списку: мітка, ім'я, праворуч позначка вибраного. Повертає, чи клікнули.
+    fn hero_row(&mut self, ui: &mut egui::Ui, id: Option<u64>, name: &str, sub: &str, on: bool) -> bool {
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, on, name));
+        if on {
+            ui.painter().rect_filled(rect, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.10));
+        } else if resp.hovered() {
+            ui.painter().rect_filled(rect, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.07));
+        }
+        let av = Rect::from_center_size(pos2(rect.left() + 10.0 + 11.0, rect.center().y), vec2(22.0, 22.0));
+        match id {
+            Some(id) => self.paint_hero_avatar(ui, av, id, name),
+            None => icons::paint(ui, Rect::from_center_size(av.center(), vec2(15.0, 15.0)), "flag", MUTE),
+        }
+        let g = ui.painter().layout_no_wrap(name.to_string(), ip(13.0), TEXT);
+        ui.painter().galley(pos2(av.right() + 9.0, rect.center().y - g.size().y / 2.0), g, TEXT);
+        if !sub.is_empty() {
+            let gs = ui.painter().layout_no_wrap(sub.to_string(), ip(12.0), MUTE);
+            ui.painter().galley(pos2(rect.right() - 12.0 - gs.size().x, rect.center().y - gs.size().y / 2.0), gs, MUTE);
+        } else if on {
+            icons::paint(ui, Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(13.0, 13.0)), "check", accent());
+        }
+        resp.clicked()
     }
 
     /// Картинка гри як текстура (з кешу). `None`, коли в теці гри такого файлу немає.

@@ -244,6 +244,40 @@ const TEMPLATE: &str =r##"/*:
 })();
 "##;
 
+/// Вибраний перекладачем герой для тестового запуску: веде групу чи грає один.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hero {
+    /// Номер героя в `Actors.json`.
+    pub actor: u64,
+    /// `true` — у групі лише він; `false` — він стає першим, решта групи лишається як у новій грі.
+    pub solo: bool,
+}
+
+/// Дописує в готовий плагін старту (зі сцени чи з бази) вибір героя: після `DataManager.setupNewGame()` група перебудовується,
+/// щоб гравець керував обраним героєм. Без героя плагін не змінюється (див. `jump_plugin`).
+pub fn with_hero(plugin: &str, hero: Hero) -> String {
+    let block = format!(
+        r##"  'use strict';
+  // Transly: герой, за якого перекладач перевіряє сцену, стає першим у групі.
+  var HERO = {{ actor: {}, solo: {} }};
+  var setupNewGameOrig = DataManager.setupNewGame;
+  DataManager.setupNewGame = function () {{
+    setupNewGameOrig.apply(this, arguments);
+    try {{
+      if (!$dataActors[HERO.actor]) {{ console.error('Transly: героя ' + HERO.actor + ' у грі нема'); return; }}
+      var ids = $gameParty.members().map(function (m) {{ return m.actorId(); }});
+      for (var i = 0; i < ids.length; i++) $gameParty.removeActor(ids[i]);
+      $gameParty.addActor(HERO.actor);
+      if (!HERO.solo) for (var k = 0; k < ids.length; k++) if (ids[k] !== HERO.actor) $gameParty.addActor(ids[k]);
+      $gamePlayer.refresh();
+    }} catch (e) {{ try {{ console.error('Transly: ' + String(e)); }} catch (x) {{ /* no console */ }} }}
+  }};
+"##,
+        hero.actor, hero.solo
+    );
+    plugin.replacen("  'use strict';\n", &block, 1)
+}
+
 /* ---------- рядки бази: предмети, навички, вороги, стани ---------- */
 
 /// Що показати в грі для рядка бази (лише Rust-версія): меню з вибраним предметом (опис стоїть у верхньому вікні) чи бій, де видно потрібний напис.

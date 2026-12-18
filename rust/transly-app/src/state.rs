@@ -4123,7 +4123,68 @@ impl AppState {
                 (transly_core::jump::jump_plugin_db(&d), place.to_string())
             }
         };
+        // герой, обраний для запуску, веде групу (чи грає сам)
+        let src = match self.play_hero() {
+            Some(h) => transly_core::jump::with_hero(&src, h),
+            None => src,
+        };
         self.start_build(self.build_defaults(), AfterBuild::Jump(src, place))
+    }
+
+    /// Герої бази (`Actors.json`): номер і ім'я (переклад, а коли його нема, оригінал), у порядку бази.
+    pub fn actors(&self) -> Vec<(u64, String)> {
+        let Some(fi) = self.views.iter().position(|v| v.name.rsplit('/').next() == Some("Actors.json")) else { return Vec::new() };
+        self.views[fi]
+            .units
+            .iter()
+            .enumerate()
+            .filter_map(|(ri, u)| {
+                let id: u64 = u.key.strip_prefix('[')?.strip_suffix("].name")?.parse().ok()?;
+                let tr = self.target_of(fi, ri);
+                Some((id, if tr.is_empty() { self.source_of(fi, ri) } else { tr }))
+            })
+            .collect()
+    }
+
+    /// Рядок імені героя в `Actors.json`: (файл, рядок) — звідси беруться його обличчя й переклад імені.
+    pub fn actor_row(&self, id: u64) -> Option<(usize, usize)> {
+        let fi = self.views.iter().position(|v| v.name.rsplit('/').next() == Some("Actors.json"))?;
+        let key = format!("[{id}].name");
+        Some((fi, self.views[fi].units.iter().position(|u| u.key == key)?))
+    }
+
+    /// Чи в запуску герой «лише він» (типово так): не залежить від того, чи герой уже обраний.
+    pub fn play_solo(&self) -> bool {
+        self.project.as_ref().and_then(|p| p.settings.get("playSolo")).and_then(|v| v.as_bool()).unwrap_or(true)
+    }
+
+    /// Запам'ятовує «лише він / він веде групу»; обраному героєві режим застосовується одразу.
+    pub fn set_play_solo(&mut self, solo: bool) {
+        let hero = self.play_hero();
+        let Some(p) = self.project.as_mut() else { return };
+        p.settings.insert("playSolo".into(), serde_json::json!(solo));
+        self.dirty = true;
+        if let Some(h) = hero {
+            self.set_play_hero(Some(transly_core::jump::Hero { solo, ..h }));
+        }
+    }
+
+    /// Герой, за якого перекладач запускає гру зі сцени (зберігається в проєкті): `None` — як у грі. Героя, якого в базі вже нема, не віддає.
+    pub fn play_hero(&self) -> Option<transly_core::jump::Hero> {
+        let v = self.project.as_ref()?.settings.get("playHero")?;
+        let actor = v.get("actor")?.as_u64()?;
+        let solo = v.get("solo").and_then(|x| x.as_bool()).unwrap_or(false);
+        self.actors().iter().any(|(id, _)| *id == actor).then_some(transly_core::jump::Hero { actor, solo })
+    }
+
+    /// Запам'ятовує героя для запуску зі сцени (`None` — «як у грі»).
+    pub fn set_play_hero(&mut self, hero: Option<transly_core::jump::Hero>) {
+        let Some(p) = self.project.as_mut() else { return };
+        match hero {
+            Some(h) => p.settings.insert("playHero".into(), serde_json::json!({ "actor": h.actor, "solo": h.solo })),
+            None => p.settings.remove("playHero"),
+        };
+        self.dirty = true;
     }
 
     /// Прибирає тестовий плагін зі старту з гри.
@@ -5192,6 +5253,10 @@ impl AppState {
             }
             let none = if done.included == 0 { ". Жодного перекладеного рядка в гру не потрапило: перекладів ще нема або їх відхилено" } else { "" };
             let built = format!("Збірка: записано {n} файлів у {}, рядків у грі {}, поза збіркою {}{unsupported}{none}", dir.display(), done.included, done.skipped);
+            // звичайна збірка чи запуск гри «з нуля» не повинні тягнути старий тестовий плагін старту зі сцени: інакше гра знову почнеться
+            // з тієї сцени, яку перевіряли минулого разу (а в збірці для гравців його взагалі не має бути)
+            let cleaned = if matches!(job.then, AfterBuild::Nothing | AfterBuild::Play) { restore_jump(&self.roots, &dir.to_string_lossy()).unwrap_or(false) } else { false };
+            let built = if cleaned { format!("{built}. Тестовий плагін старту зі сцени прибрано з гри") } else { built };
             match job.then {
                 AfterBuild::Nothing => Ok(built),
                 AfterBuild::Play | AfterBuild::Jump(..) => {
@@ -6091,6 +6156,74 @@ menu.quit=Quit game
         assert!(marker.exists(), "програму гри запущено");
         assert!(s.remove_jump_plugin().unwrap().contains("прибрано"));
         assert!(!game_dir.join("js").join("plugins").join("TranslyJump.js").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Гра «з нуля» й герой, обраний для сцени (Linux/macOS: програму гри заміняє скрипт).
+    #[cfg(unix)]
+    #[test]
+    fn the_chosen_hero_goes_into_the_scene_start_and_a_normal_launch_removes_the_test_plugin() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("transly-app-hero-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game_dir = base.join("MyGame");
+        let data = game_dir.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(game_dir.join("js").join("plugins")).unwrap();
+        std::fs::write(game_dir.join("js").join("plugins.js"), "var $plugins =\n[\n];\n").unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Hero","nickname":"","profile":"","note":""},{"id":2,"name":"Marina","nickname":"","profile":"","note":""}]"#).unwrap();
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let list = [cmd(101, r#""",0,0,2,"Анна""#), cmd(401, r#""Hello""#), cmd(0, "")].join(",");
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{{"id":1,"name":"EV1","x":3,"y":4,"pages":[{{"conditions":{{}},"list":[{list}],"trigger":0}}]}}]}}"#)).unwrap();
+        let exe = game_dir.join("game.sh");
+        let ran = game_dir.join("ran.txt");
+        std::fs::write(&exe, format!("#!/bin/sh\necho ok > \"{}\"\n", ran.display())).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        s.set_game_exe(&exe);
+        let wait = |s: &mut AppState| loop {
+            if let Some(m) = s.poll_build() {
+                break m;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(s.actors(), vec![(1, "Hero".to_string()), (2, "Marina".to_string())]);
+        assert!(s.play_hero().is_none(), "типово — як у грі");
+        s.set_play_hero(Some(transly_core::jump::Hero { actor: 9, solo: true }));
+        assert!(s.play_hero().is_none(), "героя, якого в базі нема, не віддаємо");
+        assert!(s.play_solo(), "типово лише він");
+        s.set_play_hero(Some(transly_core::jump::Hero { actor: 2, solo: true }));
+        s.set_play_solo(false);
+        assert_eq!(s.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: false }), "режим застосовано до обраного героя");
+
+        let f = s.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        let r = (0..s.row_count(f)).find(|r| s.source_of(f, *r) == "Hello").unwrap();
+        s.play_from(f, r, true).unwrap();
+        assert!(wait(&mut s).contains("запущено"));
+        let plugin_path = game_dir.join("js").join("plugins").join("TranslyJump.js");
+        let plugin = std::fs::read_to_string(&plugin_path).unwrap();
+        assert!(plugin.contains("var HERO = { actor: 2, solo: false };"), "герой у плагіні старту");
+
+        // «Збірка (гра)»: гра запускається як є, без тестового старту зі сцени
+        s.play_game().unwrap();
+        let msg = wait(&mut s);
+        assert!(msg.contains("запущено") && msg.contains("плагін старту зі сцени прибрано"), "{msg}");
+        assert!(!plugin_path.exists());
+        assert!(!std::fs::read_to_string(game_dir.join("js").join("plugins.js")).unwrap().contains("TranslyJump"));
+
+        s.set_play_hero(None);
+        s.play_from(f, r, true).unwrap();
+        wait(&mut s);
+        assert!(!std::fs::read_to_string(&plugin_path).unwrap().contains("HERO"), "без героя плагін як раніше");
+        // скрипт «гри» запущено у фоні: дочекатися, щоб тека не зникла під ним
+        for _ in 0..50 {
+            if ran.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 

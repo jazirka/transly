@@ -8679,6 +8679,76 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Розкривна кнопка запуску зі сцени: за кого грати. Типово «як у грі»; вибраний герой і режим «лише він / веде групу» запам'ятовуються в проєкті.
+    #[test]
+    fn the_scene_can_be_launched_as_a_chosen_hero() {
+        let data = game("herolaunch");
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let page = format!(r#"{{"conditions":{{}},"list":[{},{},{}],"trigger":0}}"#, cmd(101, r#""",0,0,2"#), cmd(401, r#""Hello there, my friend""#), cmd(0, ""));
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Village","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{page}]}}]}}"#)).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        app.st.file = Some(f);
+        app.st.row = Some((0..app.st.row_count(f)).find(|r| app.st.scene_view(f, *r).is_some()).unwrap());
+        app.scene_mode = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        assert!(h.state().st.play_hero().is_none());
+        h.get_by_label("Запустити з цієї сцени");
+        h.get_by_label("За кого грати: як у грі").click();
+        h.run();
+        h.get_by_label("Mage").click();
+        h.run();
+        h.run();
+        assert_eq!(h.state().st.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: true }));
+        h.get_by_label("За кого грати: Mage").click();
+        h.run();
+        h.get_by_label("Він веде групу").click();
+        h.run();
+        assert_eq!(h.state().st.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: false }));
+        // «Як у грі» знімає вибір
+        h.get_by_label("Як у грі").click();
+        h.run();
+        assert!(h.state().st.play_hero().is_none());
+        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+    }
+
+    /// Знімки розкривної кнопки запуску зі сцени: `TRANSLY_SHOTS=<тека> cargo test -p transly-app hero_pick_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn hero_pick_shots() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = game("heroshots");
+        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Марк","nickname":"","profile":"","note":""},{"id":2,"name":"Марина","nickname":"","profile":"","note":""},{"id":3,"name":"Олівія","nickname":"","profile":"","note":""},{"id":4,"name":"Енкі","nickname":"","profile":"","note":""}]"#).unwrap();
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let page = format!(r#"{{"conditions":{{}},"list":[{},{},{}],"trigger":0}}"#, cmd(101, r#""",0,0,2,"Марина""#), cmd(401, r#""You hear voices echoing from the beheaded wizard...""#), cmd(0, ""));
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Лабораторія","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{page}]}}]}}"#)).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        app.st.file = Some(f);
+        app.st.row = Some((0..app.st.row_count(f)).find(|r| app.st.scene_view(f, *r).is_some()).unwrap());
+        app.scene_mode = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.get_by_label("За кого грати: як у грі").click();
+        h.run();
+        h.run();
+        h.get_by_label("Марина").click();
+        h.run();
+        h.run();
+        h.get_by_label("За кого грати: Марина").click();
+        h.run();
+        h.run();
+        h.run();
+        h.render().unwrap().save(dir.join("hero.png")).unwrap();
+        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+    }
+
     /// Чернетка — це недіслане, що лишилось у рядку: набране в полі не губиться, коли перейшли до іншого рядка чи в іншій режим, і повертається при поверненні.
     #[test]
     fn unsent_text_stays_as_a_draft_when_the_row_is_left() {

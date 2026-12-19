@@ -83,6 +83,14 @@ fn wrapping_matches() {
             keep: serde_json::from_value(o["keep"].clone()).unwrap(),
             max_lines: o["maxLines"].as_u64().unwrap() as usize,
         };
+        // навмисна розбіжність зі старим застосунком: слова великими літерами (абревіатури, викрики) не переносяться по складах (правопис § 41)
+        let has_caps_word = s(&c.input, "text").split_whitespace().any(|w| {
+            let letters: Vec<char> = w.chars().filter(|c| c.is_alphabetic() && !c.is_ascii()).collect();
+            letters.len() >= 2 && letters.iter().all(|c| c.is_uppercase())
+        });
+        if has_caps_word && o["hyphen"].as_str() != Some("off") {
+            continue;
+        }
         assert_same("planWrap", i, &c.input, &result_json(&plan_wrap(s(&c.input, "text"), &opts)), &c.output);
     }
     for (i, c) in cases("wrap", "wrapLines").iter().enumerate() {

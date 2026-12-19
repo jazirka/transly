@@ -94,7 +94,26 @@ static WORD_PARTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?s)
 fn break_candidates(word: &str, hc: &str, min_left: usize, min_right: usize) -> Vec<(String, String)> {
     let Some(m) = WORD_PARTS.captures(word) else { return Vec::new() };
     let (lead, core, trail) = (&m[1], &m[2], &m[3]);
+    // складне слово з дефісом (будь-який, по-перше) рветься після наявного дефіса, нового не ставиться
+    if core.contains('-') {
+        let at: Vec<usize> = core.char_indices().filter(|(_, c)| *c == '-').map(|(i, _)| i).collect();
+        return at
+            .into_iter()
+            .rev()
+            .filter(|&i| {
+                let (l, r) = (&core[..i], &core[i + 1..]);
+                l.chars().filter(|c| c.is_alphabetic()).count() >= min_left && r.chars().filter(|c| c.is_alphabetic()).count() >= min_right
+            })
+            .map(|i| (format!("{lead}{}", &core[..=i]), format!("{}{trail}", &core[i + 1..])))
+            .collect();
+    }
     if !is_hyphenatable(core) {
+        return Vec::new();
+    }
+    // абревіатури (АЕС, МАГАТЕ) не розриваються (правопис § 41), а викрики великими літерами («СЛИМАЧЕ!») краще читаються цілими.
+    // Розбіжність зі старим застосунком (там такі слова переносились), навмисна.
+    let letters = || core.chars().filter(|c| c.is_alphabetic());
+    if letters().count() >= 2 && letters().all(|c| c.is_uppercase()) {
         return Vec::new();
     }
     let ch: Vec<char> = core.chars().collect();
@@ -137,7 +156,33 @@ pub fn plan_wrap(text: &str, o: &WrapOptions) -> WrapResult {
 /// Заміна пробілу всередині `\SEX[…|…]` на час переносу: блок із формами не розривається між рядками (плагін гри читає його цілим).
 const FORM_SPACE: char = '\u{E000}';
 
+/// Технічний перенос (правопис § 42): ці пари не розриваються між рядками: ініціали й прізвище, число й назва міри, «і т. д.».
+fn glue_nonbreaking(text: &str) -> String {
+    static GLUE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?i:\b(?:гр|акад|доц|проф|тов)\.)[ \t]+\p{Lu}",   // «акад. Гончаренко»
+            r"|\p{Lu}\.[ \t]+\p{Lu}",                        // «М. Т. Рильський»
+            r"|\d[ \t]+(?:рр?\.|га|см|мм|км|кг|г|м|л|хв|год|грн|коп\.|ст\.)(?:$|[^\p{L}])", // «1917 р.», «150 га»
+            r"|(?:\b(?:і|та)[ \t]+)?\bт\.[ \t]*(?:д|п|ін)\.",  // «і т. д.», «т. ін.»
+            r"|\bта[ \t]+ін\."                               // «та ін.»
+        ))
+        .unwrap()
+    });
+    // збіги не перекриваються («М. Т. Рильський»: «М. Т» і «Т. Р» спільна літера), тож проходимо, доки є що склеювати
+    let mut out = text.to_string();
+    for _ in 0..4 {
+        let next = GLUE.replace_all(&out, |c: &regex::Captures| c[0].replace([' ', '\t'], &FORM_SPACE.to_string())).into_owned();
+        if next == out {
+            break;
+        }
+        out = next;
+    }
+    out
+}
+
 fn protect_forms(text: &str) -> String {
+    let text = glue_nonbreaking(text);
+    let text = text.as_str();
     if !text.to_ascii_lowercase().contains("\\sex[") {
         return text.to_string();
     }

@@ -88,7 +88,8 @@ fn wrapping_matches() {
             let letters: Vec<char> = w.chars().filter(|c| c.is_alphabetic() && !c.is_ascii()).collect();
             letters.len() >= 2 && letters.iter().all(|c| c.is_uppercase())
         });
-        if has_caps_word && o["hyphen"].as_str() != Some("off") {
+        // і слова з розділовим знаком чи лапкою на краю: старий застосунок їх не переносив, новий переносить по складах («спроможешся,»)
+        if (has_caps_word || has_edge_punct_word(s(&c.input, "text"))) && o["hyphen"].as_str() != Some("off") {
             continue;
         }
         assert_same("planWrap", i, &c.input, &result_json(&plan_wrap(s(&c.input, "text"), &opts)), &c.output);
@@ -124,6 +125,10 @@ fn plans_match() {
         let plan = WrapPlan { settings: get(d, "settings"), limit: d["limit"].as_f64().unwrap(), disabled: d["disabled"].as_bool().unwrap(), measure: d["measure"].as_bool().unwrap().then(len7) };
         let unit = unit_of(&c.input["unit"]);
         let text = s(&c.input, "text");
+        // навмисна розбіжність: слово зі знаком на краю («сьогодні!») тепер теж переноситься по складах
+        if has_edge_punct_word(text) && plan.settings.hyphen != HyphenMode::Off {
+            continue;
+        }
         let w = wrap_message(&plan, &unit, text);
         let tw = too_wide(&plan, &unit, text);
         let got = json!({
@@ -143,4 +148,41 @@ fn plans_match() {
         let views: Vec<FileView> = get(&c.input, "views");
         assert_same("autoLineLimit", i, &c.input, &json!(auto_line_limit(&views)), &c.output);
     }
+}
+
+/// Чи є слово (за вирахуванням кодів `\C[2]`, `\!`) з розділовим знаком на початку чи в кінці.
+fn has_edge_punct_word(text: &str) -> bool {
+    let strip = |w: &str| -> String {
+        let (mut out, mut it) = (String::new(), w.chars().peekable());
+        while let Some(c) = it.next() {
+            if c != '\\' {
+                out.push(c);
+                continue;
+            }
+            match it.peek() {
+                Some(n) if n.is_ascii_alphabetic() => {
+                    while it.peek().is_some_and(|n| n.is_ascii_alphabetic()) {
+                        it.next();
+                    }
+                }
+                Some(_) => {
+                    it.next();
+                }
+                None => {}
+            }
+            if it.peek() == Some(&'[') {
+                for n in it.by_ref() {
+                    if n == ']' {
+                        break;
+                    }
+                }
+            }
+        }
+        out
+    };
+    let edge = |c: char| !c.is_alphanumeric() && !matches!(c, '\'' | '\u{2019}' | '\u{02BC}' | '-');
+    text.split_whitespace().any(|w| {
+        let w = strip(w);
+        w.chars().filter(|c| c.is_alphabetic() && !c.is_ascii()).count() >= 4 && (w.chars().next().is_some_and(edge) || w.chars().last().is_some_and(edge))
+    })
 }

@@ -4,7 +4,7 @@
 //! Відмінність від TS: функція виміру в пікселях (`measure`, у браузері) — `Option<Measure>`; у ядрі її дає той, хто викликає.
 
 use crate::controlcodes::{display_length, visible_text, CODE_SOURCE};
-use crate::hyphen::{hyphen_points, is_hyphenatable};
+use crate::hyphen::{hyphen_points, is_apos_char, is_hyphenatable};
 use crate::journal::FileView;
 use crate::wrapconfig::*;
 use regex::Regex;
@@ -93,7 +93,15 @@ static WORD_PARTS: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?s)
 /// Місця, де слово можна розірвати дефісом: голова (з дефісом) і хвіст, найдовша голова першою. Коди на краях ідуть зі своїм краєм слова.
 fn break_candidates(word: &str, hc: &str, min_left: usize, min_right: usize) -> Vec<(String, String)> {
     let Some(m) = WORD_PARTS.captures(word) else { return Vec::new() };
-    let (lead, core, trail) = (&m[1], &m[2], &m[3]);
+    let (lead_codes, core_all, trail_codes) = (&m[1], &m[2], &m[3]);
+    // розділові знаки й лапки на краях («спроможешся,», «слів»», «(так») лишаються при своєму краї слова, а не заважають розбиттю
+    let edge = |c: char| !c.is_alphanumeric() && !is_apos_char(c) && c != '-';
+    let inner_start = core_all.char_indices().find(|(_, c)| !edge(*c)).map_or(core_all.len(), |(i, _)| i);
+    let inner_end = core_all.char_indices().rev().find(|(_, c)| !edge(*c)).map_or(inner_start, |(i, c)| i + c.len_utf8()).max(inner_start);
+    let core = &core_all[inner_start..inner_end];
+    let lead = format!("{lead_codes}{}", &core_all[..inner_start]);
+    let trail = format!("{}{trail_codes}", &core_all[inner_end..]);
+    let (lead, trail) = (lead.as_str(), trail.as_str());
     // складне слово з дефісом (будь-який, по-перше) рветься після наявного дефіса, нового не ставиться
     if core.contains('-') {
         let at: Vec<usize> = core.char_indices().filter(|(_, c)| *c == '-').map(|(i, _)| i).collect();

@@ -89,3 +89,22 @@ mod wrapping {
         }
     }
 }
+
+/// Розділовий знак чи лапка на краю слова не забороняє перенос: «спроможешся,» рветься так само, як «спроможешся».
+#[test]
+fn a_word_with_punctuation_at_its_edge_is_still_hyphenated() {
+    use transly_core::wrap::{plan_wrap, WrapOptions};
+    use transly_core::wrapconfig::HyphenMode;
+    let t = "А як саме — сам здогадайся! Якщо навіть того не спроможешся, то ти безнадійний і абсолютно не придатний у кожному сенсі цих слів»";
+    let o = WrapOptions { width: 55.0, hyphen: HyphenMode::Fill, ..Default::default() };
+    let r = plan_wrap(t, &o);
+    let first = r.text.lines().next().unwrap();
+    assert!(first.ends_with("не спро-") || first.ends_with("не спромо-"), "{}", r.text);
+    assert!(r.text.contains("мо-\nжешся,") || r.text.contains("-\nможешся,"), "{}", r.text);
+    assert_eq!(transly_core::wrap::unwrap(&r.text).replace('-', ""), t.replace('-', "").replace("  ", " "), "нічого не загубилось");
+    // знак на початку слова лишається з тим шматком, що йде на новий рядок
+    let q = "Він сказав мені дуже тихо «обов'язково приходь завтра»";
+    let r = plan_wrap(q, &WrapOptions { width: 36.0, hyphen: HyphenMode::Fill, ..Default::default() });
+    assert!(!r.text.contains("«-"), "{}", r.text);
+    assert_eq!(transly_core::wrap::unwrap(&r.text).replace("-\n", ""), q);
+}

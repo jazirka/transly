@@ -183,6 +183,21 @@ pub(crate) fn scroll_grip<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, ui: &
     })
 }
 
+/// Куди прокрутити список, щоб середина активного елемента (`mid` у координатах вмісту) була на одній висоті з рисками бігунка. Риски стоять посередині
+/// бігунка, а той стоїть там, де видима частина відносно всього вмісту: `(offset + view/2) * view / content`; середина елемента на екрані — `mid - offset`.
+pub(crate) fn grip_aligned_offset(mid: f32, view: f32, content: f32) -> f32 {
+    if content <= view {
+        return 0.0;
+    }
+    ((mid * content - view * view / 2.0) / (content + view)).clamp(0.0, content - view)
+}
+
+/// `scroll_to_rect` із вирівнюванням за рисками бігунка (див. заплату egui «вирівняти за рисками»).
+pub(crate) fn scroll_to_grips(ui: &egui::Ui, rect: Rect) {
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("transly-grip-align"), true));
+    ui.scroll_to_rect(rect, Some(egui::Align::Center));
+}
+
 /// Значок рядка бічного списку (22×16, mono 12): однаковий для файлів і сцен. `None` у `label` — трикутник «▶» сцени.
 pub(crate) fn list_badge(ui: &egui::Ui, left: f32, mid_y: f32, label: Option<&str>, bg: Color32, fg: Color32) {
     let badge = Rect::from_min_size(pos2(left, mid_y - 8.0), vec2(22.0, 16.0));
@@ -1159,7 +1174,7 @@ impl App {
                     if self.st.file == Some(i) {
                         active_seen = Some(ui.clip_rect().contains_rect(rect));
                         if want_locate {
-                            ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                            scroll_to_grips(ui, rect);
                         }
                     }
                     if !whole_in(ui, rect) {
@@ -2214,13 +2229,7 @@ impl App {
                         self.message = format!("Сцену вичитано: {ok} реплік{}", if bad > 0 { format!(", {bad} не пройшли перевірку") } else { String::new() });
                     }
                     if self.scene_run_button(ui) {
-                        if self.st.game_exe().is_none() {
-                            if let Some(p) = rfd::FileDialog::new().set_title("Оберіть програму гри (Game.exe)").add_filter("Програма", &["exe"]).pick_file() {
-                                self.st.set_game_exe(&p);
-                            }
-                        }
-                        self.flush_draft();
-                        self.message = self.st.play_from(f, r, true).unwrap_or_else(|e| e);
+                        self.run_from(f, r);
                     }
                 });
                 ui.add_space(10.0);
@@ -2230,7 +2239,7 @@ impl App {
                 for line in &v.lines {
                     let card = self.scene_card(ui, f, line, many);
                     if line.current && want_locate {
-                        ui.scroll_to_rect(card, Some(egui::Align::Center));
+                        scroll_to_grips(ui, card);
                     }
                     ui.add_space(10.0);
                 }
@@ -3100,7 +3109,7 @@ impl App {
             // «до активного рядка»: подвійний клік по смузі прокручування таблиці
             if let Some(p) = self.st.row.and_then(|r| self.st.visible_pos(f, r)).filter(|p| *p < total) {
                 if bar_dbl {
-                    self.grid_scroll = Some((pre[p] + pre[p + 1]) / 2.0 - area_out.inner_rect.height() / 2.0);
+                    self.grid_scroll = Some(grip_aligned_offset((pre[p] + pre[p + 1]) / 2.0, area_out.inner_rect.height(), area_out.content_size.y));
                 }
             }
             // (накопичені висоти потрібні ще протягуванню нижче)
@@ -3195,7 +3204,7 @@ impl App {
                 if cur.as_deref() == Some(title.as_str()) {
                     active_seen = Some(ui.clip_rect().contains_rect(rect));
                     if want_locate {
-                        ui.scroll_to_rect(rect, Some(egui::Align::Center));
+                        scroll_to_grips(ui, rect);
                     }
                 }
                 if !whole_in(ui, rect) {
@@ -3461,6 +3470,7 @@ impl App {
         let mut scroll = egui::ScrollArea::vertical().id_salt(("rowcards", self.focus)).auto_shrink([false; 2]).drag_to_scroll(false);
         // запит «показати активний рядок» знімається один раз; зсув рахується за тим, як влаштований список (щільний чи повні картки)
         let want_scroll = self.rows_scroll_to.take().unwrap_or(false);
+        let grip = std::mem::take(&mut self.rows_grip);
         let mut group_toggle: Option<usize> = None;
         let compact = self.compact_rows;
         const C_H: f32 = 44.0;
@@ -3474,7 +3484,11 @@ impl App {
         // куди треба прокрутити, щоб активний рядок опинився приблизно посередині
         // активний рядок — точно посередині видимої частини списку (його середина на середині вікна списку)
         let half = list_rect.height() / 2.0;
-        let target = cur_pos.map(|p| if compact { (y_of(p) + SEL_H / 2.0 - half).max(0.0) } else { (p as f32 * row_h + row_h / 2.0 - half).max(0.0) });
+        let target = cur_pos.map(|p| {
+            let mid = if compact { y_of(p) + SEL_H / 2.0 } else { p as f32 * row_h + row_h / 2.0 };
+            // жест по бігунку: середина рядка на одній висоті з рисками; решта (сторінки, стрілки): посередині списку
+            if grip { grip_aligned_offset(mid, list_rect.height(), content_h) } else { (mid - half).max(0.0) }
+        });
         // «до активного рядка» з жесту (подвійний клік по бігунку чи номеру сторінки, кроки сторінок) гортається плавно; решта (стрілки, пошук) стрибає одразу
         let now = ui.input(|i| i.time);
         let animate = std::mem::take(&mut self.rows_anim_req);
@@ -3573,6 +3587,7 @@ impl App {
         if cur_pos.is_some() && bar_dbl {
             self.rows_scroll_to = Some(true);
             self.rows_anim_req = true;
+            self.rows_grip = true;
         }
         // сторінки по 50 рядків: «‹ 13 / 14 ›»
         if pages <= 1 {
@@ -3620,26 +3635,42 @@ impl App {
         self.pic_texture(ctx, &pic)
     }
 
-    /// «Запустити з цієї сцени» з вибором героя поруч (розкривна кнопка): основна частина запускає (повертає `true`), права відкриває список,
-    /// за кого грати. Без героїв у базі (чи без `Actors.json`) лишається проста кнопка.
-    fn scene_run_button(&mut self, ui: &mut egui::Ui) -> bool {
-        let label = "Запустити з цієї сцени";
+    /// Ширина кнопки «Запустити» (з вибором персонажа, коли в базі є герої): потрібна, щоб відвести їй місце в заголовках.
+    pub(crate) fn run_button_width(&self, ui: &egui::Ui) -> f32 {
+        let w_main = ui.painter().layout_no_wrap("Запустити".to_string(), ip(13.0), TEXT).size().x + 24.0;
         let actors = self.st.actors();
         if actors.is_empty() {
-            return plain_button(ui, label).clicked();
+            return w_main;
+        }
+        let name = self.st.play_hero().and_then(|h| actors.iter().find(|(id, _)| *id == h.actor).map(|(_, n)| n.clone())).unwrap_or_else(|| "Як у грі".into());
+        w_main + 10.0 + 22.0 + 6.0 + ui.painter().layout_no_wrap(name, ip(13.0), TEXT).size().x + 6.0 + 12.0 + 8.0
+    }
+
+    /// «Запустити» з вибором персонажа поруч (розкривна кнопка) у власному ряду: основна частина запускає (повертає `true`), права відкриває список.
+    fn scene_run_button(&mut self, ui: &mut egui::Ui) -> bool {
+        let w = self.run_button_width(ui);
+        let (rect, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
+        self.paint_run_button(ui, rect)
+    }
+
+    /// Кнопка «Запустити» з вибором персонажа в заданому прямокутнику (висота 28, ширина з `run_button_width`). Без героїв у базі лишається проста кнопка.
+    pub(crate) fn paint_run_button(&mut self, ui: &mut egui::Ui, rect: Rect) -> bool {
+        let label = "Запустити";
+        let actors = self.st.actors();
+        if actors.is_empty() {
+            return ui.put(rect, egui::Button::new(label).min_size(vec2(rect.width(), 28.0))).clicked();
         }
         let hero = self.st.play_hero();
         let hero_name = hero.and_then(|h| actors.iter().find(|(id, _)| *id == h.actor).map(|(_, n)| n.clone()));
         let g_main = ui.painter().layout_no_wrap(label.to_string(), ip(13.0), TEXT);
         let g_hero = ui.painter().layout_no_wrap(hero_name.clone().unwrap_or_else(|| "Як у грі".into()), ip(13.0), if hero.is_some() { TEXT } else { MUTE });
-        let (w_main, w_hero) = (g_main.size().x + 24.0, 10.0 + 22.0 + 6.0 + g_hero.size().x + 6.0 + 12.0 + 8.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(w_main + w_hero, 28.0), Sense::hover());
-        let main_r = Rect::from_min_size(rect.min, vec2(w_main, 28.0));
+        let w_main = g_main.size().x + 24.0;
+        let main_r = Rect::from_min_size(rect.min, vec2(w_main, rect.height()));
         let hero_r = Rect::from_min_max(pos2(main_r.right(), rect.top()), rect.max);
-        let main = ui.interact(main_r, ui.id().with("run-scene"), Sense::click());
-        let pick = ui.interact(hero_r, ui.id().with("run-hero"), Sense::click());
+        let main = ui.interact(main_r, ui.id().with(("run-main", rect.min.x as i32)), Sense::click());
+        let pick = ui.interact(hero_r, ui.id().with(("run-hero", rect.min.x as i32)), Sense::click());
         main.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-        pick.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("За кого грати: {}", hero_name.clone().unwrap_or_else(|| "як у грі".into()))));
+        pick.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Персонаж: {}", hero_name.clone().unwrap_or_else(|| "як у грі".into()))));
         let stroke = Stroke::new(1.0_f32, LINE);
         ui.painter().rect(main_r, CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }, if main.hovered() { BTN_HOVER } else { BTN }, stroke, StrokeKind::Inside);
         ui.painter().rect(hero_r, CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 }, if pick.hovered() { BTN_HOVER } else { BTN }, stroke, StrokeKind::Inside);
@@ -3651,9 +3682,9 @@ impl App {
         }
         ui.painter().galley(pos2(hero_r.left() + 10.0 + 22.0 + 6.0, hero_r.center().y - g_hero.size().y / 2.0), g_hero.clone(), if hero.is_some() { TEXT } else { MUTE });
         icons::paint(ui, Rect::from_center_size(pos2(hero_r.right() - 14.0, hero_r.center().y), vec2(10.0, 10.0)), "caret", MUTE);
-        let pick_resp = pick.on_hover_text("За кого грати в сцені: за героя зі сторінки події чи за вибраного вами");
-        pop_left(ui, &pick_resp, "hero-pop", 300.0, |ui| self.hero_menu(ui, &actors));
-        main.clicked()
+        let pick_resp = pick.on_hover_text("Персонаж, за якого починається гра");
+        pop_left_keep(ui, &pick_resp, "hero-pop", 300.0, |ui| self.hero_menu(ui, &actors));
+        main.on_hover_text("Запустити гру з цього місця").clicked()
     }
 
     /// Кругла мітка героя: його обличчя, а коли обличчя нема, перша літера на тлі за номером героя.
@@ -3671,11 +3702,11 @@ impl App {
         }
     }
 
-    /// Список «за кого грати»: «Як у грі», герої бази з обличчями, перемикач «Лише він / Він веде групу».
-    fn hero_menu(&mut self, ui: &mut egui::Ui, actors: &[(u64, String)]) {
+    /// Список «Персонаж»: «Як у грі», герої бази з обличчями (і мітки роду «Ч»/«Ж»), перемикач «Без групи / З групою».
+    pub(crate) fn hero_menu(&mut self, ui: &mut egui::Ui, actors: &[(u64, String)]) {
         let hero = self.st.play_hero();
-        inbox_head(ui, "За кого грати");
-        if self.hero_row(ui, None, "Як у грі", "за подією", hero.is_none()) {
+        inbox_head(ui, "Персонаж");
+        if self.hero_row(ui, None, "Як у грі", "", hero.is_none()) {
             self.st.set_play_hero(None);
             ui.memory_mut(|m| m.close_popup());
         }
@@ -3698,7 +3729,7 @@ impl App {
         let seg = Rect::from_min_max(pos2(rect.left() + 6.0, rect.top() + 4.0), pos2(rect.right() - 6.0, rect.bottom() - 4.0));
         let half = seg.width() / 2.0;
         ui.painter().rect_stroke(seg, CornerRadius::same(8), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-        for (i, (text, want_solo)) in [("Лише він", true), ("Він веде групу", false)].into_iter().enumerate() {
+        for (i, (text, want_solo)) in [("Без групи", true), ("З групою", false)].into_iter().enumerate() {
             let r = Rect::from_min_size(pos2(seg.left() + i as f32 * half, seg.top()), vec2(half, seg.height()));
             let resp = ui.interact(r, ui.id().with(("hero-seg", i)), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, solo == want_solo, text));
@@ -3739,23 +3770,23 @@ impl App {
             icons::paint(ui, Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), vec2(12.0, 12.0)), "check", accent());
         }
         let mut clicked = resp.clicked();
-        // рід героя (для перемикачів роду гри): «Ч» і «Ж», показуються лише коли гра такі має
+        // рід героя (для перемикачів роду гри): «Ч» і «Ж»; клік по вибраному знімає вибір. Показуються лише коли гра має перемикачі роду
         if let (Some(id), true) = (id, self.st.gender_switches().is_some()) {
-            let female = self.st.hero_female(id);
+            let gender = self.st.hero_gender(id);
             let mut x = rect.right() - 44.0;
-            for (text, is_f, tip) in [("Ж", true, "Жінка: у запуску ввімкнеться перемикач FEMALE_CLASS"), ("Ч", false, "Чоловік: у запуску ввімкнеться перемикач MALE_CLASS")] {
+            for (text, is_f, tip) in [("Ж", true, "Жіночий рід: у запуску ввімкнеться FEMALE_CLASS. Ще раз: зняти"), ("Ч", false, "Чоловічий рід: у запуску ввімкнеться MALE_CLASS. Ще раз: зняти")] {
                 let chip = Rect::from_min_size(pos2(x, rect.center().y - 9.0), vec2(20.0, 18.0));
                 x -= 24.0;
                 let cr = ui.interact(chip, ui.id().with(("hero-gender", id, is_f)), Sense::click());
-                cr.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{}: {name}", if is_f { "Жінка" } else { "Чоловік" })));
-                let active = female == is_f;
+                let active = gender == Some(is_f);
+                cr.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, format!("{}: {name}", if is_f { "Жіночий рід" } else { "Чоловічий рід" })));
                 let fill = if active { theme::over(PANEL, accent(), 0.30) } else if cr.hovered() { BTN_HOVER } else { Color32::TRANSPARENT };
                 ui.painter().rect(chip, CornerRadius::same(6), fill, Stroke::new(1.0_f32, if active { accent_ring() } else { LINE }), StrokeKind::Inside);
                 let g = ui.painter().layout_no_wrap(text.to_string(), ipw(11.5, 600), if active { TEXT } else { MUTE });
                 ui.painter().galley(chip.center() - g.size() / 2.0, g, if active { TEXT } else { MUTE });
                 let cr = cr.on_hover_text(tip);
                 if cr.clicked() {
-                    self.st.set_hero_female(id, is_f);
+                    self.st.set_hero_gender(id, if active { None } else { Some(is_f) });
                     clicked = false;
                 }
             }
@@ -3975,10 +4006,13 @@ impl App {
                 // примітка QA рядка: той самий знак «!», що в списку й під полем (червоний — помилка, жовтий — порада)
                 let qa_mark = self.st.file_bad_rows(f).get(&r).copied();
                 let pr = Rect::from_min_max(pos2(cr.right() - (lg.size().x + 36.0 + if qa_mark.is_some() { 22.0 } else { 0.0 }), cr.top()), cr.right_bottom());
+                // «Запустити» (з вибором персонажа) стоїть ліворуч від стану: гру можна запустити з будь-якого рядка
+                let run_w = self.run_button_width(ui);
+                let run_r = Rect::from_min_size(pos2(pr.left() - 10.0 - run_w, cr.center().y - 14.0), vec2(run_w, 28.0));
                 // шлях і тип рядка стискаються, щоб не налізти на позначку стану праворуч (раніше довгий оригінал заходив під неї)
                 let kind = self.st.kind_label(f, r);
                 let kind_w = if kind.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(kind.to_string(), ip(12.5), MUTE).size().x + 24.0 };
-                let room = (pr.left() - cr.left() - 14.0 - kind_w).max(40.0);
+                let room = (run_r.left() - cr.left() - 14.0 - kind_w).max(40.0);
                 // оригінал у заголовку не повторюємо: він одразу під ним у великому полі
                 let crumb = format!("{name} › {}", short_key(&self.st.key_of(f, r)));
                 let g = ui.painter().layout_no_wrap(fit_font(ui, &crumb, room, mp(12.5)), mp(12.5), MUTE);
@@ -3994,6 +4028,9 @@ impl App {
                 ui.painter().galley(pos2(pr.left() + 27.0, pr.center().y - lg.size().y / 2.0), lg, MUTE);
                 if let Some(bad) = qa_mark {
                     paint_qa_mark(ui, pos2(pr.left() + 27.0 + lw + 12.0, pr.center().y), bad);
+                }
+                if self.paint_run_button(ui, run_r) {
+                    self.run_from(f, r);
                 }
                 ui.add_space(16.0);
                 // картинки рядка: стовпчик справа від оригіналу й поля перекладу; поля вужчають на його ширину

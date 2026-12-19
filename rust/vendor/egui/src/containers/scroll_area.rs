@@ -869,7 +869,25 @@ impl Prepared {
                     let clip_end = clip_rect.max[d];
                     let mut spacing = content_ui.spacing().item_spacing[d];
 
-                    let delta_update = if let Some(align) = align {
+                    // TRANSLY-PATCH: «вирівняти за рисками»: програма ставить цей прапорець перед `scroll_to_rect(.., Center)`, і середина елемента
+                    // опиняється на одній висоті з серединою бігунка (де риски). Риски стоять там, де видима частина відносно всього вмісту:
+                    // висота серединки видимої частини на бігунку = (offset + view/2) * view / content, а середини елемента на екрані = mid - offset.
+                    let grip_align = content_ui
+                        .ctx()
+                        .data_mut(|dd| dd.remove_temp::<bool>(crate::Id::new("transly-grip-align")))
+                        .unwrap_or(false)
+                        && align == Some(emath::Align::Center);
+                    let delta_update = if grip_align {
+                        let view = inner_rect.size()[d];
+                        let c = content_size[d];
+                        if c <= view {
+                            -state.offset[d]
+                        } else {
+                            let mid = (start + end) / 2.0 - min;
+                            let off = ((mid * c - view * view / 2.0) / (c + view)).clamp(0.0, c - view);
+                            off - state.offset[d]
+                        }
+                    } else if let Some(align) = align {
                         let center_factor = align.to_factor();
 
                         let offset =
@@ -1115,8 +1133,11 @@ impl Prepared {
                 Sense::hover()
             };
             let response = ui.interact(outer_scroll_bar_rect, interact_id, sense);
-            // TRANSLY-PATCH: подвійний клік по смузі прокручування передаємо програмі (вона повертає список до активного рядка)
-            if response.double_clicked() {
+            // TRANSLY-PATCH: подвійний клік по смузі прокручування або клік (без перетягування) по самому бігунку з рисками передаємо програмі:
+            // вона проводить список до активного рядка так, щоб середина рядка була на одній висоті з рисками
+            if response.double_clicked()
+                || (response.clicked() && response.interact_pointer_pos().is_some_and(|p| handle_rect.contains(p)))
+            {
                 ui.ctx().data_mut(|dd| dd.insert_temp(id.with("transly-bar-dbl"), true));
             }
 

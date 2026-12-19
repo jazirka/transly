@@ -4129,7 +4129,8 @@ impl AppState {
         // герой, обраний для запуску, веде групу (чи грає сам)
         let src = match self.play_hero() {
             Some(h) => {
-                let gender = self.gender_switches().map(|(male, female)| transly_core::jump::GenderSwitches { male, female, is_female: self.hero_female(h.actor) });
+                // рід ставиться лише коли перекладач його обрав для героя (і гра має перемикачі роду)
+                let gender = self.gender_switches().zip(self.hero_gender(h.actor)).map(|((male, female), is_female)| transly_core::jump::GenderSwitches { male, female, is_female });
                 transly_core::jump::with_hero(&src, h, gender)
             }
             None => src,
@@ -4193,16 +4194,34 @@ impl AppState {
         Some((find("MALE_CLASS")?, find("FEMALE_CLASS")?))
     }
 
-    /// Чи герой жінка (позначає перекладач; типово ні): від цього залежить, який із двох перемикачів роду вмикається в запуску.
-    pub fn hero_female(&self, actor: u64) -> bool {
-        self.project.as_ref().and_then(|p| p.settings.get("heroFemale")).and_then(|v| v.get(actor.to_string())).and_then(|v| v.as_bool()).unwrap_or(false)
+    /// Рід героя для запуску, який позначив перекладач: `Some(false)` — чоловічий, `Some(true)` — жіночий, `None` — не обрано (перемикачі роду не чіпаються).
+    /// Читає й старий запис `heroFemale` (там рід був завжди).
+    pub fn hero_gender(&self, actor: u64) -> Option<bool> {
+        let st = &self.project.as_ref()?.settings;
+        let key = actor.to_string();
+        if let Some(v) = st.get("heroGender").and_then(|v| v.get(&key)).and_then(|v| v.as_str()) {
+            return match v {
+                "f" => Some(true),
+                "m" => Some(false),
+                _ => None,
+            };
+        }
+        st.get("heroFemale").and_then(|v| v.get(&key)).and_then(|v| v.as_bool())
     }
 
-    pub fn set_hero_female(&mut self, actor: u64, female: bool) {
+    /// Запам'ятовує рід героя; `None` знімає вибір.
+    pub fn set_hero_gender(&mut self, actor: u64, gender: Option<bool>) {
         let Some(p) = self.project.as_mut() else { return };
-        let slot = p.settings.entry("heroFemale").or_insert_with(|| serde_json::json!({}));
+        let key = actor.to_string();
+        if let Some(old) = p.settings.get_mut("heroFemale").and_then(|v| v.as_object_mut()) {
+            old.remove(&key);
+        }
+        let slot = p.settings.entry("heroGender").or_insert_with(|| serde_json::json!({}));
         if let Some(m) = slot.as_object_mut() {
-            m.insert(actor.to_string(), serde_json::json!(female));
+            match gender {
+                Some(f) => m.insert(key, serde_json::json!(if f { "f" } else { "m" })),
+                None => m.remove(&key),
+            };
             self.dirty = true;
         }
     }
@@ -6268,9 +6287,9 @@ menu.quit=Quit game
         assert!(s.play_hero().is_none(), "героя, якого в базі нема, не віддаємо");
         assert!(s.play_solo(), "типово лише він");
         assert_eq!(s.gender_switches(), Some((1, 2)), "перемикачі роду знайдено за назвою");
-        assert!(!s.hero_female(2), "типово чоловік");
-        s.set_hero_female(2, true);
-        assert!(s.hero_female(2) && !s.hero_female(1));
+        assert_eq!(s.hero_gender(2), None, "рід не обрано, доки перекладач його не поставить");
+        s.set_hero_gender(2, Some(true));
+        assert_eq!((s.hero_gender(2), s.hero_gender(1)), (Some(true), None));
         s.set_play_hero(Some(transly_core::jump::Hero { actor: 2, solo: true }));
         s.set_play_solo(false);
         assert_eq!(s.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: false }), "режим застосовано до обраного героя");
@@ -6343,7 +6362,7 @@ menu.quit=Quit game
         println!("gender_switches() = {g:?}: {:.4} с на ОДИН виклик", t.elapsed().as_secs_f32());
         let t = Instant::now();
         for _ in 0..100 {
-            let _ = (s.actors(), s.play_hero(), s.gender_switches(), s.hero_female(1));
+            let _ = (s.actors(), s.play_hero(), s.gender_switches(), s.hero_gender(1));
         }
         println!("100 «кадрів» списку героїв (actors + play_hero + gender_switches): {:.3} с", t.elapsed().as_secs_f32());
         let t = Instant::now();

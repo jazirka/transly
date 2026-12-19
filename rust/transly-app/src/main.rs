@@ -240,6 +240,8 @@ struct App {
     skin_cache: Option<Option<gameview::Skin>>,
     /// Прокрутку «до активного рядка» зроблено жестом: гортати плавно (а не стрибком)
     rows_anim_req: bool,
+    /// «До активного рядка» з жесту по бігунку: середина рядка стає на одній висоті з рисками бігунка (а не посередині списку).
+    rows_grip: bool,
     /// Триває плавна прокрутка списку рядків: (звідки, куди, час початку)
     rows_anim: Option<(f32, f32, f64)>,
     /// Останній зсув прокрутки списку рядків (початок плавної прокрутки)
@@ -508,7 +510,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, skin_cache: None, rows_anim_req: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -770,8 +772,10 @@ fn pop_right_at(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, up: 
     }
 }
 
-/// Те саме, що `pop`, але список вирівняно за лівим краєм кнопки й має задану ширину (`.cfgpop`: 290, поля 4).
-fn pop_left(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+/// Список під кнопкою, вирівняний за її лівим краєм, із заданою шириною (`.cfgpop`: 290, поля 4). Не закривається від кліків усередині нього (перемикачі, мітки):
+/// лише клік поза ним і поза кнопкою чи Esc.
+/// Пункти, що мають закривати список, роблять це самі (`close_popup`).
+fn pop_left_keep(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
     let pid = ui.make_persistent_id(id);
     if resp.clicked() {
         ui.memory_mut(|m| m.toggle_popup(pid));
@@ -781,7 +785,7 @@ fn pop_left(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: imp
     }
     let frame = egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(4));
     let inner = width - frame.total_margin().sum().x;
-    egui::Area::new(pid).kind(egui::UiKind::Popup).order(egui::Order::Foreground).fixed_pos(resp.rect.left_bottom() + vec2(0.0, 6.0)).show(ui.ctx(), |ui| {
+    let area = egui::Area::new(pid).kind(egui::UiKind::Popup).order(egui::Order::Foreground).fixed_pos(resp.rect.left_bottom() + vec2(0.0, 6.0)).show(ui.ctx(), |ui| {
         frame.show(ui, |ui| {
             menu_style(ui);
             ui.set_min_width(inner);
@@ -789,7 +793,8 @@ fn pop_left(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: imp
             add(ui);
         });
     });
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) || resp.clicked_elsewhere() {
+    let outside = ui.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p) && !resp.rect.contains(p)));
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) || outside {
         ui.memory_mut(|m| m.close_popup());
     }
 }
@@ -866,6 +871,14 @@ impl App {
                     act = Some(13);
                 }
                 menu_sep(ui);
+                let run_label = match self.st.play_hero().and_then(|h| self.st.actors().into_iter().find(|(id, _)| *id == h.actor).map(|(_, n)| n)) {
+                    Some(name) => format!("Запустити гру звідси  ({name})"),
+                    None => "Запустити гру звідси".to_string(),
+                };
+                if mi(ui, run_label, n >= 1).on_hover_text("Гра починається з цього рядка; персонажа вибирають біля кнопки «Запустити»").clicked() {
+                    act = Some(40);
+                }
+                menu_sep(ui);
                 if mi(ui, "Зняти виділення", n > 1 || !self.checked.1.is_empty()).clicked() {
                     act = Some(20);
                 }
@@ -899,6 +912,11 @@ impl App {
             }
             Some(13) => self.hints_open = true,
             Some(20) => self.checked.1.clear(),
+            Some(40) => {
+                if let Some(r) = rows.first().copied() {
+                    self.run_from(f, r);
+                }
+            }
             _ => {}
         }
     }
@@ -998,9 +1016,11 @@ impl App {
             show |= place(ui, "Що змінилося", false);
             if build_now {
                 self.build_win = Some(self.st.build_defaults());
+                ui.memory_mut(|m| m.close_popup());
             }
             if show {
                 self.message = self.st.show_rows("Змінено після збірки", rows);
+                ui.memory_mut(|m| m.close_popup());
             }
         }
         menu_sep(ui);
@@ -1016,6 +1036,20 @@ impl App {
                 self.run_cfg = i;
                 run = Some(i);
                 ui.memory_mut(|m| m.close_popup());
+            }
+        }
+        // персонаж, за якого починається гра (для «Поточна сцена»): список розкривається тут, щоб його можна було вибрати й без відкритого рядка в сцені
+        let actors = self.st.actors();
+        if !actors.is_empty() {
+            menu_sep(ui);
+            let hero_name = self.st.play_hero().and_then(|h| actors.iter().find(|(id, _)| *id == h.actor).map(|(_, n)| n.clone())).unwrap_or_else(|| "Як у грі".into());
+            let open_id = egui::Id::new("cfg-hero-open");
+            let open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+            if inbox_item(ui, Some("flag"), "Персонаж", &hero_name).clicked() {
+                ui.data_mut(|d| d.insert_temp(open_id, !open));
+            }
+            if open {
+                self.hero_menu(ui, &actors);
             }
         }
         menu_sep(ui);
@@ -1856,7 +1890,7 @@ impl App {
                         }
                         let (name, ic) = [("Збірка (файл)", "file"), ("Збірка (гра)", "game"), ("Поточна сцена", "flag")][self.run_cfg];
                         let resp = pill(ui, None, Some(ic), name, true, false);
-                        pop_left(ui, &resp, "cfgpop", 290.0, |ui| self.cfg_menu(ui));
+                        pop_left_keep(ui, &resp, "cfgpop", 290.0, |ui| self.cfg_menu(ui));
                     });
                     if can {
                         let p = self.st.progress();
@@ -2556,6 +2590,17 @@ impl App {
                 self.find_win = Some((String::new(), String::new(), false, false));
                 ui.close_menu();
             }
+    }
+
+    /// Запускає гру з рядка `r` файлу `f` (сцена, репліка, предмет, бій): за вибраного персонажа, коли він обраний. Питає програму гри, якщо її ще не обрано.
+    pub(crate) fn run_from(&mut self, f: usize, r: usize) {
+        if self.st.game_exe().is_none() {
+            if let Some(p) = rfd::FileDialog::new().set_title("Оберіть програму гри (Game.exe)").add_filter("Програма", &["exe"]).pick_file() {
+                self.st.set_game_exe(&p);
+            }
+        }
+        self.flush_draft();
+        self.message = self.st.play_from(f, r, true).unwrap_or_else(|e| e);
     }
 
     /// Кнопка «Запуск»: те, що обрано в списку конфігурацій (як у старому застосунку).
@@ -8704,24 +8749,37 @@ mod ui_tests {
         h.run();
         h.run();
         assert!(h.state().st.play_hero().is_none());
-        h.get_by_label("Запустити з цієї сцени");
-        h.get_by_label("За кого грати: як у грі").click();
+        h.get_by_label("Запустити");
+        h.get_by_label("Персонаж: як у грі").click();
         h.run();
         h.get_by_label("Mage").click();
         h.run();
         h.run();
         assert_eq!(h.state().st.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: true }));
-        h.get_by_label("За кого грати: Mage").click();
+        h.get_by_label("Персонаж: Mage").click();
         h.run();
-        h.get_by_label("Він веде групу").click();
+        h.get_by_label("З групою").click();
         h.run();
         assert_eq!(h.state().st.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: false }));
         // рід героя: «Жінка» ставить жіночий перемикач, не міняючи вибраного героя
-        assert!(!h.state().st.hero_female(2));
-        h.get_by_label("Жінка: Mage").click();
+        assert_eq!(h.state().st.hero_gender(2), None, "рід не обрано");
+        h.get_by_label("Жіночий рід: Mage").click();
         h.run();
-        assert!(h.state().st.hero_female(2));
-        assert_eq!(h.state().st.play_hero().map(|x| x.actor), Some(2));
+        assert_eq!(h.state().st.hero_gender(2), Some(true));
+        assert_eq!(h.state().st.play_hero().map(|x| x.actor), Some(2), "обраного героя не змінено");
+        assert!(h.query_by_label("З групою").is_some(), "вікно не закрилося від кліку по роду");
+        // ще раз по вибраному роду: вибір знімається, вікно так само відкрите
+        h.get_by_label("Жіночий рід: Mage").click();
+        h.run();
+        assert_eq!(h.state().st.hero_gender(2), None);
+        h.get_by_label("Чоловічий рід: Mage").click();
+        h.run();
+        assert_eq!(h.state().st.hero_gender(2), Some(false));
+        assert!(h.query_by_label("З групою").is_some(), "і від чоловічого теж");
+        // «Без групи / З групою» теж не закриває вікно
+        h.get_by_label("Без групи").click();
+        h.run();
+        assert!(h.query_by_label("З групою").is_some());
         // «Як у грі» знімає вибір
         h.get_by_label("Як у грі").click();
         h.run();
@@ -8743,8 +8801,8 @@ mod ui_tests {
         std::fs::write(data.join("System.json"), r#"{"gameTitle":"G","switches":["","MALE_CLASS","FEMALE_CLASS"]}"#).unwrap();
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
-        app.st.set_hero_female(2, true);
-        app.st.set_hero_female(3, true);
+        app.st.set_hero_gender(2, Some(true));
+        app.st.set_hero_gender(3, Some(true));
         let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
         app.st.file = Some(f);
         app.st.row = Some((0..app.st.row_count(f)).find(|r| app.st.scene_view(f, *r).is_some()).unwrap());
@@ -8752,13 +8810,13 @@ mod ui_tests {
         let mut h = harness(app);
         h.run();
         h.run();
-        h.get_by_label("За кого грати: як у грі").click();
+        h.get_by_label("Персонаж: як у грі").click();
         h.run();
         h.run();
         h.get_by_label("Марина").click();
         h.run();
         h.run();
-        h.get_by_label("За кого грати: Марина").click();
+        h.get_by_label("Персонаж: Марина").click();
         h.run();
         h.run();
         h.run();
@@ -9359,6 +9417,81 @@ mod ui_tests {
         assert!(h.state().rows_anim.is_none(), "анімація скінчилась");
         assert!(h.query_by_label_contains("Hero 80 —").is_some(), "наприкінці активний рядок на екрані");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Формула вирівнювання за рисками бігунка: середина елемента й середина бігунка на одній висоті для будь-яких розмірів.
+    #[test]
+    fn the_grip_alignment_formula_puts_the_row_level_with_the_thumb() {
+        for (view, content) in [(300.0_f32, 1800.0_f32), (640.0, 5000.0), (500.0, 700.0), (320.0, 100_000.0)] {
+            for mid in [view * 0.7, content * 0.3, content * 0.5, content * 0.77] {
+                let off = layout::grip_aligned_offset(mid, view, content);
+                let row_y = mid - off;
+                let thumb_y = (off + view / 2.0) * view / content;
+                if off > 0.0 && off < content - view {
+                    assert!((row_y - thumb_y).abs() < 0.01, "view {view} content {content} mid {mid}: рядок {row_y}, бігунок {thumb_y}");
+                }
+            }
+        }
+        assert_eq!(layout::grip_aligned_offset(5.0, 300.0, 200.0), 0.0, "коротший за вікно вміст не гортається");
+        assert_eq!(layout::grip_aligned_offset(0.0, 300.0, 1800.0), 0.0, "починається не раніше початку");
+        assert_eq!(layout::grip_aligned_offset(1799.0, 300.0, 1800.0), 1500.0, "і не далі кінця");
+    }
+
+    /// Заплата egui: `scroll_to_grips` ставить середину рядка на одну висоту з серединою бігунка (там риски), а клік по самому бігунку (без перетягування)
+    /// повідомляє програмі, що треба йти до активного рядка.
+    #[test]
+    fn scrolling_to_the_grips_levels_the_row_with_the_thumb_and_a_click_on_the_thumb_asks_for_it() {
+        #[derive(Default)]
+        struct S {
+            go: bool,
+            clicked: bool,
+            row_y: f32,
+            geo: (f32, f32, f32, f32, f32),
+        }
+        let mut h = Harness::builder().with_size(egui::vec2(400.0, 300.0)).with_step_dt(1.0 / 60.0).build_state(
+            |ctx, s: &mut S| {
+                theme::apply(ctx);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut target = Rect::NOTHING;
+                    let out = egui::ScrollArea::vertical().id_salt("t").auto_shrink([false; 2]).show(ui, |ui| {
+                        for i in 0..100 {
+                            let r = ui.label(format!("Row {i}"));
+                            if i == 70 {
+                                target = r.rect;
+                            }
+                        }
+                        if s.go {
+                            s.go = false;
+                            layout::scroll_to_grips(ui, target);
+                        }
+                    });
+                    s.clicked |= layout::scroll_grip(&out, ui, Some((target.top() - out.inner_rect.top() + out.state.offset.y, target.bottom() - out.inner_rect.top() + out.state.offset.y)));
+                    s.row_y = target.center().y;
+                    s.geo = (out.state.offset.y, out.inner_rect.height(), out.content_size.y, out.inner_rect.top(), out.inner_rect.right());
+                });
+            },
+            S::default(),
+        );
+        h.run_steps(30);
+        // клік по бігунку нагорі (offset 0): центр бігунка = inner.top + view/2 * view/content, x біля правого краю
+        let (off, view, content, top, right) = h.state().geo;
+        assert_eq!(off, 0.0);
+        let thumb_cy = top + (off + view / 2.0) * view / content;
+        let p = egui::pos2(right + 4.0, thumb_cy); // смуга праворуч від вмісту, коли вона вже з'явилась
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run_steps(3);
+        h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+        h.run_steps(1);
+        h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+        h.run_steps(2);
+        assert!(h.state().clicked, "клік по бігунку передано програмі");
+        // а тепер сам хід: до рядка 70, середина якого стає на одній висоті з бігунком
+        h.state_mut().go = true;
+        h.run_steps(120);
+        let (off, view, content, top, _) = h.state().geo;
+        let thumb_cy = top + (off + view / 2.0) * view / content;
+        assert!(off > 100.0, "список прогорнуто: {off}");
+        assert!((h.state().row_y - thumb_cy).abs() < 1.5, "середина рядка {} і середина бігунка {} на одній висоті", h.state().row_y, thumb_cy);
     }
 
     /// Біля показника сторінки кнопка «до активного рядка» є завжди (навіть коли активний рядок на екрані).

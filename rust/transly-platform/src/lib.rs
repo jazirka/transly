@@ -406,12 +406,8 @@ fn jump_paths(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
 
 pub fn apply_jump_files(data: &Path, source: &str) -> Result<(), String> {
     let (list, plugin) = jump_paths(data)?;
-    let backup = list.with_file_name("plugins.js.transly-orig");
     let src = fs::read_to_string(&list).map_err(|e| e.to_string())?;
     if let Some(patched) = patch_plugins_js(&src)? {
-        if !backup.exists() {
-            fs::copy(&list, &backup).map_err(|e| e.to_string())?;
-        }
         fs::write(&list, patched).map_err(|e| e.to_string())?;
     }
     fs::create_dir_all(plugin.parent().ok_or("Некоректний шлях")?).map_err(|e| e.to_string())?;
@@ -419,20 +415,16 @@ pub fn apply_jump_files(data: &Path, source: &str) -> Result<(), String> {
 }
 
 /// Undo `apply_jump_files`. True when something was changed.
+///
+/// Only the plugin's own entry is taken out of `plugins.js`. The file is never replaced by an older copy: the game's own plugins can be
+/// added or changed after the copy was made, and putting the copy back would silently delete them (a gender plugin was lost this way).
 pub fn restore_jump_files(data: &Path) -> Result<bool, String> {
     let (list, plugin) = jump_paths(data)?;
-    let backup = list.with_file_name("plugins.js.transly-orig");
     let mut changed = false;
-    if backup.is_file() {
-        fs::copy(&backup, &list).map_err(|e| e.to_string())?;
-        fs::remove_file(&backup).map_err(|e| e.to_string())?;
+    let src = fs::read_to_string(&list).map_err(|e| e.to_string())?;
+    if src.contains(JUMP_PLUGIN) {
+        fs::write(&list, unpatch_plugins_js(&src)).map_err(|e| e.to_string())?;
         changed = true;
-    } else {
-        let src = fs::read_to_string(&list).map_err(|e| e.to_string())?;
-        if src.contains(JUMP_PLUGIN) {
-            fs::write(&list, unpatch_plugins_js(&src)).map_err(|e| e.to_string())?;
-            changed = true;
-        }
     }
     if plugin.is_file() {
         fs::remove_file(&plugin).map_err(|e| e.to_string())?;
@@ -1078,19 +1070,42 @@ mod tests {
         let list = fs::read_to_string(base.join("js").join("plugins.js")).unwrap();
         assert_eq!(list.matches("TranslyJump").count(), 1);
         assert_eq!(fs::read_to_string(base.join("js").join("plugins").join("TranslyJump.js")).unwrap(), "// plugin two");
-        assert_eq!(fs::read_to_string(base.join("js").join("plugins.js.transly-orig")).unwrap(), MV_PLUGINS);
+        assert!(!base.join("js").join("plugins.js.transly-orig").exists(), "резервних копій plugins.js не робимо: вони застарівають");
 
         assert!(restore_jump_files(&data).unwrap());
         assert_eq!(fs::read_to_string(base.join("js").join("plugins.js")).unwrap(), MV_PLUGINS);
         assert!(!base.join("js").join("plugins").join("TranslyJump.js").exists());
-        assert!(!base.join("js").join("plugins.js.transly-orig").exists());
         assert!(!restore_jump_files(&data).unwrap());
+        let _ = fs::remove_dir_all(&base);
+    }
 
-        // the backup was lost: the entry is still taken out by hand
+    /// Плагін гри, доданий у `plugins.js` ПІСЛЯ нашого запису (чи поки наш запис стоїть), переживає прибирання тестового плагіна.
+    #[test]
+    fn removing_the_jump_plugin_keeps_plugins_the_translator_added_meanwhile() {
+        let base = std::env::temp_dir().join("transly-test-jump-keep");
+        let _ = fs::remove_dir_all(&base);
+        let data = base.join("data");
+        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(base.join("js").join("plugins")).unwrap();
+        fs::write(data.join("System.json"), "{}").unwrap();
+        fs::write(base.join("js").join("plugins.js"), MV_PLUGINS).unwrap();
+        // старий резервний файл (від попередніх версій) не повинен нічого повертати
+        fs::write(base.join("js").join("plugins.js.transly-orig"), MV_PLUGINS).unwrap();
+
         apply_jump_files(&data, "// plugin").unwrap();
-        fs::remove_file(base.join("js").join("plugins.js.transly-orig")).unwrap();
+        let list_path = base.join("js").join("plugins.js");
+        let with_ours = fs::read_to_string(&list_path).unwrap();
+        // перекладач додає свій плагін перед нашим записом
+        let gender = "{\"name\":\"TerminaGender\",\"status\":true,\"description\":\"\",\"parameters\":{}},\n";
+        let at = with_ours.find("{\"name\":\"TranslyJump\"").unwrap();
+        fs::write(&list_path, format!("{}{gender}{}", &with_ours[..at], &with_ours[at..])).unwrap();
+
         assert!(restore_jump_files(&data).unwrap());
-        assert!(!fs::read_to_string(base.join("js").join("plugins.js")).unwrap().contains("TranslyJump"));
+        let after = fs::read_to_string(&list_path).unwrap();
+        assert!(after.contains("TerminaGender"), "плагін перекладача лишився: {after}");
+        assert!(!after.contains("TranslyJump"));
+        assert!(after.trim_end().ends_with("];"));
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

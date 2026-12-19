@@ -247,8 +247,10 @@ struct QaCache {
 type BuildPrev = Option<(u64, [bool; 3], Result<(usize, usize, usize), String>)>;
 /// Гілки команд сцени: (файл, ключ списку команд, шляхи кожної команди).
 type BranchCache = (usize, String, std::rc::Rc<Vec<Vec<transly_core::scenebranch::BranchStep>>>);
+/// Шрифти гри для «Як у грі»: головний, добір для літер без нього (назва файлу, байти) і чи системний із засічками першим.
+pub type GameFontStack = (Option<Vec<u8>>, Vec<(String, std::sync::Arc<Vec<u8>>)>, bool);
 /// Чим виміряно знімок ширин літер: тека гри, розмір шрифту вікна, чи є власний шрифт гри.
-pub type GlyphKey = (Option<PathBuf>, i64, bool);
+pub type GlyphKey = (Option<PathBuf>, i64, bool, u64);
 type PreviewJob = (u64, [bool; 3], std::sync::mpsc::Receiver<Result<(usize, usize, usize), String>>);
 /// Рядок правила QA для діалогу «Правила QA»: (id, назва, пояснення, рівень, рядків, виправних).
 pub type QaRuleRow = (String, String, String, String, usize, usize);
@@ -3222,6 +3224,67 @@ impl AppState {
             }
         }
         None
+    }
+
+    /// Інші шрифти (TTF/OTF) із теки `fonts/` гри, крім головного: гра добирає з них літери, яких нема в `GameFont` (кирилицю). Стандартний шрифт
+    /// RPG Maker (`mplus-…`) іде в кінці, решта за назвою. Читається лише тека `fonts` біля гри, не більше чотирьох файлів.
+    pub fn game_font_files(&self) -> Vec<(String, std::sync::Arc<Vec<u8>>)> {
+        let Some(dir) = self.dir.as_ref() else { return Vec::new() };
+        let main = self.game_font().map(|(n, _)| n.to_lowercase());
+        let mut bases: Vec<PathBuf> = vec![dir.clone(), dir.join("www")];
+        if let Some(p) = dir.parent() {
+            bases.push(p.to_path_buf());
+            bases.push(p.join("www"));
+        }
+        for b in &bases {
+            let b_s = b.to_string_lossy().to_string();
+            let Ok(names) = transly_platform::list_names(&self.roots, &b.join("fonts").to_string_lossy()) else { continue };
+            let mut files: Vec<String> = names
+                .into_iter()
+                .filter(|n| !n.contains('/') && (n.to_lowercase().ends_with(".ttf") || n.to_lowercase().ends_with(".otf")) && Some(n.to_lowercase()) != main)
+                .collect();
+            if files.is_empty() {
+                continue;
+            }
+            let stock = |n: &str| n.to_lowercase().starts_with("mplus");
+            files.sort_by(|a, b| stock(a).cmp(&stock(b)).then(a.to_lowercase().cmp(&b.to_lowercase())));
+            return files
+                .into_iter()
+                .take(4)
+                .filter_map(|n| transly_platform::read_image(&self.roots, &b_s, &format!("fonts/{n}")).ok().filter(|bytes| bytes.len() < 16_000_000).map(|bytes| (n, std::sync::Arc::new(bytes))))
+                .collect();
+        }
+        Vec::new()
+    }
+
+    /// Який шрифт добирає літери, яких нема в шрифті гри: `None` — автоматично (системний шрифт із засічками, тобто Times New Roman, як у браузері гри; потім шрифти
+    /// теки `fonts/`); назва файлу з теки гри — спершу він.
+    pub fn fallback_font_choice(&self) -> Option<String> {
+        self.project.as_ref()?.settings.get("fallbackFont")?.as_str().filter(|s| !s.is_empty() && *s != "system").map(String::from)
+    }
+
+    pub fn set_fallback_font_choice(&mut self, choice: Option<String>) {
+        let Some(p) = self.project.as_mut() else { return };
+        match choice {
+            Some(c) => p.settings.insert("fallbackFont".into(), serde_json::json!(c)),
+            None => p.settings.remove("fallbackFont"),
+        };
+        self.dirty = true;
+    }
+
+    /// Шрифти для «Як у грі» з урахуванням вибору перекладача: (головний, добір для літер без нього, чи системний із засічками першим).
+    /// Без вибору першим іде системний шрифт із засічками; обраний файл теки `fonts/` ставиться перед ним.
+    pub fn game_font_stack(&self) -> GameFontStack {
+        let mut extras = self.game_font_files();
+        let mut system_first = true;
+        if let Some(c) = self.fallback_font_choice() {
+            if let Some(i) = extras.iter().position(|(n, _)| *n == c) {
+                let f = extras.remove(i);
+                extras.insert(0, f);
+                system_first = false;
+            }
+        }
+        (self.game_font().map(|(_, b)| b), extras, system_first)
     }
 
     /// PNG із теки гри (`img/…`). Шукає в теці, яку відкрито, і в її батьківській (для MV файли лежать у `www`). Зашифровані картинки
@@ -6656,7 +6719,7 @@ menu.quit=Quit game
         let text = "слово ".repeat(40);
         let by_chars = s.wrap_preview(text.trim(), false).1;
         // кожна літера й пробіл по 10 px: у вікно 816 − 36 = 780 вміщається 78 знаків
-        s.set_glyphs((None, 28, true), std::sync::Arc::new(transly_core::wrap::GlyphWidths::new(28.0, Default::default(), 10.0)));
+        s.set_glyphs((None, 28, true, 0), std::sync::Arc::new(transly_core::wrap::GlyphWidths::new(28.0, Default::default(), 10.0)));
         let (t, by_px) = s.wrap_preview(text.trim(), false);
         assert!(by_px < by_chars, "у пікселях рядків менше: {by_px} проти {by_chars}");
         assert!(t.split('\n').all(|l| l.chars().count() <= 78), "{t}");
@@ -6683,7 +6746,7 @@ menu.quit=Quit game
         assert_eq!(w.hyphen, transly_core::wrapconfig::HyphenMode::Fill);
         assert_eq!(w.unit, transly_core::wrapconfig::WrapUnit::Px);
         // 10 px на літеру: вікно 780 px = 78 знаків; слово, що не влізло, розривається дефісом
-        s.set_glyphs((None, 28, true), std::sync::Arc::new(transly_core::wrap::GlyphWidths::new(28.0, Default::default(), 10.0)));
+        s.set_glyphs((None, 28, true, 0), std::sync::Arc::new(transly_core::wrap::GlyphWidths::new(28.0, Default::default(), 10.0)));
         let text = format!("{} підвертається раз у житті", "слово ".repeat(11).trim_end());
         let (out, _) = s.wrap_preview(&text, false);
         assert!(out.lines().next().unwrap().ends_with('-'), "{out}");
@@ -6711,6 +6774,34 @@ menu.quit=Quit game
         s.set_wrap_settings(&w);
         let px = s.wrap_settings().px;
         assert_eq!((px.width, px.font), (816, 28), "явний вибір перекладача сильніший");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Шрифти з теки `fonts/` гри: головний із `gamefont.css`, решта (крім стандартного `mplus-…` — він в кінці) для літер, яких нема в головному.
+    #[test]
+    fn the_game_fonts_folder_gives_the_fallback_fonts_and_the_translator_can_pick_one() {
+        let base = std::env::temp_dir().join(format!("transly-app-fonts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let root = data.parent().unwrap().to_path_buf();
+        let fonts = root.join("www").join("fonts");
+        std::fs::create_dir_all(&fonts).unwrap();
+        std::fs::write(fonts.join("gamefont.css"), "@font-face { font-family: GameFont; src: url(\"Cardo-Regular.ttf\"); }").unwrap();
+        for n in ["Cardo-Regular.ttf", "CrimsonText-Regular.ttf", "mplus-1m-regular.ttf", "readme.txt"] {
+            std::fs::write(fonts.join(n), n.as_bytes()).unwrap();
+        }
+        let mut s = AppState::default();
+        s.open_game(&root).unwrap();
+        let names: Vec<String> = s.game_font_files().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["CrimsonText-Regular.ttf", "mplus-1m-regular.ttf"], "головний шрифт і не-шрифти пропущено, стандартний в кінці");
+        let (main, extras, system_first) = s.game_font_stack();
+        assert_eq!((main.as_deref(), extras.len(), system_first), (Some(&b"Cardo-Regular.ttf"[..]), 2, true), "без вибору першим системний шрифт із засічками");
+        // вибір файла ставить його першим, перед системним
+        s.set_fallback_font_choice(Some("mplus-1m-regular.ttf".into()));
+        let (_, extras, system_first) = s.game_font_stack();
+        assert_eq!((extras[0].0.as_str(), system_first), ("mplus-1m-regular.ttf", false));
+        s.set_fallback_font_choice(None);
+        assert_eq!(s.fallback_font_choice(), None);
         let _ = std::fs::remove_dir_all(&base);
     }
 

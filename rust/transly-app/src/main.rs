@@ -236,6 +236,8 @@ struct App {
     rows_scroll_to: Option<bool>,
     /// Тека гри, для якої вже встановлено її шрифт
     game_font_for: Option<std::path::PathBuf>,
+    /// Вибір перекладача, який шрифт добирає літери, яких нема в шрифті гри (див. `AppState::fallback_font_choice`).
+    font_choice: Option<String>,
     /// Вікно гри з `Window.png` (None — ще не читалось; Some(None) — у грі його немає)
     skin_cache: Option<Option<gameview::Skin>>,
     /// Прокрутку «до активного рядка» зроблено жестом: гортати плавно (а не стрибком)
@@ -510,7 +512,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1437,10 +1439,13 @@ impl App {
     fn frame_inner(&mut self, ctx: &egui::Context) {
         theme::sync_weights(ctx);
         // шрифт гри для «Як у грі»: ставиться один раз для кожної відкритої гри
-        if self.game_font_for != self.st.dir {
+        let font_choice = self.st.fallback_font_choice();
+        if self.game_font_for != self.st.dir || self.font_choice != font_choice {
             self.game_font_for = self.st.dir.clone();
+            self.font_choice = font_choice;
             self.skin_cache = None;
-            theme::set_game_font(ctx, self.st.game_font().map(|(_, b)| b));
+            let (main, extras, system_first) = self.st.game_font_stack();
+            theme::set_game_fonts(ctx, main, extras, system_first);
         }
         self.refresh_glyphs(ctx);
         // рядок, з якого пішли, чи режим, який покинули: недіслане набране лишається чернеткою (поле нижче перезавантажиться зі збереженого)
@@ -2598,11 +2603,13 @@ impl App {
     fn refresh_glyphs(&mut self, ctx: &egui::Context) {
         let px = self.st.wrap_settings().px.font;
         let has_game = ctx.fonts(|f| f.families().contains(&egui::FontFamily::Name("GameFont".into())));
-        let key: state::GlyphKey = (self.st.dir.clone(), px, has_game);
+        let font = theme::game_font(ctx, px as f32);
+        // підпис набору шрифтів: ширини кількох характерних літер змінюються, щойно egui застосує інший добір (він діє з наступного кадру)
+        let sig = ctx.fonts(|f| ['ш', 'Ж', 'я', 'a', '—'].iter().fold(0u64, |h, c| h.wrapping_mul(1_000_003).wrapping_add(u64::from(f.glyph_width(&font, *c).to_bits()))));
+        let key: state::GlyphKey = (self.st.dir.clone(), px, has_game, sig);
         if self.st.glyph_key() == Some(&key) {
             return;
         }
-        let font = theme::game_font(ctx, px as f32);
         // усе, що звичайно трапляється в тексті гри: ASCII, Latin-1, латиниця з надрядковими, кирилиця, загальна пунктуація («», —, …)
         let ranges = [(0x20u32, 0x7e), (0xa0, 0x17f), (0x400, 0x4ff), (0x2010, 0x205e), (0x20a0, 0x20bf)];
         let widths: std::collections::HashMap<char, f32> = ctx.fonts(|f| ranges.iter().flat_map(|(a, b)| (*a..=*b).filter_map(char::from_u32)).map(|c| (c, f.glyph_width(&font, c))).collect());
@@ -2942,6 +2949,16 @@ impl App {
         let (mut wr_w, mut wr_sample, mut wr_face) = self.wrap_edit.take().unwrap_or_else(|| (self.st.wrap_settings(), WRAP_SAMPLE.to_string(), false));
         let wr_before = wr_w.clone();
         let wr_preview = if nav.cur == "wrap" { self.st.wrap_preview(&wr_sample, wr_face) } else { (String::new(), 0) };
+        // який шрифт добирає літери, яких нема в шрифті гри: автоматично, один зі шрифтів теки `fonts/` гри чи системний із засічками
+        let fb_cur = self.st.fallback_font_choice();
+        let fb_options: Vec<(String, Option<String>)> = if nav.cur == "wrap" {
+            let mut v = vec![("автоматично (Times New Roman, як у Windows)".to_string(), None)];
+            v.extend(self.st.game_font_files().into_iter().map(|(n, _)| (n.rsplit_once('.').map_or(n.clone(), |(a, _)| a.to_string()), Some(n))));
+            v
+        } else {
+            Vec::new()
+        };
+        let mut fb_pick: Option<Option<String>> = None;
         // «Мови» теж прямо на сторінці: довідкові мови, мовці й команди плагінів. Дані готуємо до замикання (скан файлів — один раз), дії застосовуємо після
         let on_lang = nav.cur == "lang";
         let ref_have = if on_lang { self.st.reference_info() } else { Vec::new() };
@@ -3327,6 +3344,18 @@ impl App {
                 "wrap" => {
                     use transly_core::wrapconfig::{HyphenMode, WrapKeep, WrapMode, WrapUnit};
                     stshell::hint(ui, "Вікно повідомлення в грі не переносить рядки саме. Тут обираєте, хто це робить і як. Довжина перекладу ніколи не обмежується, це лише рекомендації.");
+                    stshell::sub(ui, "Шрифт для літер, яких нема в шрифті гри", false, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            let mut sel = fb_cur.clone();
+                            for (label, value) in &fb_options {
+                                stshell::chip_val(ui, &mut sel, value.clone(), label);
+                            }
+                            if sel != fb_cur {
+                                fb_pick = Some(sel);
+                            }
+                        });
+                        stshell::hint(ui, "У шрифті гри (gamefont.css) може не бути кирилиці: гра тоді малює такі літери іншим шрифтом, а за його ширинами переносяться рядки. Типово це Times New Roman, як у браузері, що запускає гру (відношення ширин рядків на скріні гри це підтверджує). Якщо літери у вашій грі інші, оберіть шрифт зі списку (це файли з теки fonts вашої гри).");
+                    });
                     stshell::sub(ui, "Ширина рядка", false, |ui| {
                         ui.horizontal_wrapped(|ui| {
                             stshell::chip_val(ui, &mut wr_w.unit, WrapUnit::Px, "у пікселях гри (точно)");
@@ -3497,6 +3526,9 @@ impl App {
             self.plug_win = plug_chosen;
         }
         // правила QA: зміни застосовуються одразу
+        if let Some(c) = fb_pick {
+            self.st.set_fallback_font_choice(c);
+        }
         if let Some((id, lv)) = qa_set {
             self.st.set_rule_level(&id, lv);
         }
@@ -9484,6 +9516,33 @@ mod ui_tests {
             }
         }
         let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+    }
+
+    /// Ширини рядків на справжніх шрифтах гри: `TRANSLY_FONTS=<тека зі шрифтами й gamefont.css> cargo test -p transly-app fonts_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn fonts_probe() {
+        let Some(src) = std::env::var_os("TRANSLY_FONTS").map(std::path::PathBuf::from) else { return };
+        let data = game("fontsprobe");
+        let root = data.parent().unwrap().to_path_buf();
+        let fonts = root.join("www").join("fonts");
+        std::fs::create_dir_all(&fonts).unwrap();
+        for e in std::fs::read_dir(&src).unwrap().flatten() {
+            std::fs::copy(e.path(), fonts.join(e.file_name())).unwrap();
+        }
+        for choice in [None, Some("CrimsonText-Regular.ttf".to_string()), Some("mplus-1m-regular.ttf".to_string())] {
+            let mut app = App::default();
+            app.st.open_game(&root).unwrap();
+            app.st.set_fallback_font_choice(choice.clone());
+            let mut h = harness(app);
+            h.run_steps(5);
+            let g = h.state().st.glyphs().expect("ширини є");
+            println!("--- вибір: {choice:?}");
+            for t in ["А як саме — сам здогадайся! Якщо навіть того не", "спроможешся, то ти безнадійний і абсолютно не придатний у"] {
+                println!("  {:>4.0} px | {t}", g.width(t));
+            }
+        }
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
     }
 
     /// Інтерфейс сам міряє літери шрифту гри для перенесення в пікселях: кирилиця зі шрифту із засічками (як у грі), не з Inter.

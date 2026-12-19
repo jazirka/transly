@@ -221,20 +221,35 @@ fn install_fonts(ctx: &egui::Context) {
         chain.extend(proportional.iter().cloned());
         fonts.families.insert(FontFamily::Name(name.into()), chain);
     }
-    // шрифт самої гри (з її `fonts/gamefont.css`) для «Як у грі». Літер, яких у ньому немає (зазвичай кирилиці), гра (nw.js) бере зі
-    // стандартного шрифту із засічками — Times New Roman у Windows; беремо такий самий системний, щоб ширина літер і переноси збігалися.
-    // Запасним лишається Inter.
+    // шрифт самої гри (з її `fonts/gamefont.css`) для «Як у грі». Літери, яких у ньому нема (зазвичай кирилиця), гра (nw.js) бере з іншого шрифту:
+    // з інших шрифтів своєї теки `fonts/` чи зі стандартного шрифту із засічками (Times New Roman у Windows). Порядок добору задає перекладач
+    // (за замовчуванням спершу шрифти теки, потім системний). Запасним лишається Inter.
     let game = GAME_FONT.lock().ok().and_then(|g| g.clone());
+    let extras = GAME_EXTRAS.lock().map(|g| g.clone()).unwrap_or_default();
+    let system_first = SYSTEM_FIRST.load(std::sync::atomic::Ordering::Relaxed);
     let serif = system_serif();
-    if game.is_some() || serif.is_some() {
+    if game.is_some() || !extras.is_empty() || serif.is_some() {
         let mut chain: Vec<String> = Vec::new();
         if let Some(bytes) = game {
             fonts.font_data.insert("GameFont".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes.as_ref().clone())));
             chain.push("GameFont".into());
         }
-        if let Some(bytes) = serif {
-            fonts.font_data.insert("GameSerif".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes.as_ref().clone())));
-            chain.push("GameSerif".into());
+        let add_serif = |fonts: &mut egui::FontDefinitions, chain: &mut Vec<String>| {
+            if let Some(bytes) = &serif {
+                fonts.font_data.insert("GameSerif".into(), std::sync::Arc::new(egui::FontData::from_owned(bytes.as_ref().clone())));
+                chain.push("GameSerif".into());
+            }
+        };
+        if system_first {
+            add_serif(&mut fonts, &mut chain);
+        }
+        for (i, (_, bytes)) in extras.iter().enumerate() {
+            let id = format!("GameFont{}", i + 2);
+            fonts.font_data.insert(id.clone(), std::sync::Arc::new(egui::FontData::from_owned(bytes.as_ref().clone())));
+            chain.push(id);
+        }
+        if !system_first {
+            add_serif(&mut fonts, &mut chain);
         }
         chain.extend(proportional.iter().cloned());
         fonts.families.insert(FontFamily::Name("GameFont".into()), chain);
@@ -269,11 +284,25 @@ pub fn system_serif_for_tests() -> Option<std::sync::Arc<Vec<u8>>> {
 /// Байти шрифту поточної гри (TTF/OTF); `None` — гра свого шрифту не дала.
 static GAME_FONT: std::sync::Mutex<Option<std::sync::Arc<Vec<u8>>>> = std::sync::Mutex::new(None);
 
+/// Інші шрифти теки `fonts/` гри для літер, яких нема в головному: (назва файлу, байти) у порядку добору.
+static GAME_EXTRAS: std::sync::Mutex<Vec<(String, std::sync::Arc<Vec<u8>>)>> = std::sync::Mutex::new(Vec::new());
+/// Системний шрифт із засічками стоїть перед шрифтами теки (за замовчуванням після них).
+static SYSTEM_FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Ставить (чи знімає) шрифт гри; нові шрифти egui застосує з наступного кадру.
 pub fn set_game_font(ctx: &egui::Context, bytes: Option<Vec<u8>>) {
+    set_game_fonts(ctx, bytes, Vec::new(), false);
+}
+
+/// Головний шрифт гри, шрифти для літер, яких у ньому нема, і чи ставити системний шрифт із засічками перед ними.
+pub fn set_game_fonts(ctx: &egui::Context, main: Option<Vec<u8>>, extras: Vec<(String, std::sync::Arc<Vec<u8>>)>, system_first: bool) {
     if let Ok(mut g) = GAME_FONT.lock() {
-        *g = bytes.map(std::sync::Arc::new);
+        *g = main.map(std::sync::Arc::new);
     }
+    if let Ok(mut g) = GAME_EXTRAS.lock() {
+        *g = extras;
+    }
+    SYSTEM_FIRST.store(system_first, std::sync::atomic::Ordering::Relaxed);
     install_fonts(ctx);
 }
 

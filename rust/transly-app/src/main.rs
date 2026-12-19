@@ -3354,7 +3354,12 @@ impl App {
                                 fb_pick = Some(sel);
                             }
                         });
-                        stshell::hint(ui, "У шрифті гри (gamefont.css) може не бути кирилиці: гра тоді малює такі літери іншим шрифтом, а за його ширинами переносяться рядки. Типово це Times New Roman, як у браузері, що запускає гру (відношення ширин рядків на скріні гри це підтверджує). Якщо літери у вашій грі інші, оберіть шрифт зі списку (це файли з теки fonts вашої гри).");
+                        // порівняння: той самий текст у розмірі шрифту гри кожним кандидатом, щоб звірити з літерами у вікні гри
+                        for (label, family) in theme::comparison_families() {
+                            ui.label(RichText::new(label).size(crate::theme::snap(11.0)).color(MUTE));
+                            ui.label(RichText::new("кожному сенсі цих слів» — А як саме? Якщо навіть того не").font(egui::FontId::new(wr_w.px.font as f32, family)).color(TEXT));
+                        }
+                        stshell::hint(ui, "У шрифті гри (gamefont.css) може не бути кирилиці: гра тоді малює такі літери іншим шрифтом, а за його ширинами переносяться рядки. Типово це Times New Roman, як у браузері, що запускає гру (це припущення; звірте літери нижче з вікном гри). Якщо літери у вашій грі інші, оберіть шрифт зі списку (це файли з теки fonts вашої гри).");
                     });
                     stshell::sub(ui, "Ширина рядка", false, |ui| {
                         ui.horizontal_wrapped(|ui| {
@@ -9542,6 +9547,29 @@ mod ui_tests {
                 println!("  {:>4.0} px | {t}", g.width(t));
             }
         }
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    /// Знімок сторінки «Перенесення рядків» із порівнянням шрифтів: `TRANSLY_FONTS=<тека шрифтів> TRANSLY_SHOTS=<тека> cargo test -p transly-app wrap_page_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn wrap_page_shot() {
+        let (Some(src), Some(out)) = (std::env::var_os("TRANSLY_FONTS").map(std::path::PathBuf::from), std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from)) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let data = game("wrappage");
+        let root = data.parent().unwrap().to_path_buf();
+        let fonts = root.join("www").join("fonts");
+        std::fs::create_dir_all(&fonts).unwrap();
+        for e in std::fs::read_dir(&src).unwrap().flatten() {
+            std::fs::copy(e.path(), fonts.join(e.file_name())).unwrap();
+        }
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let mut h = harness(app);
+        h.run_steps(4);
+        h.state_mut().act_wrap();
+        h.run_steps(6);
+        h.render().unwrap().save(out.join("wrap-page.png")).unwrap();
         let _ = std::fs::remove_dir_all(root.parent().unwrap());
     }
 

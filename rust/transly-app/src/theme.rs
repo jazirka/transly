@@ -251,6 +251,17 @@ fn install_fonts(ctx: &egui::Context) {
         if !system_first {
             add_serif(&mut fonts, &mut chain);
         }
+        // окремі родини для порівняння на сторінці «Перенесення рядків»: кожен шрифт-кандидат сам (літери без нього лишаються Inter)
+        if serif.is_some() {
+            let mut one = vec!["GameSerif".to_string()];
+            one.extend(proportional.iter().cloned());
+            fonts.families.insert(FontFamily::Name("Compare-system".into()), one);
+        }
+        for i in 0..extras.len() {
+            let mut one = vec![format!("GameFont{}", i + 2)];
+            one.extend(proportional.iter().cloned());
+            fonts.families.insert(FontFamily::Name(format!("Compare-{}", i + 2).into()), one);
+        }
         chain.extend(proportional.iter().cloned());
         fonts.families.insert(FontFamily::Name("GameFont".into()), chain);
     }
@@ -304,6 +315,20 @@ pub fn set_game_fonts(ctx: &egui::Context, main: Option<Vec<u8>>, extras: Vec<(S
     }
     SYSTEM_FIRST.store(system_first, std::sync::atomic::Ordering::Relaxed);
     install_fonts(ctx);
+}
+
+/// Шрифти-кандидати для порівняння: (підпис, родина): системний із засічками й кожен шрифт теки `fonts/` гри. Застосовуються з наступного кадру після встановлення шрифтів.
+pub fn comparison_families() -> Vec<(String, FontFamily)> {
+    let mut out = Vec::new();
+    if system_serif().is_some() {
+        out.push(("Системний із засічками (Times New Roman у Windows)".to_string(), FontFamily::Name("Compare-system".into())));
+    }
+    if let Ok(extras) = GAME_EXTRAS.lock() {
+        for (i, (name, _)) in extras.iter().enumerate() {
+            out.push((name.clone(), FontFamily::Name(format!("Compare-{}", i + 2).into())));
+        }
+    }
+    out
 }
 
 /// Шрифт тексту гри заданого розміру: власний шрифт гри, коли його встановлено, інакше шрифт інтерфейсу.

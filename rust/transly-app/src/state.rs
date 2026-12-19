@@ -263,6 +263,8 @@ pub struct AppState {
     build_prev: std::cell::RefCell<BuildPrev>,
     /// Ширини літер шрифту гри для перенесення в пікселях: (чим виміряно, знімок). Ставить інтерфейс, коли шрифт гри відомий.
     glyphs: Option<(GlyphKey, std::sync::Arc<transly_core::wrap::GlyphWidths>)>,
+    /// Ширина вікна гри й розмір шрифту з `System.json` (`advanced.screenWidth`, `advanced.fontSize`), коли вони там є.
+    game_px: Option<(i64, i64)>,
     /// Гілки команд сцени, що її показано: (файл, ключ списку команд, шляхи); перераховується лише при зміні сцени.
     branch_cache: std::cell::RefCell<Option<BranchCache>>,
     /// Підрахунок для вікна збірки, що йде у фоновому потоці: (версія проєкту, параметри, канал результату).
@@ -362,7 +364,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -474,6 +476,14 @@ pub(crate) fn live_is_newer(saved: &str, live: &str, explained: Option<&std::col
         None => true,
         Some(new) => new != old && !explained.is_some_and(|e| e.contains(old)),
     })
+}
+
+/// Ширина вікна гри й розмір шрифту з `System.json` (`advanced.screenWidth`, `advanced.fontSize`; є в RPG Maker MV 1.6+ і MZ).
+fn game_px_of(raw: &[(String, String)]) -> Option<(i64, i64)> {
+    let text = &raw.iter().find(|(n, _)| n.rsplit('/').next() == Some("System.json"))?.1;
+    let adv = serde_json::from_str::<serde_json::Value>(text).ok()?.get("advanced")?.clone();
+    let n = |k: &str| adv.get(k).and_then(|v| v.as_f64()).filter(|f| f.is_finite() && *f > 0.0).map(|f| f.round() as i64);
+    Some((n("screenWidth").unwrap_or(816).clamp(320, 4096), n("fontSize")?.clamp(10, 96)))
 }
 
 fn game_files_of(raw: &[(String, String)]) -> Vec<GameFile> {
@@ -1362,6 +1372,7 @@ impl AppState {
         // знімок рядків гри пишеться у файл проєкту лише під час збереження: у пам'яті він удвічі збільшував би проєкт
         project.snapshot = None;
         let n = views.len();
+        self.game_px = game_px_of(&files);
         self.game_raw = files;
         self.views = views;
         self.snapshot_text = None;
@@ -4787,6 +4798,10 @@ impl AppState {
         if raw.and_then(|r| r.get("unit")).is_none() {
             w.unit = transly_core::wrapconfig::WrapUnit::Px;
         }
+        // вікно й шрифт беруться з гри (`System.json`), поки перекладач не задав свої
+        if let (None, Some((width, font))) = (raw.and_then(|r| r.get("px")), self.game_px) {
+            w.px = transly_core::wrapconfig::Px { width, font };
+        }
         // перенос слів по складах («ве-лики») за потреби щільно заповнювати рядок: без явного вибору в проєкті слова переносяться, коли це краще заповнює рядок
         if raw.and_then(|r| r.get("hyphen")).is_none() {
             w.hyphen = transly_core::wrapconfig::HyphenMode::Fill;
@@ -6677,6 +6692,25 @@ menu.quit=Quit game
         w.hyphen = transly_core::wrapconfig::HyphenMode::Off;
         s.set_wrap_settings(&w);
         assert!(!s.wrap_preview(&text, false).0.contains('-'));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Розмір шрифту й ширина вікна беруться з `System.json` гри, поки перекладач не задав свої.
+    #[test]
+    fn the_window_and_the_font_come_from_the_game_unless_the_translator_sets_them() {
+        let base = std::env::temp_dir().join(format!("transly-app-gamepx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G","advanced":{"screenWidth":960,"screenHeight":540,"fontSize":26}}"#).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let px = s.wrap_settings().px;
+        assert_eq!((px.width, px.font), (960, 26));
+        let mut w = s.wrap_settings();
+        w.px = transly_core::wrapconfig::Px { width: 816, font: 28 };
+        s.set_wrap_settings(&w);
+        let px = s.wrap_settings().px;
+        assert_eq!((px.width, px.font), (816, 28), "явний вибір перекладача сильніший");
         let _ = std::fs::remove_dir_all(&base);
     }
 

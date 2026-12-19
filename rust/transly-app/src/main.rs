@@ -9464,17 +9464,23 @@ mod ui_tests {
         app.st.open_game(&data).unwrap();
         let mut h = harness(app);
         h.run_steps(4);
-        let text = "«Задля того я тут. Аби пояснити ситуацію, у якій ти зараз опинився. Аби розповісти про ту неабияку нагоду, котра підвертається раз у житті, і котра сама потрапила тобі до рук»";
+        let texts = [
+            "\\>\\i[1005]\\}ОЗОРЕЦЬ\\{\\<\nА як саме — \\SEX[сам|сама] здогадайся! Якщо навіть того не спроможешся, то ти \\SEX[безнадійний і|безнадійна й] абсолютно не \\SEX[придатний у|придатна в] кожному сенсі цих слів»",
+            "«Задля того я тут. Аби пояснити ситуацію, у якій ти зараз \\SEX[опинився|опинилася]. Аби розповісти про ту неабияку нагоду, котра підвертається раз у житті, і котра сама потрапила тобі до рук»",
+        ];
         let g = h.state().st.glyphs().expect("ширини є");
-        for (name, hy) in [("лише коли треба", transly_core::wrapconfig::HyphenMode::Needed), ("коли краще заповнює", transly_core::wrapconfig::HyphenMode::Fill), ("не переносити", transly_core::wrapconfig::HyphenMode::Off)] {
-            let mut w = h.state().st.wrap_settings();
-            w.hyphen = hy;
-            h.state_mut().st.set_wrap_settings(&w);
-            let t = text.to_string();
-            let (out, n) = h.state().st.wrap_preview(&t, false);
-            println!("--- {name}: {n} рядків (вікно 780 px)");
-            for l in out.split('\n') {
-                println!("  {:>4.0} px | {l}", g.width(l));
+        for text in texts {
+            for (name, hy) in [("лише коли треба", transly_core::wrapconfig::HyphenMode::Needed), ("коли краще заповнює", transly_core::wrapconfig::HyphenMode::Fill)] {
+                let mut w = h.state().st.wrap_settings();
+                w.hyphen = hy;
+                h.state_mut().st.set_wrap_settings(&w);
+                let (out, n) = h.state().st.wrap_preview(text, false);
+                println!("--- {name}: {n} рядків (вікно 780 px)");
+                for l in out.split('\n') {
+                    // ширша з двох форм, як міряє перенесення
+                    let wide = g.width(&transly_core::controlcodes::visible_text(&transly_core::gender::resolve(l, false))).max(g.width(&transly_core::controlcodes::visible_text(&transly_core::gender::resolve(l, true))));
+                    println!("  {:>4.0} px | {l}", wide);
+                }
             }
         }
         let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());

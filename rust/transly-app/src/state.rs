@@ -122,6 +122,8 @@ pub struct SceneLine {
     pub target: String,
     pub status: RowStatus,
     pub current: bool,
+    /// У яких гілках (вибору й умов) стоїть репліка, від зовнішньої до внутрішньої; порожньо, коли вона в основному потоці.
+    pub path: Vec<transly_core::scenebranch::BranchStep>,
 }
 
 /// Картинка з файлів гри до рядка.
@@ -243,6 +245,8 @@ struct QaCache {
 
 /// Підсумок збірки для діалогу: версія змін, параметри, результат (збирання на великому проєкті ≈0,6 с, тож рахується лише коли щось змінилось, а не щокадру).
 type BuildPrev = Option<(u64, [bool; 3], Result<(usize, usize, usize), String>)>;
+/// Гілки команд сцени: (файл, ключ списку команд, шляхи кожної команди).
+type BranchCache = (usize, String, std::rc::Rc<Vec<Vec<transly_core::scenebranch::BranchStep>>>);
 /// Чим виміряно знімок ширин літер: тека гри, розмір шрифту вікна, чи є власний шрифт гри.
 pub type GlyphKey = (Option<PathBuf>, i64, bool);
 type PreviewJob = (u64, [bool; 3], std::sync::mpsc::Receiver<Result<(usize, usize, usize), String>>);
@@ -259,6 +263,8 @@ pub struct AppState {
     build_prev: std::cell::RefCell<BuildPrev>,
     /// Ширини літер шрифту гри для перенесення в пікселях: (чим виміряно, знімок). Ставить інтерфейс, коли шрифт гри відомий.
     glyphs: Option<(GlyphKey, std::sync::Arc<transly_core::wrap::GlyphWidths>)>,
+    /// Гілки команд сцени, що її показано: (файл, ключ списку команд, шляхи); перераховується лише при зміні сцени.
+    branch_cache: std::cell::RefCell<Option<BranchCache>>,
     /// Підрахунок для вікна збірки, що йде у фоновому потоці: (версія проєкту, параметри, канал результату).
     build_prev_job: std::cell::RefCell<Option<PreviewJob>>,
     /// Тека даних гри, з якої справді прочитано файли при відкритті (туди ж пишеться збірка); `None` — не визначено
@@ -356,7 +362,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -4069,6 +4075,21 @@ impl AppState {
         format!("Додано термінів: {added}, уже є: {}, з іншим перекладом (не змінено): {}, пропущено рядків: {}", plan.same.len(), plan.differ.len(), table.skipped)
     }
 
+    /// Гілки (вибори й умови) команд списку `list_key` у файлі `f`: розбір файлу гри лише раз на сцену.
+    fn branch_paths(&self, f: usize, list_key: &str) -> Option<std::rc::Rc<Vec<Vec<transly_core::scenebranch::BranchStep>>>> {
+        if let Some((cf, ck, paths)) = self.branch_cache.borrow().as_ref() {
+            if *cf == f && ck == list_key {
+                return Some(paths.clone());
+            }
+        }
+        let name = &self.views.get(f)?.name;
+        let text = &self.game_raw.iter().find(|(n, _)| n == name)?.1;
+        let root: serde_json::Value = serde_json::from_str(text).ok()?;
+        let paths = std::rc::Rc::new(transly_core::scenebranch::command_paths(transly_core::scenebranch::find_list(&root, list_key)?));
+        *self.branch_cache.borrow_mut() = Some((f, list_key.to_string(), paths.clone()));
+        Some(paths)
+    }
+
     /// Сцена вибраного рядка: назва, рядки в порядку гри (з перекладами) і перші рядки сусідніх сцен.
     pub fn scene_view(&self, f: usize, r: usize) -> Option<SceneView> {
         let v = self.views.get(f)?;
@@ -4085,7 +4106,8 @@ impl AppState {
             .iter()
             .filter_map(|u| {
                 let ri = at_key(u)?;
-                Some(SceneLine { row: ri, speaker: self.speaker_of_row(f, ri), source: u.source.clone(), target: self.target_of(f, ri), status: self.status_of(f, ri), current: ri == r })
+                let path = transly_core::scene::unit_command(&u.key).and_then(|(lk, idx)| self.branch_paths(f, &lk).and_then(|p| p.get(idx).cloned())).unwrap_or_default();
+                Some(SceneLine { row: ri, speaker: self.speaker_of_row(f, ri), source: u.source.clone(), target: self.target_of(f, ri), status: self.status_of(f, ri), current: ri == r, path })
             })
             .collect();
         let first_row = |s: Option<&transly_core::scene::SceneInfo>| s.and_then(|s| s.units.first()).and_then(at_key);

@@ -72,6 +72,7 @@ pub mod reference;
 pub mod registry;
 pub mod rpgmaker;
 pub mod scene;
+pub mod scenebranch;
 pub mod semver;
 pub mod session;
 pub mod speakers;

@@ -9471,6 +9471,107 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
     }
 
+    /// Гра зі сценою, де діалог розходиться після вибору й умови.
+    fn branching_game(tag: &str) -> std::path::PathBuf {
+        let data = game(tag);
+        let c = |code: i64, indent: i64, p: &str| format!(r#"{{"code":{code},"indent":{indent},"parameters":[{p}]}}"#);
+        let say = |indent: i64, text: &str| [c(101, indent, r#""",0,0,2,"Озорець""#), c(401, indent, &format!("\"{text}\""))].join(",");
+        let list = [
+            say(0, "Do you want to know the price?"),
+            c(102, 0, r#"["Мовчати","Втекти"],1"#),
+            c(402, 0, r#"0,"Мовчати""#),
+            say(1, "Silence is wise."),
+            say(1, "Remember that."),
+            c(402, 0, r#"1,"Втекти""#),
+            c(111, 1, "0,112,0"),
+            say(2, "You will not get far!"),
+            c(411, 1, ""),
+            say(2, "Fine, go."),
+            c(412, 1, ""),
+            c(404, 0, ""),
+            say(0, "Now, the next test."),
+            c(0, 0, ""),
+        ]
+        .join(",");
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Лабораторія","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{list}],"trigger":0}}]}}]}}"#)).unwrap();
+        data
+    }
+
+    /// Репліки сцени знають свої гілки: після вибору варіанти, умова всередині варіанта, а після зведення гілок шлях порожній.
+    #[test]
+    fn the_scene_lines_know_their_branches() {
+        let data = branching_game("branches");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        let first = (0..app.st.row_count(f)).find(|r| app.st.scene_view(f, *r).is_some()).unwrap();
+        let v = app.st.scene_view(f, first).unwrap();
+        let by_src = |t: &str| v.lines.iter().find(|l| l.source == t).unwrap_or_else(|| panic!("нема рядка {t}: {:?}", v.lines.iter().map(|l| l.source.clone()).collect::<Vec<_>>()));
+        assert!(by_src("Do you want to know the price?").path.is_empty());
+        assert_eq!(by_src("Silence is wise.").path.len(), 1);
+        assert_eq!(by_src("Silence is wise.").path[0].no, 1);
+        assert_eq!(by_src("You will not get far!").path.len(), 2, "умова всередині варіанта 2");
+        assert_eq!(by_src("Fine, go.").path[1].kind, transly_core::scenebranch::BranchKind::Else);
+        assert!(by_src("Now, the next test.").path.is_empty(), "після зведення гілок нема");
+        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+    }
+
+    /// Сцена показує гілки: заголовки варіантів і умов, «гілки сходяться»; клік по заголовку згортає гілку й ховає її репліки.
+    #[test]
+    fn the_scene_shows_the_branches_and_a_header_collapses_its_lines() {
+        let data = branching_game("branchui");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        app.st.file = Some(f);
+        app.st.row = (0..app.st.row_count(f)).find(|r| app.st.scene_view(f, *r).is_some());
+        app.scene_mode = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.get_by_label("Гілка: Варіант 1 · «Мовчати»");
+        h.get_by_label("Гілка: Варіант 2 · «Втекти»");
+        h.get_by_label("Гілка: Якщо перемикач № 112 увімкнено");
+        h.get_by_label("Гілка: Інакше");
+        let say = |h: &Harness<'static, App>, t: &str| h.query_by_label_contains(t).is_some();
+        assert!(say(&h, "Silence is wise."));
+        h.get_by_label("Гілка: Варіант 1 · «Мовчати»").click();
+        h.run();
+        assert!(!say(&h, "Silence is wise."), "згорнута гілка ховає свої репліки");
+        assert!(say(&h, "You will not get far!"), "інша гілка на місці");
+        h.get_by_label("Гілка: Варіант 1 · «Мовчати»").click();
+        h.run();
+        assert!(say(&h, "Silence is wise."), "і знову розгортається");
+        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+    }
+
+    /// Знімок гілок у сцені: `TRANSLY_SHOTS=<тека> cargo test -p transly-app branch_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn branch_shots() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let data = branching_game("branchshot");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        app.st.file = Some(f);
+        app.st.row = (0..app.st.row_count(f)).find(|r| app.st.scene_view(f, *r).is_some());
+        app.scene_mode = true;
+        let mut h = harness(app);
+        h.run();
+        h.run();
+        h.render().unwrap().save(dir.join("branches.png")).unwrap();
+        for _ in 0..4 {
+            h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(830.0, 450.0)));
+            h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: egui::vec2(0.0, -700.0), modifiers: Default::default() });
+            h.run_steps(2);
+        }
+        h.run_steps(10);
+        h.render().unwrap().save(dir.join("branches2.png")).unwrap();
+        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+    }
+
     /// Формула вирівнювання за рисками бігунка: середина елемента й середина бігунка на одній висоті для будь-яких розмірів.
     #[test]
     fn the_grip_alignment_formula_puts_the_row_level_with_the_thumb() {

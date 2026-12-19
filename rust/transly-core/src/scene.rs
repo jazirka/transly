@@ -14,6 +14,11 @@ pub fn scene_key(key: &str) -> Option<String> {
     LIST_KEY.captures(key).map(|m| m[1].to_string())
 }
 
+/// Ключ списку команд і номер команди рядка сцени: `events[3].pages[0].list[12]` → (`events[3].pages[0].list`, 12).
+pub fn unit_command(key: &str) -> Option<(String, usize)> {
+    LIST_KEY.captures(key).and_then(|m| Some((m[1].to_string(), m[2].parse().ok()?)))
+}
+
 /// Рядки сцени, до якої належить `key`, у порядку гри. Формати без сцен дають рядки навколо.
 pub fn scene_units(units: &[Unit], key: &str, around: usize) -> Vec<Unit> {
     if let Some(m) = LIST_KEY.captures(key) {

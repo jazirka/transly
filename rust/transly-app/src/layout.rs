@@ -4,6 +4,7 @@
 
 use super::*;
 use state::Pic;
+use transly_core::scenebranch::{BranchKind, BranchStep};
 
 const CARD_R: u8 = 12;
 /// Найбільша сторона мініатюри картинки гри в таблиці й плитках (повний розмір — лише у великому перегляді).
@@ -196,6 +197,111 @@ pub(crate) fn grip_aligned_offset(mid: f32, view: f32, content: f32) -> f32 {
 pub(crate) fn scroll_to_grips(ui: &egui::Ui, rect: Rect) {
     ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("transly-grip-align"), true));
     ui.scroll_to_rect(rect, Some(egui::Align::Center));
+}
+
+/// Колір рейки гілки: варіанти вибору по черзі синій, бурштиновий, фіолетовий; скасування й «Інакше» приглушені; виконана умова зелена.
+fn branch_color(s: &BranchStep) -> Color32 {
+    match s.kind {
+        BranchKind::Choice => [INFO, WARN, VIOLET][(s.no.max(1) - 1) % 3],
+        BranchKind::Cancel | BranchKind::Else => MUTE,
+        BranchKind::If => OK,
+    }
+}
+
+fn branch_title(s: &BranchStep) -> String {
+    match s.kind {
+        BranchKind::Choice => format!("Варіант {} · «{}»", s.no, s.label),
+        BranchKind::Cancel => "Скасування вибору".to_string(),
+        BranchKind::If => format!("Якщо {}", s.label),
+        BranchKind::Else => "Інакше".to_string(),
+    }
+}
+
+/// Скільки реплік у кожній гілці й скільки з них вже має переклад: (блок, вид, номер) → (усього, перекладено).
+fn branch_counts(lines: &[state::SceneLine]) -> std::collections::HashMap<(usize, u8, usize), (usize, usize)> {
+    let mut m: std::collections::HashMap<(usize, u8, usize), (usize, usize)> = Default::default();
+    for l in lines {
+        for s in &l.path {
+            let e = m.entry((s.block, s.kind as u8, s.no)).or_default();
+            e.0 += 1;
+            e.1 += usize::from(l.status != RowStatus::Untranslated);
+        }
+    }
+    m
+}
+
+fn branch_collapse_id(f: usize, s: &BranchStep) -> egui::Id {
+    egui::Id::new(("branch-collapsed", f, s.block, s.kind as u8, s.no))
+}
+
+/// Гілку згорнуто (клік по її заголовку).
+fn branch_collapsed(ui: &egui::Ui, f: usize, s: &BranchStep) -> bool {
+    ui.data(|d| d.get_temp::<bool>(branch_collapse_id(f, s))).unwrap_or(false)
+}
+
+/// Чи сховано елемент, що стоїть після `upto` перших кроків шляху: хоч одна з цих гілок згорнута (поточна репліка їх розгортає).
+fn branches_hidden(ui: &egui::Ui, f: usize, path: &[BranchStep], upto: usize, expand: bool) -> bool {
+    !expand && path.iter().take(upto).any(|s| branch_collapsed(ui, f, s))
+}
+
+/// Рейки гілок ліворуч від елемента, що займає висоту `y0..y1`: по одній на кожен рівень вкладеності.
+fn branch_rails(ui: &egui::Ui, left: f32, y0: f32, y1: f32, path: &[BranchStep], levels: usize) {
+    for (k, step) in path.iter().enumerate().take(levels) {
+        let x = left + 4.0 + 14.0 * k as f32;
+        ui.painter().rect_filled(Rect::from_min_max(pos2(x, y0), pos2(x + 3.0, y1)), CornerRadius::same(1), branch_color(step));
+    }
+}
+
+/// Заголовок гілки: назва (варіант чи умова), скільки в ній реплік і скільки перекладено; клік згортає й розгортає гілку.
+fn branch_header(ui: &mut egui::Ui, f: usize, left: f32, level: usize, path: &[BranchStep], counts: &std::collections::HashMap<(usize, u8, usize), (usize, usize)>) {
+    let step = &path[level];
+    let y0 = ui.cursor().top();
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+    let col = branch_color(step);
+    let collapsed = branch_collapsed(ui, f, step);
+    let title = branch_title(step);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Гілка: {title}")));
+    if resp.hovered() {
+        ui.painter().rect_filled(rect.with_min_x(left + 14.0 * level as f32 + 8.0), CornerRadius::same(6), GHOST_HOVER);
+    }
+    let x0 = left + 14.0 * level as f32 + 14.0;
+    icons::paint(ui, Rect::from_center_size(pos2(x0 + 6.0, rect.center().y), vec2(10.0, 10.0)), if collapsed { "right" } else { "caret" }, col);
+    let g = ui.painter().layout_no_wrap(title, ipw(12.0, 500), col);
+    let gw = g.size().x;
+    ui.painter().galley(pos2(x0 + 18.0, rect.center().y - g.size().y / 2.0), g, col);
+    if let Some((n, done)) = counts.get(&(step.block, step.kind as u8, step.no)) {
+        let t = format!("{n} {}, перекладено {done}", transly_core::plural::plural_form(*n as i64, ["репліка", "репліки", "реплік"]));
+        let cg = ui.painter().layout_no_wrap(t, ip(11.5), MUTE);
+        if x0 + 18.0 + gw + 12.0 + cg.size().x < rect.right() {
+            ui.painter().galley(pos2(x0 + 18.0 + gw + 12.0, rect.center().y - cg.size().y / 2.0), cg, MUTE);
+        }
+    }
+    if resp.on_hover_text("Клік: згорнути чи розгорнути гілку").clicked() {
+        ui.data_mut(|d| d.insert_temp(branch_collapse_id(f, step), !collapsed));
+    }
+    ui.add_space(4.0);
+    branch_rails(ui, left, y0, ui.cursor().top(), path, level + 1);
+}
+
+/// Рядок «гілки сходяться»: кутик у кольорі гілки, що закінчилась, і пунктир до краю.
+fn branch_merge(ui: &mut egui::Ui, left: f32, level: usize, prev: &[BranchStep]) {
+    let y0 = ui.cursor().top();
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
+    let x = left + 4.0 + 14.0 * level as f32;
+    let col = branch_color(&prev[level]);
+    let mid = rect.center().y;
+    let p = ui.painter();
+    p.rect_filled(Rect::from_min_max(pos2(x, y0), pos2(x + 3.0, mid + 1.5)), CornerRadius::same(1), col);
+    p.rect_filled(Rect::from_min_max(pos2(x, mid - 1.5), pos2(x + 10.0, mid + 1.5)), CornerRadius::same(1), col);
+    let g = p.layout_no_wrap("гілки сходяться".to_string(), ip(12.0), MUTE);
+    let gw = g.size().x;
+    p.galley(pos2(x + 16.0, mid - g.size().y / 2.0), g, MUTE);
+    let lx = x + 16.0 + gw + 8.0;
+    if lx < rect.right() {
+        p.hline(lx..=rect.right(), mid, Stroke::new(1.0_f32, LINE));
+    }
+    ui.add_space(4.0);
+    branch_rails(ui, left, y0, ui.cursor().top(), prev, level);
 }
 
 /// Значок рядка бічного списку (22×16, mono 12): однаковий для файлів і сцен. `None` у `label` — трикутник «▶» сцени.
@@ -2236,12 +2342,40 @@ impl App {
                 ui.painter().hline(ui.available_rect_before_wrap().x_range(), ui.cursor().top(), Stroke::new(1.0_f32, LINE));
                 ui.add_space(12.0);
                 let many = v.lines.len() > 1;
+                let counts = branch_counts(&v.lines);
+                let left = ui.available_rect_before_wrap().left();
+                let mut prev: Vec<BranchStep> = Vec::new();
                 for line in &v.lines {
-                    let card = self.scene_card(ui, f, line, many);
+                    let path = &line.path;
+                    // де діалог розходиться (нові гілки), де гілки закінчились і діалог сходиться знову
+                    let c = prev.iter().zip(path.iter()).take_while(|(a, b)| a.same(b)).count();
+                    let switched = prev.len() > c && path.len() > c && prev[c].block == path[c].block;
+                    for level in ((if switched { c + 1 } else { c })..prev.len()).rev() {
+                        if !branches_hidden(ui, f, &prev, level, false) {
+                            branch_merge(ui, left, level, &prev);
+                        }
+                    }
+                    for level in c..path.len() {
+                        if !branches_hidden(ui, f, path, level, line.current) {
+                            branch_header(ui, f, left, level, path, &counts);
+                        }
+                    }
+                    prev = path.clone();
+                    // згорнута гілка ховає свої репліки (поточна репліка розгортає її)
+                    if branches_hidden(ui, f, path, path.len(), line.current) {
+                        continue;
+                    }
+                    let y0 = ui.cursor().top();
+                    let depth = path.len();
+                    let indent = if depth == 0 { 0.0 } else { 14.0 * depth as f32 + 6.0 };
+                    let full = ui.available_rect_before_wrap();
+                    let inner = Rect::from_min_max(pos2(full.left() + indent, full.top()), full.right_bottom());
+                    let card = ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| self.scene_card(ui, f, line, many)).inner;
                     if line.current && want_locate {
                         scroll_to_grips(ui, card);
                     }
                     ui.add_space(10.0);
+                    branch_rails(ui, left, y0, ui.cursor().top(), path, depth);
                 }
             });
         });

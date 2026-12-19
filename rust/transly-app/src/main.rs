@@ -9455,6 +9455,27 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Перегляд переносу на справжньому тексті гри: `cargo test -p transly-app wrap_text_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn wrap_text_probe() {
+        let data = game("wrapprobe");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let mut h = harness(app);
+        h.run_steps(4);
+        let text = "«Задля того я тут. Аби пояснити ситуацію, у якій ти зараз опинився. Аби розповісти про ту неабияку нагоду, котра підвертається раз у житті, і котра сама потрапила тобі до рук»";
+        let g = h.state().st.glyphs().expect("ширини є");
+        for (name, t) in [("як є", text.to_string()), ("з ручним розривом після «неабияку»", text.replace("неабияку нагоду", "неабияку\nнагоду"))] {
+            let (out, n) = h.state().st.wrap_preview(&t, false);
+            println!("--- {name}: {n} рядків (вікно 780 px)");
+            for l in out.split('\n') {
+                println!("  {:>4.0} px | {l}", g.width(l));
+            }
+        }
+        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+    }
+
     /// Інтерфейс сам міряє літери шрифту гри для перенесення в пікселях: кирилиця зі шрифту із засічками (як у грі), не з Inter.
     #[test]
     fn the_app_measures_the_game_font_for_pixel_wrapping() {

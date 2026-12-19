@@ -134,8 +134,56 @@ pub fn plan_wrap(text: &str, o: &WrapOptions) -> WrapResult {
     plan_wrap_flow(text, o)
 }
 
+/// Заміна пробілу всередині `\SEX[…|…]` на час переносу: блок із формами не розривається між рядками (плагін гри читає його цілим).
+const FORM_SPACE: char = '\u{E000}';
+
+fn protect_forms(text: &str) -> String {
+    if !text.to_ascii_lowercase().contains("\\sex[") {
+        return text.to_string();
+    }
+    let lower = text.to_ascii_lowercase();
+    let b = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let (mut i, mut depth) = (0usize, 0usize);
+    while i < text.len() {
+        if depth == 0 && lower[i..].starts_with("\\sex[") {
+            out.push_str(&text[i..i + 5]);
+            i += 5;
+            depth = 1;
+            continue;
+        }
+        let ch = text[i..].chars().next().unwrap_or(' ');
+        if depth > 0 {
+            match b[i] {
+                b'[' => depth += 1,
+                b']' => depth -= 1,
+                _ => {}
+            }
+            out.push(if ch == ' ' { FORM_SPACE } else { ch });
+        } else {
+            out.push(ch);
+        }
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn restore_forms(text: &str) -> String {
+    text.replace(FORM_SPACE, " ")
+}
+
 fn plan_wrap_flow(text: &str, o: &WrapOptions) -> WrapResult {
-    let measure = |s: &str| -> f64 { o.measure.as_ref().map_or_else(|| disp(s), |m| m(s)) };
+    let mut r = plan_wrap_flow_inner(&protect_forms(text), o);
+    r.text = restore_forms(&r.text);
+    r.changed = r.text != text;
+    r
+}
+
+fn plan_wrap_flow_inner(text: &str, o: &WrapOptions) -> WrapResult {
+    let measure = |s: &str| -> f64 {
+        let s = restore_forms(s);
+        o.measure.as_ref().map_or_else(|| disp(&s), |m| m(&s))
+    };
     let width = o.width;
     let too_many = |n: usize| o.max_lines > 0 && n > o.max_lines;
     if width <= 0.0 || width.is_nan() || crate::js::trim(text).is_empty() {
@@ -288,13 +336,21 @@ pub fn width_of(plan: &WrapPlan, unit: &MessageLike) -> f64 {
 
 /// Як план міряє шматок тексту: пікселі через функцію браузера, інакше символи. Коди не займають місця в обох випадках.
 pub fn measure_of(plan: &WrapPlan) -> Measure {
-    match (&plan.measure, uses_pixels(plan)) {
+    let base: Measure = match (&plan.measure, uses_pixels(plan)) {
         (Some(m), true) => {
             let m = m.clone();
             std::rc::Rc::new(move |s: &str| m(&visible_text(s)))
         }
         _ => std::rc::Rc::new(disp),
-    }
+    };
+    // форми за родом (`\SEX[чол|жін]`, `слово|слово`): гра покаже одну, тож міряється ширша з двох, інакше рядок обривався б зарано
+    std::rc::Rc::new(move |s: &str| {
+        let s = restore_forms(s);
+        if !s.contains('|') {
+            return base(&s);
+        }
+        base(&crate::gender::resolve(&s, false)).max(base(&crate::gender::resolve(&s, true)))
+    })
 }
 
 /// Переносить одне повідомлення так, як налаштований проєкт; текст повертається як був, коли нема ширини.

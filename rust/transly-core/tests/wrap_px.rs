@@ -42,3 +42,28 @@ fn unknown_characters_use_the_fallback_width() {
     assert_eq!(g.width("іі"), 10.0);
     assert!(!g.known('ф') && g.known('і'));
 }
+
+#[test]
+fn a_gender_form_is_measured_by_its_wider_variant_and_never_split() {
+    use transly_core::wrap::{measure_of, wrap_message, MessageLike, WrapPlan};
+    use transly_core::wrapconfig::default_wrap;
+    let plan = WrapPlan { settings: default_wrap(), limit: 30.0, disabled: false, measure: None };
+    let m = measure_of(&plan);
+    // у грі видно одне слово: ширша форма «опинилася» (9), а не вся розмітка (24)
+    assert_eq!(m("\\SEX[опинився|опинилася]"), 9.0);
+    assert_eq!(m("пішов|пішла"), 5.0);
+    assert_eq!(m("звичайний текст"), 15.0);
+    // абзац із формою: рядок не обривається через «зайві» знаки розмітки
+    let unit = MessageLike { kind: Some("dialogue".into()), key: None, face: None };
+    let text = "Аби пояснити, у якій ти зараз \\SEX[опинився|опинилася]. Аби розповісти про ту неабияку нагоду, котра";
+    let r = wrap_message(&plan, &unit, text);
+    let lines: Vec<&str> = r.text.split('\n').collect();
+    assert!(lines.iter().all(|l| m(l) <= 30.0), "{lines:?}");
+    assert!(lines.iter().any(|l| l.contains("\\SEX[опинився|опинилася]")), "форма цілим блоком: {lines:?}");
+    // слово з формою не міряється як 24 знаки: другий рядок вміщає «\SEX[…]. Аби розповісти про» (9 + 1 + 1 + 4 + 10 + 4 = 30)
+    assert!(lines[1].starts_with("\\SEX[опинився|опинилася]. Аби розповісти про"), "{lines:?}");
+    // блок із пробілом усередині не розривається між рядками
+    let t2 = "Що я \\SEX[повинен робити|повинна робити] тут і зараз?";
+    let r2 = wrap_message(&WrapPlan { limit: 14.0, ..plan }, &unit, t2);
+    assert!(r2.text.contains("\\SEX[повинен робити|повинна робити]"), "{:?}", r2.text);
+}

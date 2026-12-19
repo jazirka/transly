@@ -12,6 +12,35 @@ use std::sync::LazyLock;
 
 pub type Measure = std::rc::Rc<dyn Fn(&str) -> f64>;
 
+/// Знімок ширин літер шрифту гри в пікселях при розмірі `font`: його можна передати в потік збірки (сама `Measure` через `Rc` не передається),
+/// а там зробити з нього `Measure`. Невідомий знак міряється запасною шириною (звичайно літера «м»).
+#[derive(Clone, Debug)]
+pub struct GlyphWidths {
+    pub font: f64,
+    widths: std::collections::HashMap<char, f32>,
+    fallback: f32,
+}
+
+impl GlyphWidths {
+    pub fn new(font: f64, widths: std::collections::HashMap<char, f32>, fallback: f32) -> Self {
+        GlyphWidths { font, widths, fallback }
+    }
+
+    /// Ширина тексту в пікселях: сума ширин літер (без кернінгу: у гри він лише зменшує ширину, тож запас у бік безпеки).
+    pub fn width(&self, text: &str) -> f64 {
+        text.chars().map(|c| f64::from(self.widths.get(&c).copied().unwrap_or(self.fallback))).sum()
+    }
+
+    pub fn known(&self, c: char) -> bool {
+        self.widths.contains_key(&c)
+    }
+}
+
+/// `Measure` зі знімка ширин літер.
+pub fn measure_from(g: std::sync::Arc<GlyphWidths>) -> Measure {
+    std::rc::Rc::new(move |s: &str| g.width(s))
+}
+
 fn disp(s: &str) -> f64 {
     display_length(s) as f64
 }

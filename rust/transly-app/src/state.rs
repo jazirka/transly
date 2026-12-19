@@ -243,6 +243,8 @@ struct QaCache {
 
 /// Підсумок збірки для діалогу: версія змін, параметри, результат (збирання на великому проєкті ≈0,6 с, тож рахується лише коли щось змінилось, а не щокадру).
 type BuildPrev = Option<(u64, [bool; 3], Result<(usize, usize, usize), String>)>;
+/// Чим виміряно знімок ширин літер: тека гри, розмір шрифту вікна, чи є власний шрифт гри.
+pub type GlyphKey = (Option<PathBuf>, i64, bool);
 type PreviewJob = (u64, [bool; 3], std::sync::mpsc::Receiver<Result<(usize, usize, usize), String>>);
 /// Рядок правила QA для діалогу «Правила QA»: (id, назва, пояснення, рівень, рядків, виправних).
 pub type QaRuleRow = (String, String, String, String, usize, usize);
@@ -255,6 +257,8 @@ pub struct AppState {
     /// Чи має файл картинки гри (мініатюри в таблиці): рахується раз на файл.
     pics_files: std::cell::RefCell<std::collections::HashMap<usize, bool>>,
     build_prev: std::cell::RefCell<BuildPrev>,
+    /// Ширини літер шрифту гри для перенесення в пікселях: (чим виміряно, знімок). Ставить інтерфейс, коли шрифт гри відомий.
+    glyphs: Option<(GlyphKey, std::sync::Arc<transly_core::wrap::GlyphWidths>)>,
     /// Підрахунок для вікна збірки, що йде у фоновому потоці: (версія проєкту, параметри, канал результату).
     build_prev_job: std::cell::RefCell<Option<PreviewJob>>,
     /// Тека даних гри, з якої справді прочитано файли при відкритті (туди ж пишеться збірка); `None` — не визначено
@@ -352,7 +356,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -2385,7 +2389,7 @@ impl AppState {
                 *c.get_or_insert_with(|| transly_core::wrap::auto_line_limit(&self.views)) as f64
             };
             qa.line_limit = Some(limit).filter(|l| *l > 0.0);
-            qa.wrap = Some(transly_core::wrap::WrapPlan { settings: transly_core::wrapconfig::wrap_of(p.settings.get("wrap")), limit, disabled: raw < 0.0, measure: None });
+            qa.wrap = Some(transly_core::wrap::WrapPlan { settings: self.wrap_settings(), limit, disabled: raw < 0.0, measure: self.glyphs().map(transly_core::wrap::measure_from) });
             qa.rules = Some(transly_core::qaconfig::qa_of(p.settings.get("qa")));
         }
         qa
@@ -4755,7 +4759,26 @@ impl AppState {
 
     /// Налаштування перенесення рядків проєкту.
     pub fn wrap_settings(&self) -> transly_core::wrapconfig::WrapSettings {
-        transly_core::wrapconfig::wrap_of(self.project.as_ref().and_then(|p| p.settings.get("wrap")))
+        let raw = self.project.as_ref().and_then(|p| p.settings.get("wrap"));
+        let mut w = transly_core::wrapconfig::wrap_of(raw);
+        // гра міряє рядки в пікселях, тож без явного вибору в проєкті ширина лічиться в пікселях (символи залишаються вибором перекладача)
+        if raw.and_then(|r| r.get("unit")).is_none() {
+            w.unit = transly_core::wrapconfig::WrapUnit::Px;
+        }
+        w
+    }
+
+    /// Ширини літер шрифту гри: чим виміряно (щоб не міряти двічі) і сам знімок.
+    pub fn glyph_key(&self) -> Option<&GlyphKey> {
+        self.glyphs.as_ref().map(|(k, _)| k)
+    }
+
+    pub fn set_glyphs(&mut self, key: GlyphKey, g: std::sync::Arc<transly_core::wrap::GlyphWidths>) {
+        self.glyphs = Some((key, g));
+    }
+
+    pub fn glyphs(&self) -> Option<std::sync::Arc<transly_core::wrap::GlyphWidths>> {
+        self.glyphs.as_ref().map(|(_, g)| g.clone())
     }
 
     pub fn set_wrap_settings(&mut self, w: &transly_core::wrapconfig::WrapSettings) {
@@ -5249,10 +5272,11 @@ impl AppState {
         let qa = self.qa_options();
         let (tolerance_pct, terms, line_limit, rules) = (qa.tolerance_pct, qa.terms, qa.line_limit, qa.rules);
         let wrap = qa.wrap.map(|w| (w.settings, w.limit, w.disabled));
+        let glyphs = self.glyphs();
         let (only_approved, include_drafts, block_errors) = (c.only_approved, c.include_drafts && !c.only_approved, c.block_errors);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let qa = transly_core::qa::QaOptions { tolerance_pct, terms, line_limit, wrap: wrap.map(|(settings, limit, disabled)| transly_core::wrap::WrapPlan { settings, limit, disabled, measure: None }), rules };
+            let qa = transly_core::qa::QaOptions { tolerance_pct, terms, line_limit, wrap: wrap.map(|(settings, limit, disabled)| transly_core::wrap::WrapPlan { settings, limit, disabled, measure: glyphs.map(transly_core::wrap::measure_from) }), rules };
             let opts = BuildOptions { only_approved, include_drafts, block_errors, qa };
             let res = build(&game_files_of(&raw), &views, &p, &opts);
             let _ = tx.send(Ok((res.included, res.skipped, res.blocked.len())));
@@ -5309,10 +5333,11 @@ impl AppState {
         let qa = self.qa_options();
         let (tolerance_pct, terms, line_limit, rules) = (qa.tolerance_pct, qa.terms, qa.line_limit, qa.rules);
         let wrap = qa.wrap.map(|w| (w.settings, w.limit, w.disabled));
+        let glyphs = self.glyphs();
         let (only_approved, include_drafts, block_errors) = (c.only_approved, c.include_drafts && !c.only_approved, c.block_errors);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let qa = transly_core::qa::QaOptions { tolerance_pct, terms, line_limit, wrap: wrap.map(|(settings, limit, disabled)| transly_core::wrap::WrapPlan { settings, limit, disabled, measure: None }), rules };
+            let qa = transly_core::qa::QaOptions { tolerance_pct, terms, line_limit, wrap: wrap.map(|(settings, limit, disabled)| transly_core::wrap::WrapPlan { settings, limit, disabled, measure: glyphs.map(transly_core::wrap::measure_from) }), rules };
             let opts = BuildOptions { only_approved, include_drafts, block_errors, qa };
             let res = build(&game_files_of(&raw), &views, &p, &opts);
             let files = res.files.iter().map(|f| OutFile { name: f.name.rsplit('/').next().unwrap_or(&f.name).to_string(), content: file_text(f) }).collect();
@@ -6576,6 +6601,32 @@ menu.quit=Quit game
         s.set_rule_level(&id, &def);
         assert_eq!(s.qa_rules_view(0)[0].3, def);
         assert_eq!(s.fix_qa_rule(&id), 0, "нічого виправляти");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Коли відомі ширини літер шрифту гри, рядок міряється в пікселях вікна (780 без портрета), а не в символах.
+    #[test]
+    fn the_wrap_counts_pixels_when_the_glyph_widths_are_known() {
+        let base = std::env::temp_dir().join(format!("transly-app-wrappx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let text = "слово ".repeat(40);
+        let by_chars = s.wrap_preview(text.trim(), false).1;
+        // кожна літера й пробіл по 10 px: у вікно 816 − 36 = 780 вміщається 78 знаків
+        s.set_glyphs((None, 28, true), std::sync::Arc::new(transly_core::wrap::GlyphWidths::new(28.0, Default::default(), 10.0)));
+        let (t, by_px) = s.wrap_preview(text.trim(), false);
+        assert!(by_px < by_chars, "у пікселях рядків менше: {by_px} проти {by_chars}");
+        assert!(t.split('\n').all(|l| l.chars().count() <= 78), "{t}");
+        // з портретом вікно вужче на 168 px (≈ 17 знаків)
+        let with_face = s.wrap_preview(text.trim(), true).0;
+        assert!(with_face.split('\n').all(|l| l.chars().count() <= 61), "{with_face}");
+        // вибір «у символах» у проєкті повертає старий облік
+        let mut w = s.wrap_settings();
+        w.unit = transly_core::wrapconfig::WrapUnit::Chars;
+        s.set_wrap_settings(&w);
+        assert_eq!(s.wrap_preview(text.trim(), false).1, by_chars);
         let _ = std::fs::remove_dir_all(&base);
     }
 

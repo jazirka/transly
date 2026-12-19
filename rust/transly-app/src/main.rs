@@ -1442,6 +1442,7 @@ impl App {
             self.skin_cache = None;
             theme::set_game_font(ctx, self.st.game_font().map(|(_, b)| b));
         }
+        self.refresh_glyphs(ctx);
         // рядок, з якого пішли, чи режим, який покинули: недіслане набране лишається чернеткою (поле нижче перезавантажиться зі збереженого)
         if let Some(msg) = self.st.poll_build() {
             self.message = msg;
@@ -2592,6 +2593,24 @@ impl App {
             }
     }
 
+    /// Знімок ширин літер шрифту гри (для перенесення рядків у пікселях): міряється раз, а потім лише коли змінилась гра, розмір шрифту вікна чи з'явився шрифт гри.
+    /// Шрифт гри (чи системний із засічками, яким гра добирає кирилицю) застосовується з наступного кадру, тому ключ містить, чи він уже є.
+    fn refresh_glyphs(&mut self, ctx: &egui::Context) {
+        let px = self.st.wrap_settings().px.font;
+        let has_game = ctx.fonts(|f| f.families().contains(&egui::FontFamily::Name("GameFont".into())));
+        let key: state::GlyphKey = (self.st.dir.clone(), px, has_game);
+        if self.st.glyph_key() == Some(&key) {
+            return;
+        }
+        let font = theme::game_font(ctx, px as f32);
+        // усе, що звичайно трапляється в тексті гри: ASCII, Latin-1, латиниця з надрядковими, кирилиця, загальна пунктуація («», —, …)
+        let ranges = [(0x20u32, 0x7e), (0xa0, 0x17f), (0x400, 0x4ff), (0x2010, 0x205e), (0x20a0, 0x20bf)];
+        let widths: std::collections::HashMap<char, f32> = ctx.fonts(|f| ranges.iter().flat_map(|(a, b)| (*a..=*b).filter_map(char::from_u32)).map(|c| (c, f.glyph_width(&font, c))).collect());
+        let fallback = widths.get(&'м').copied().unwrap_or(px as f32 * 0.6);
+        self.st.set_glyphs(key, std::sync::Arc::new(transly_core::wrap::GlyphWidths::new(px as f64, widths, fallback)));
+        ctx.request_repaint();
+    }
+
     /// Запускає гру з рядка `r` файлу `f` (сцена, репліка, предмет, бій): за вибраного персонажа, коли він обраний. Питає програму гри, якщо її ще не обрано.
     pub(crate) fn run_from(&mut self, f: usize, r: usize) {
         if self.st.game_exe().is_none() {
@@ -3306,8 +3325,25 @@ impl App {
                     });
                 }
                 "wrap" => {
-                    use transly_core::wrapconfig::{HyphenMode, WrapKeep, WrapMode};
-                    stshell::hint(ui, "Вікно повідомлення в грі не переносить рядки саме. Тут обираєте, хто це робить і як. Довжина перекладу ніколи не обмежується, це лише рекомендації. Ширину задає «Правила QA → Найдовший рядок».");
+                    use transly_core::wrapconfig::{HyphenMode, WrapKeep, WrapMode, WrapUnit};
+                    stshell::hint(ui, "Вікно повідомлення в грі не переносить рядки саме. Тут обираєте, хто це робить і як. Довжина перекладу ніколи не обмежується, це лише рекомендації.");
+                    stshell::sub(ui, "Ширина рядка", false, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            stshell::chip_val(ui, &mut wr_w.unit, WrapUnit::Px, "у пікселях гри (точно)");
+                            stshell::chip_val(ui, &mut wr_w.unit, WrapUnit::Chars, "у символах");
+                        });
+                        if wr_w.unit == WrapUnit::Px {
+                            stshell::grid_row(ui, "Вікно повідомлення: ширина й шрифт, px", |ui| {
+                                ui.horizontal(|ui| {
+                                    stshell::number(ui, egui::DragValue::new(&mut wr_w.px.width).range(320..=4096), 72.0);
+                                    stshell::number(ui, egui::DragValue::new(&mut wr_w.px.font).range(10..=96), 72.0);
+                                });
+                            });
+                            stshell::hint(ui, "Рядок міряється літерами шрифту гри (кирилиця зі шрифту із засічками, як у самій грі), тож місце заповнюється повністю. Типове вікно RPG Maker: 816 × шрифт 28; поля 18 з боків, портрет персонажа забирає ще 168.");
+                        } else {
+                            stshell::hint(ui, "Ширина в символах задається в «Правила QA → Найдовший рядок»: груба, бо літери мають різну ширину.");
+                        }
+                    });
                     stshell::sub(ui, "Коли переносити", false, |ui| {
                         stshell::radio_val(ui, &mut wr_w.mode, WrapMode::Build, "Під час збірки й запуску гри (рекомендовано)");
                         stshell::radio_val(ui, &mut wr_w.mode, WrapMode::Text, "У тексті, коли надсилаю рядок");
@@ -6173,7 +6209,7 @@ mod ui_tests {
     /// Довгий текст у таблиці переноситься, а рядок росте (було: фіксовані 36 px і обірваний текст); короткі рядки лишаються по 36, висоти запам'ятовуються.
     #[test]
     fn long_text_wraps_and_the_row_grows() {
-        let base = std::env::temp_dir().join(format!("transly-app-wrap-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("transly-app-wraprow-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let data = base.join("MyGame").join("data");
         std::fs::create_dir_all(&data).unwrap();
@@ -9417,6 +9453,22 @@ mod ui_tests {
         assert!(h.state().rows_anim.is_none(), "анімація скінчилась");
         assert!(h.query_by_label_contains("Hero 80 —").is_some(), "наприкінці активний рядок на екрані");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Інтерфейс сам міряє літери шрифту гри для перенесення в пікселях: кирилиця зі шрифту із засічками (як у грі), не з Inter.
+    #[test]
+    fn the_app_measures_the_game_font_for_pixel_wrapping() {
+        let data = game("glyphs");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let mut h = harness(app);
+        h.run_steps(4);
+        let g = h.state().st.glyphs().expect("знімок ширин літер є");
+        assert_eq!(g.font, 28.0, "розмір шрифту вікна гри");
+        assert!(g.known('ш') && g.known('і') && g.known('«'));
+        assert!(g.width("ш") > g.width("і"), "літери різної ширини: {} і {}", g.width("ш"), g.width("і"));
+        assert!(g.width("ш") > 5.0 && g.width("ш") < 40.0, "ширина в пікселях шрифту 28: {}", g.width("ш"));
+        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
     }
 
     /// Формула вирівнювання за рисками бігунка: середина елемента й середина бігунка на одній висоті для будь-яких розмірів.

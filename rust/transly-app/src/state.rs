@@ -22,7 +22,7 @@ use transly_core::workflow::{edit, reconcile, submit, Stage, SubmitOptions, Subm
 use crate::plugins::PluginHost;
 use transly_core::filesync::{FilesReport, FilesState};
 use transly_platform::github::{github_sync, GithubSettings, HttpApi};
-use transly_platform::{apply_data, apply_jump, launch, register_picked_exe, restore_jump, list_json, read_text, register_picked, restore_data, OutFile, Picked, Roots};
+use transly_platform::{apply_data, apply_jump, launch, register_picked_exe, restore_jump, plugin_listed, list_json, read_text, register_picked, restore_data, OutFile, Picked, Roots};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowStatus {
@@ -5491,7 +5491,13 @@ impl AppState {
                         _ => (String::new(), String::new()),
                     };
                     launch(&self.roots, &exe)?;
-                    Ok(format!("Гру запущено{from_scene}. {built}.{note}"))
+                    // форми за родом `\SEX[а|б]` у грі розгортає лише плагін; без нього гравець бачить сирі «[а|б]»
+                    let gender = if done.files.iter().any(|f| f.content.to_lowercase().contains("\\sex[")) && plugin_listed(&self.roots, &dir.to_string_lossy(), "gender") == Some(false) {
+                        " Увага: в перекладі є форми за родом \\SEX[…|…], а плагіна TerminaGender у js/plugins.js немає чи він вимкнений: у грі видно сирі «[а|б]». Поверніть рядок плагіна в plugins.js"
+                    } else {
+                        ""
+                    };
+                    Ok(format!("Гру запущено{from_scene}. {built}.{note}{gender}"))
                 }
             }
         })();
@@ -6450,6 +6456,48 @@ menu.quit=Quit game
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Є форми за родом, а плагіна роду в `plugins.js` нема (чи він вимкнений): запуск каже про це, інакше в грі видно сирі «[а|б]».
+    #[test]
+    fn a_launch_warns_when_gender_forms_have_no_gender_plugin() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("transly-app-gender-warn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game_dir = base.join("MyGame");
+        let data = game_dir.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(game_dir.join("js").join("plugins")).unwrap();
+        let plugins = game_dir.join("js").join("plugins.js");
+        std::fs::write(&plugins, "var $plugins =\n[\n];\n").unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let list = [cmd(101, r#""",0,0,2,"Анна""#), cmd(401, r#""Ти \\SEX[повинен|повинна] йти""#), cmd(0, "")].join(",");
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{{"id":1,"name":"EV1","x":3,"y":4,"pages":[{{"conditions":{{}},"list":[{list}],"trigger":0}}]}}]}}"#)).unwrap();
+        let exe = game_dir.join("game.sh");
+        std::fs::write(&exe, "#!/bin/sh\ntrue\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        s.set_game_exe(&exe);
+        let wait = |s: &mut AppState| loop {
+            if let Some(m) = s.poll_build() {
+                break m;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let f = s.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        let r = (0..s.row_count(f)).find(|r| s.source_of(f, *r).contains("SEX")).unwrap();
+        s.edit(f, r, "Ти \\SEX[повинен|повинна] йти");
+        s.play_game().unwrap();
+        let msg = wait(&mut s);
+        assert!(msg.contains("запущено") && msg.contains("TerminaGender") && msg.contains("сирі"), "{msg}");
+        std::fs::write(&plugins, "var $plugins =\n[\n{\"name\":\"TerminaGender\",\"status\":true,\"description\":\"\",\"parameters\":{}}\n];\n").unwrap();
+        s.play_game().unwrap();
+        let msg = wait(&mut s);
+        assert!(msg.contains("запущено") && !msg.contains("TerminaGender"), "плагін на місці — застереження нема: {msg}");
+        std::thread::sleep(std::time::Duration::from_millis(200)); // скрипт «гри» ще стартує у фоні: тека не повинна зникнути під ним
         let _ = std::fs::remove_dir_all(&base);
     }
 

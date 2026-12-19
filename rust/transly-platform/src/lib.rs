@@ -414,6 +414,19 @@ pub fn apply_jump_files(data: &Path, source: &str) -> Result<(), String> {
     fs::write(&plugin, source).map_err(|e| e.to_string())
 }
 
+/// Is a plugin whose list line contains `needle` (any letter case) switched on in the game's `plugins.js`?
+/// `None`: there is no `plugins.js` to look in (not an MV/MZ game). `Some(false)`: not listed, or listed with `"status":false`.
+pub fn plugin_enabled(data: &Path, needle: &str) -> Option<bool> {
+    let (list, _) = jump_paths(data).ok()?;
+    let src = fs::read_to_string(list).ok()?;
+    let needle = needle.to_lowercase();
+    let on = src.lines().any(|l| {
+        let l = l.to_lowercase();
+        l.contains(&needle) && !l.contains("\"status\":false") && !l.contains("\"status\": false")
+    });
+    Some(on)
+}
+
 /// Undo `apply_jump_files`. True when something was changed.
 ///
 /// Only the plugin's own entry is taken out of `plugins.js`. The file is never replaced by an older copy: the game's own plugins can be
@@ -674,6 +687,10 @@ pub fn restore_data(roots: &Roots, data_dir: &str) -> Result<usize, String> {
 
 pub fn apply_jump(roots: &Roots, data_dir: &str, source: &str) -> Result<(), String> {
     apply_jump_files(&roots.check(data_dir)?, source)
+}
+
+pub fn plugin_listed(roots: &Roots, data_dir: &str, needle: &str) -> Option<bool> {
+    plugin_enabled(&roots.check(data_dir).ok()?, needle)
 }
 
 pub fn restore_jump(roots: &Roots, data_dir: &str) -> Result<bool, String> {
@@ -1076,6 +1093,25 @@ mod tests {
         assert_eq!(fs::read_to_string(base.join("js").join("plugins.js")).unwrap(), MV_PLUGINS);
         assert!(!base.join("js").join("plugins").join("TranslyJump.js").exists());
         assert!(!restore_jump_files(&data).unwrap());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Перевірка «плагін увімкнено»: є в списку й не вимкнений; нема списку — `None`.
+    #[test]
+    fn a_plugin_counts_only_when_it_is_listed_and_switched_on() {
+        let base = std::env::temp_dir().join(format!("transly-plug-on-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("data")).unwrap();
+        fs::write(base.join("data").join("System.json"), "{}").unwrap();
+        assert_eq!(plugin_enabled(&base.join("data"), "TerminaGender"), None);
+        fs::create_dir_all(base.join("js")).unwrap();
+        fs::write(base.join("js").join("plugins.js"), MV_PLUGINS).unwrap();
+        assert_eq!(plugin_enabled(&base.join("data"), "TerminaGender"), Some(false));
+        let on = "var $plugins =\n[\n{\"name\":\"TerminaGender\",\"status\":true,\"description\":\"\",\"parameters\":{}}\n];\n";
+        fs::write(base.join("js").join("plugins.js"), on).unwrap();
+        assert_eq!(plugin_enabled(&base.join("data"), "terminagender"), Some(true));
+        fs::write(base.join("js").join("plugins.js"), on.replace("true", "false")).unwrap();
+        assert_eq!(plugin_enabled(&base.join("data"), "TerminaGender"), Some(false));
         let _ = fs::remove_dir_all(&base);
     }
 

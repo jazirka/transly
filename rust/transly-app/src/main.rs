@@ -4104,17 +4104,24 @@ impl App {
         let Some(mut c) = self.build_win else { return };
         let mut open = true;
         let (mut go, mut close) = (false, false);
-        let preview = self.st.build_preview(&c);
+        let preview = self.st.build_preview_bg(&c);
+        if preview.is_none() {
+            // підрахунок іде у фоновому потоці: вікно не зупиняється, а за мить перемальовується з числами
+            ctx.request_repaint_after(std::time::Duration::from_millis(60));
+        }
         dlg("Збірка в гру").open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
             match &preview {
-                Ok((inc, skip, blocked)) => {
+                None => {
+                    stshell::hint(ui, "Рахую, що потрапить у гру…");
+                }
+                Some(Ok((inc, skip, blocked))) => {
                     let mut tiles = vec![(inc.to_string(), "потрапить у гру", accent_text()), (skip.to_string(), "лишиться мовою оригіналу", MUTE)];
                     if *blocked > 0 {
                         tiles.push((blocked.to_string(), "з них через помилки QA", WARN));
                     }
                     stshell::stat_tiles(ui, &tiles);
                 }
-                Err(e) => {
+                Some(Err(e)) => {
                     stshell::note(ui, "warn", BAD, e);
                 }
             }

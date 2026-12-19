@@ -243,6 +243,7 @@ struct QaCache {
 
 /// Підсумок збірки для діалогу: версія змін, параметри, результат (збирання на великому проєкті ≈0,6 с, тож рахується лише коли щось змінилось, а не щокадру).
 type BuildPrev = Option<(u64, [bool; 3], Result<(usize, usize, usize), String>)>;
+type PreviewJob = (u64, [bool; 3], std::sync::mpsc::Receiver<Result<(usize, usize, usize), String>>);
 /// Рядок правила QA для діалогу «Правила QA»: (id, назва, пояснення, рівень, рядків, виправних).
 pub type QaRuleRow = (String, String, String, String, usize, usize);
 
@@ -254,6 +255,8 @@ pub struct AppState {
     /// Чи має файл картинки гри (мініатюри в таблиці): рахується раз на файл.
     pics_files: std::cell::RefCell<std::collections::HashMap<usize, bool>>,
     build_prev: std::cell::RefCell<BuildPrev>,
+    /// Підрахунок для вікна збірки, що йде у фоновому потоці: (версія проєкту, параметри, канал результату).
+    build_prev_job: std::cell::RefCell<Option<PreviewJob>>,
     /// Тека даних гри, з якої справді прочитано файли при відкритті (туди ж пишеться збірка); `None` — не визначено
     data_dir: std::cell::RefCell<Option<PathBuf>>,
     qa_view_cache: std::cell::RefCell<Option<(u64, usize, Vec<QaRuleRow>)>>,
@@ -349,7 +352,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -4183,8 +4186,9 @@ impl AppState {
     /// Перемикачі роду гри: номери перемикачів `MALE_CLASS` і `FEMALE_CLASS` із `System.json` (за назвою). `None`, коли таких нема:
     /// тоді рід героя в запуску не ставиться.
     pub fn gender_switches(&self) -> Option<(u64, u64)> {
-        let files = self.game_files();
-        let names = files.iter().find(|f| f.name.rsplit('/').next() == Some("System.json"))?.json.get("switches")?.as_array()?.clone();
+        // лише `System.json`: цей виклик іде щокадру для кожного героя в списку, а розбір усіх файлів гри (`game_files`) — це секунди
+        let text = self.game_raw.iter().find(|(n, _)| n.rsplit('/').next() == Some("System.json")).map(|(_, t)| t)?;
+        let names = serde_json::from_str::<serde_json::Value>(text).ok()?.get("switches")?.as_array()?.clone();
         let find = |want: &str| names.iter().position(|n| n.as_str().is_some_and(|n| n.trim().eq_ignore_ascii_case(want))).map(|i| i as u64);
         Some((find("MALE_CLASS")?, find("FEMALE_CLASS")?))
     }
@@ -5176,6 +5180,7 @@ impl AppState {
         BuildChoice { only_approved: false, include_drafts: true, block_errors: self.settings_view().is_none_or(|v| v.block_errors) }
     }
 
+    #[cfg(test)]
     fn build_result(&self, c: &BuildChoice) -> Result<transly_core::build::BuildResult, String> {
         let p = self.project.as_ref().ok_or("Проєкт не відкрито")?;
         let opts = BuildOptions { only_approved: c.only_approved, include_drafts: c.include_drafts && !c.only_approved, block_errors: c.block_errors, qa: self.qa_options() };
@@ -5183,6 +5188,8 @@ impl AppState {
     }
 
     /// Скільки рядків потрапить у збірку з такими параметрами: (у грі, поза збіркою, заблоковано помилками QA). Нічого не пишеться.
+    /// Рахує на місці (для тестів); інтерфейс користується `build_preview_bg`.
+    #[cfg(test)]
     pub fn build_preview(&self, c: &BuildChoice) -> Result<(usize, usize, usize), String> {
         let key = [c.only_approved, c.include_drafts, c.block_errors];
         if let Some((rev, k, res)) = self.build_prev.borrow().as_ref() {
@@ -5193,6 +5200,46 @@ impl AppState {
         let res = self.build_result(c).map(|r| (r.included, r.skipped, r.blocked.len()));
         *self.build_prev.borrow_mut() = Some((self.rev, key, res.clone()));
         res
+    }
+
+    /// Те саме, що `build_preview`, але без зупинки інтерфейсу: підрахунок (це повна збірка в пам'яті) іде у фоновому потоці, а доки він
+    /// не скінчився, повертається `None` (вікно показує «Рахую…» і перемальовується). Готовий результат кешується до наступної правки.
+    pub fn build_preview_bg(&self, c: &BuildChoice) -> Option<Result<(usize, usize, usize), String>> {
+        let key = [c.only_approved, c.include_drafts, c.block_errors];
+        if let Some((rev, k, res)) = self.build_prev.borrow().as_ref() {
+            if *rev == self.rev && *k == key {
+                return Some(res.clone());
+            }
+        }
+        let mut job = self.build_prev_job.borrow_mut();
+        if let Some((rev, k, rx)) = job.as_ref() {
+            if *rev == self.rev && *k == key {
+                let res = match rx.try_recv() {
+                    Ok(res) => res,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("Не вдалося порахувати: потік підрахунку завершився з помилкою".to_string()),
+                };
+                *job = None;
+                *self.build_prev.borrow_mut() = Some((self.rev, key, res.clone()));
+                return Some(res);
+            }
+        }
+        let Some(p) = self.project.clone() else { return Some(Err("Проєкт не відкрито".into())) };
+        let views = self.views.clone();
+        let raw = self.game_raw.clone();
+        let qa = self.qa_options();
+        let (tolerance_pct, terms, line_limit, rules) = (qa.tolerance_pct, qa.terms, qa.line_limit, qa.rules);
+        let wrap = qa.wrap.map(|w| (w.settings, w.limit, w.disabled));
+        let (only_approved, include_drafts, block_errors) = (c.only_approved, c.include_drafts && !c.only_approved, c.block_errors);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let qa = transly_core::qa::QaOptions { tolerance_pct, terms, line_limit, wrap: wrap.map(|(settings, limit, disabled)| transly_core::wrap::WrapPlan { settings, limit, disabled, measure: None }), rules };
+            let opts = BuildOptions { only_approved, include_drafts, block_errors, qa };
+            let res = build(&game_files_of(&raw), &views, &p, &opts);
+            let _ = tx.send(Ok((res.included, res.skipped, res.blocked.len())));
+        });
+        *job = Some((self.rev, key, rx));
+        None
     }
 
     /// Тека, куди пишеться збірка й звідки повертаються оригінали: справжня тека даних гри (`data` чи `www/data`, якщо обрано
@@ -6255,6 +6302,107 @@ menu.quit=Quit game
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Вимірювання на великій синтетичній грі: `cargo test -p transly-app --release freeze_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn freeze_probe() {
+        use std::time::Instant;
+        let base = std::env::temp_dir().join(format!("transly-app-probe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G","switches":["","MALE_CLASS","FEMALE_CLASS"]}"#).unwrap();
+        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Levi","nickname":"","profile":"","note":""},{"id":2,"name":"Marina","nickname":"","profile":"","note":""}]"#).unwrap();
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        for m in 1..=60 {
+            let mut events = Vec::new();
+            for e in 1..=60 {
+                let mut list = Vec::new();
+                for l in 0..28 {
+                    list.push(cmd(101, r#""",0,0,2,"Anna""#));
+                    list.push(cmd(401, &format!(r#""Line {m} {e} {l}: some words to translate here, and a few more words""#)));
+                }
+                list.push(cmd(0, ""));
+                events.push(format!(r#"{{"id":{e},"name":"EV{e}","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{}],"trigger":0}}]}}"#, list.join(",")));
+            }
+            std::fs::write(data.join(format!("Map{m:03}.json")), format!(r#"{{"displayName":"M{m}","events":[null,{}]}}"#, events.join(","))).unwrap();
+        }
+        let t = Instant::now();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let total: usize = (0..s.file_names().len()).map(|f| s.row_count(f)).sum();
+        println!("відкрито: {total} рядків за {:.2} с", t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        let n = s.game_files().len();
+        println!("game_files() ({n} файлів): {:.3} с на ОДИН виклик", t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        let g = s.gender_switches();
+        println!("gender_switches() = {g:?}: {:.4} с на ОДИН виклик", t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        for _ in 0..100 {
+            let _ = (s.actors(), s.play_hero(), s.gender_switches(), s.hero_female(1));
+        }
+        println!("100 «кадрів» списку героїв (actors + play_hero + gender_switches): {:.3} с", t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        let _ = s.build_preview_bg(&s.build_defaults());
+        println!("build_preview_bg, перший виклик (запуск потоку): {:.4} с", t.elapsed().as_secs_f32());
+        // переклади в 6000 рядках: збірка (QA, перенесення рядків) працює саме з перекладеними
+        let t = Instant::now();
+        for f in 0..s.file_names().len().min(8) {
+            for r in 0..s.row_count(f).min(750) {
+                if !s.source_of(f, r).is_empty() {
+                    s.edit(f, r, "Якийсь переклад тексту, ще кілька слів для довжини");
+                }
+            }
+        }
+        println!("переклади в рядках внесено за {:.2} с", t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        let r = s.build_preview(&s.build_defaults());
+        println!("build_preview (перший виклик, на потоці інтерфейсу) = {r:?}: {:.2} с", t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        let _ = s.build_preview(&s.build_defaults());
+        println!("build_preview (повторний, з кешу): {:.4} с", t.elapsed().as_secs_f32());
+        // обличчя героя на тлі відкритої мапи: кожен кадр pics_of по черзі для героя й для поточного рядка
+        let fa = s.file_names().iter().position(|n| n == "Actors.json").unwrap();
+        let fm = s.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        let (ra, _) = s.actor_row(1).unwrap();
+        let _ = ra;
+        let t = Instant::now();
+        for _ in 0..3 {
+            let (fi, ri) = s.actor_row(1).unwrap();
+            let _ = s.pics_of(fi, ri);
+            let _ = s.pics_of(fm, 1);
+        }
+        println!("3 «кадри» pics_of (герой + поточний рядок мапи): {:.2} с", t.elapsed().as_secs_f32());
+        let _ = fa;
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Підрахунок для вікна збірки не зупиняє інтерфейс: спершу `None`, потім ті самі числа, що дає звичайний підрахунок.
+    #[test]
+    fn the_build_preview_is_counted_in_the_background() {
+        let base = std::env::temp_dir().join(format!("transly-app-prevbg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        s.edit(0, 0, "Герой");
+        let c = s.build_defaults();
+        let want = s.build_preview(&c).unwrap();
+        s.rev += 1; // кеш старий: рахується заново
+        let mut got = None;
+        for _ in 0..1000 {
+            if let Some(r) = s.build_preview_bg(&c) {
+                got = Some(r);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(got.expect("порахувало").unwrap(), want);
+        assert!(s.build_preview_bg(&c).is_some(), "тепер із кешу одразу");
         let _ = std::fs::remove_dir_all(&base);
     }
 

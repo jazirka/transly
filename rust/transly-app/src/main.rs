@@ -9466,7 +9466,11 @@ mod ui_tests {
         h.run_steps(4);
         let text = "«Задля того я тут. Аби пояснити ситуацію, у якій ти зараз опинився. Аби розповісти про ту неабияку нагоду, котра підвертається раз у житті, і котра сама потрапила тобі до рук»";
         let g = h.state().st.glyphs().expect("ширини є");
-        for (name, t) in [("як є", text.to_string()), ("з ручним розривом після «неабияку»", text.replace("неабияку нагоду", "неабияку\nнагоду"))] {
+        for (name, hy) in [("лише коли треба", transly_core::wrapconfig::HyphenMode::Needed), ("коли краще заповнює", transly_core::wrapconfig::HyphenMode::Fill), ("не переносити", transly_core::wrapconfig::HyphenMode::Off)] {
+            let mut w = h.state().st.wrap_settings();
+            w.hyphen = hy;
+            h.state_mut().st.set_wrap_settings(&w);
+            let t = text.to_string();
             let (out, n) = h.state().st.wrap_preview(&t, false);
             println!("--- {name}: {n} рядків (вікно 780 px)");
             for l in out.split('\n') {

@@ -4787,6 +4787,10 @@ impl AppState {
         if raw.and_then(|r| r.get("unit")).is_none() {
             w.unit = transly_core::wrapconfig::WrapUnit::Px;
         }
+        // перенос слів по складах («ве-лики») за потреби щільно заповнювати рядок: без явного вибору в проєкті слова переносяться, коли це краще заповнює рядок
+        if raw.and_then(|r| r.get("hyphen")).is_none() {
+            w.hyphen = transly_core::wrapconfig::HyphenMode::Fill;
+        }
         w
     }
 
@@ -6649,6 +6653,30 @@ menu.quit=Quit game
         w.unit = transly_core::wrapconfig::WrapUnit::Chars;
         s.set_wrap_settings(&w);
         assert_eq!(s.wrap_preview(text.trim(), false).1, by_chars);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Без явного вибору в проєкті слова переносяться по складах («пі-дверта-ється»), а рядок міряється в пікселях.
+    #[test]
+    fn words_are_hyphenated_by_default_when_the_project_does_not_choose() {
+        let base = std::env::temp_dir().join(format!("transly-app-hyph-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let w = s.wrap_settings();
+        assert_eq!(w.hyphen, transly_core::wrapconfig::HyphenMode::Fill);
+        assert_eq!(w.unit, transly_core::wrapconfig::WrapUnit::Px);
+        // 10 px на літеру: вікно 780 px = 78 знаків; слово, що не влізло, розривається дефісом
+        s.set_glyphs((None, 28, true), std::sync::Arc::new(transly_core::wrap::GlyphWidths::new(28.0, Default::default(), 10.0)));
+        let text = format!("{} підвертається раз у житті", "слово ".repeat(11).trim_end());
+        let (out, _) = s.wrap_preview(&text, false);
+        assert!(out.lines().next().unwrap().ends_with('-'), "{out}");
+        // явний вибір «не переносити» повагано
+        let mut w = s.wrap_settings();
+        w.hyphen = transly_core::wrapconfig::HyphenMode::Off;
+        s.set_wrap_settings(&w);
+        assert!(!s.wrap_preview(&text, false).0.contains('-'));
         let _ = std::fs::remove_dir_all(&base);
     }
 

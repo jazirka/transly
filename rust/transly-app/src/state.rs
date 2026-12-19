@@ -6461,6 +6461,7 @@ menu.quit=Quit game
 
     /// Є форми за родом, а плагіна роду в `plugins.js` нема (чи він вимкнений): запуск каже про це, інакше в грі видно сирі «[а|б]».
     #[test]
+    #[cfg(unix)]
     fn a_launch_warns_when_gender_forms_have_no_gender_plugin() {
         use std::os::unix::fs::PermissionsExt;
         let base = std::env::temp_dir().join(format!("transly-app-gender-warn-{}", std::process::id()));

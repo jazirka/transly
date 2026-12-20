@@ -101,6 +101,11 @@ pub fn hyphen_points(word: &str, min_left: usize, min_right: usize) -> Vec<usize
             out.insert(if d1 != 's' && d2 != 's' && d1 != d2 { c1.1 } else { c1.0 });
         }
     }
+    // постфікс «-ся» після приголосного відокремлюється цілим: жеш-ся, а не же-шся (спро-мо-жеш-ся); «-ться» лишається з «ть»
+    if n >= 5 && at(n as isize - 2) == 'с' && at(n as isize - 1) == 'я' && !is_v(n as isize - 3) && !is_apos(n as isize - 3) && at(n as isize - 3) != 'ь' && vowels.len() >= 2 {
+        out.remove(&(n as isize - 3));
+        out.insert(n as isize - 2);
+    }
     // розрив не може лишити апостроф чи «ь» на початку наступного рядка
     out.into_iter().filter(|&j| j >= min_left as isize && n as isize - j >= min_right as isize && !is_apos(j) && at(j) != 'ь').map(|j| j as usize).collect()
 }

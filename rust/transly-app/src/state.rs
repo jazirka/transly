@@ -245,8 +245,8 @@ struct QaCache {
 
 /// Підсумок збірки для діалогу: версія змін, параметри, результат (збирання на великому проєкті ≈0,6 с, тож рахується лише коли щось змінилось, а не щокадру).
 type BuildPrev = Option<(u64, [bool; 3], Result<(usize, usize, usize), String>)>;
-/// Гілки команд сцени: (файл, ключ списку команд, шляхи кожної команди).
-type BranchCache = (usize, String, std::rc::Rc<Vec<Vec<transly_core::scenebranch::BranchStep>>>);
+/// Гілки команд сцен файлу: (файл, ключ списку команд → шляхи кожної команди). Рахується один раз на файл, а не на сцену.
+type BranchCache = (usize, std::collections::HashMap<String, std::rc::Rc<Vec<Vec<transly_core::scenebranch::BranchStep>>>>);
 /// Шрифти гри для «Як у грі»: головний, добір для літер без нього (назва файлу, байти) і чи системний із засічками першим.
 pub type GameFontStack = (Option<Vec<u8>>, Vec<(String, std::sync::Arc<Vec<u8>>)>, bool);
 /// Чим виміряно знімок ширин літер: тека гри, розмір шрифту вікна, чи є власний шрифт гри.
@@ -320,6 +320,8 @@ pub struct AppState {
     /// Довідкові мови, закріплені під оригіналом у «Редагуванні» (решта — лише за наведенням на чип мови)
     ref_pinned: std::collections::BTreeSet<String>,
     scene_cache: std::cell::RefCell<(usize, Option<transly_core::scene::SceneIndex>)>,
+    /// Ключ рядка → його номер у файлі, для файлу `scene_cache`: сцена знаходить свої рядки без проходу по всьому файлу.
+    scene_pos: std::cell::RefCell<std::rc::Rc<std::collections::HashMap<String, usize>>>,
     undo: transly_core::undostack::UndoStack,
     pub host: PluginHost,
     pub sync_state: FilesState,
@@ -366,7 +368,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -1257,6 +1259,7 @@ impl AppState {
         self.file = cur.and_then(|n| self.views.iter().position(|v| v.name == n)).or(if self.views.is_empty() { None } else { Some(0) });
         self.row = None;
         *self.scene_cache.borrow_mut() = (usize::MAX, None);
+        *self.branch_cache.borrow_mut() = None;
         *self.names_cache.borrow_mut() = None;
         self.pics_files.borrow_mut().clear();
         *self.db_cache.borrow_mut() = None;
@@ -1347,6 +1350,7 @@ impl AppState {
         // гра могла оновитися: переклади зіставляються з новими рядками за текстом оригіналу (ключі зсуваються)
         self.last_note = format!("{auto_note}{unreadable}");
         *self.scene_cache.borrow_mut() = (usize::MAX, None);
+        *self.branch_cache.borrow_mut() = None;
         *self.names_cache.borrow_mut() = None;
         self.pics_files.borrow_mut().clear();
         *self.auto_limit.borrow_mut() = None;
@@ -4149,32 +4153,52 @@ impl AppState {
         format!("Додано термінів: {added}, уже є: {}, з іншим перекладом (не змінено): {}, пропущено рядків: {}", plan.same.len(), plan.differ.len(), table.skipped)
     }
 
-    /// Гілки (вибори й умови) команд списку `list_key` у файлі `f`: розбір файлу гри лише раз на сцену.
+    /// Гілки (вибори й умови) команд списку `list_key` у файлі `f`. Файл гри розбирається один раз: одразу для всіх сцен файлу.
     fn branch_paths(&self, f: usize, list_key: &str) -> Option<std::rc::Rc<Vec<Vec<transly_core::scenebranch::BranchStep>>>> {
-        if let Some((cf, ck, paths)) = self.branch_cache.borrow().as_ref() {
-            if *cf == f && ck == list_key {
-                return Some(paths.clone());
+        if let Some((cf, map)) = self.branch_cache.borrow().as_ref() {
+            if *cf == f {
+                return map.get(list_key).cloned();
             }
         }
-        let name = &self.views.get(f)?.name;
-        let text = &self.game_raw.iter().find(|(n, _)| n == name)?.1;
-        let root: serde_json::Value = serde_json::from_str(text).ok()?;
-        let paths = std::rc::Rc::new(transly_core::scenebranch::command_paths(transly_core::scenebranch::find_list(&root, list_key)?));
-        *self.branch_cache.borrow_mut() = Some((f, list_key.to_string(), paths.clone()));
-        Some(paths)
+        let mut map = std::collections::HashMap::new();
+        let v = self.views.get(f)?;
+        if let Some(root) = self.game_raw.iter().find(|(n, _)| *n == v.name).and_then(|(_, text)| serde_json::from_str::<serde_json::Value>(text).ok()) {
+            for u in &v.units {
+                let Some((lk, _)) = transly_core::scene::unit_command(&u.key) else { continue };
+                if map.contains_key(&lk) {
+                    continue;
+                }
+                if let Some(list) = transly_core::scenebranch::find_list(&root, &lk) {
+                    map.insert(lk, std::rc::Rc::new(transly_core::scenebranch::command_paths(list)));
+                }
+            }
+        }
+        // розібрати не вдалося (чи сцен нема): порожній кеш теж кеш, інакше файл розбирався б у кожному кадрі
+        let got = map.get(list_key).cloned();
+        *self.branch_cache.borrow_mut() = Some((f, map));
+        got
+    }
+
+    /// Індекс сцен і позицій рядків файлу `f` (будується раз на файл).
+    fn ensure_scene_cache(&self, f: usize) {
+        if self.scene_cache.borrow().0 == f {
+            return;
+        }
+        let Some(v) = self.views.get(f) else { return };
+        *self.scene_pos.borrow_mut() = std::rc::Rc::new(v.units.iter().enumerate().map(|(i, u)| (u.key.clone(), i)).collect());
+        *self.scene_cache.borrow_mut() = (f, transly_core::scene::build_scene_index(&v.units));
     }
 
     /// Сцена вибраного рядка: назва, рядки в порядку гри (з перекладами) і перші рядки сусідніх сцен.
     pub fn scene_view(&self, f: usize, r: usize) -> Option<SceneView> {
-        let v = self.views.get(f)?;
+        self.views.get(f)?;
         let key = self.unit(f, r)?.key.clone();
-        if self.scene_cache.borrow().0 != f {
-            *self.scene_cache.borrow_mut() = (f, transly_core::scene::build_scene_index(&v.units));
-        }
+        self.ensure_scene_cache(f);
         let cache = self.scene_cache.borrow();
         let idx = cache.1.as_ref()?;
         let sc = transly_core::scene::scene_at(Some(idx), &key)?;
-        let at_key = |u: &Unit| v.units.iter().position(|x| x.key == u.key);
+        let pos = self.scene_pos.borrow().clone();
+        let at_key = |u: &Unit| pos.get(u.key.as_str()).copied();
         let lines = sc
             .units
             .iter()
@@ -5119,21 +5143,21 @@ impl AppState {
     /// Сцени файлу: (назва, перший рядок, скільки рядків).
     /// Чи є у файлі сцени (кнопка «Сцени файлу» й картка показуються лише тоді).
     pub fn has_scenes(&self, f: usize) -> bool {
-        let Some(v) = self.views.get(f) else { return false };
-        if self.scene_cache.borrow().0 != f {
-            *self.scene_cache.borrow_mut() = (f, transly_core::scene::build_scene_index(&v.units));
+        if self.views.get(f).is_none() {
+            return false;
         }
+        self.ensure_scene_cache(f);
         self.scene_cache.borrow().1.as_ref().is_some_and(|i| !i.scenes.is_empty())
     }
 
     pub fn scenes_list(&self, f: usize) -> Vec<(String, usize, usize)> {
-        let Some(v) = self.views.get(f) else { return vec![] };
-        if self.scene_cache.borrow().0 != f {
-            *self.scene_cache.borrow_mut() = (f, transly_core::scene::build_scene_index(&v.units));
+        if self.views.get(f).is_none() {
+            return vec![];
         }
+        self.ensure_scene_cache(f);
         let cache = self.scene_cache.borrow();
         let Some(idx) = cache.1.as_ref() else { return vec![] };
-        let pos: std::collections::HashMap<&str, usize> = v.units.iter().enumerate().map(|(i, u)| (u.key.as_str(), i)).collect();
+        let pos = self.scene_pos.borrow().clone();
         idx.scenes.iter().map(|sc| (transly_core::scene::scene_title(sc), sc.units.first().and_then(|u| pos.get(u.key.as_str()).copied()).unwrap_or(0), sc.units.len())).collect()
     }
 
@@ -6575,6 +6599,79 @@ menu.quit=Quit game
         }
         println!("3 «кадри» pics_of (герой + поточний рядок мапи): {:.2} с", t.elapsed().as_secs_f32());
         let _ = fa;
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Вимірювання режиму «Сцена» на великому файлі: `cargo test -p transly-app --release scene_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn scene_probe() {
+        use std::time::Instant;
+        let base = std::env::temp_dir().join(format!("transly-app-sceneprobe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        for (name, events, lines) in [("Map001", 400usize, 60usize), ("Map002", 12, 40)] {
+            let mut evs = Vec::new();
+            for e in 1..=events {
+                let mut list = Vec::new();
+                for l in 0..lines {
+                    list.push(cmd(101, r#""",0,0,2,"Anna""#));
+                    list.push(cmd(401, &format!(r#""Line {e} {l}: some words to translate here, and a few more""#)));
+                    if l % 7 == 0 {
+                        list.push(cmd(102, r#"["Yes","No"],1,0,2,0"#));
+                        list.push(r#"{"code":402,"indent":0,"parameters":[0,"Yes"]}"#.to_string());
+                        list.push(cmd(401, &format!(r#""Answer {e} {l}""#)));
+                        list.push(r#"{"code":404,"indent":0,"parameters":[]}"#.to_string());
+                    }
+                }
+                list.push(cmd(0, ""));
+                evs.push(format!(r#"{{"id":{e},"name":"EV{e}","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{}],"trigger":0}}]}}"#, list.join(",")));
+            }
+            std::fs::write(data.join(format!("{name}.json")), format!(r#"{{"displayName":"M","events":[null,{}]}}"#, evs.join(","))).unwrap();
+        }
+        let t = Instant::now();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        println!("відкрито за {:.2} с", t.elapsed().as_secs_f32());
+        let f = s.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        let n = s.row_count(f);
+        println!("Map001: {n} рядків");
+        let t = Instant::now();
+        println!("has_scenes (перший, будує індекс) = {}: {:.3} с", s.has_scenes(f), t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        for _ in 0..20 {
+            let _ = s.has_scenes(f);
+        }
+        println!("has_scenes ×20 (кеш): {:.4} с", t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        let list = s.scenes_list(f);
+        println!("scenes_list: {} сцен, {:.3} с", list.len(), t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        for _ in 0..5 {
+            let _ = s.scenes_list(f);
+        }
+        println!("scenes_list ×5: {:.3} с (один кадр списку сцен)", t.elapsed().as_secs_f32());
+        for r in [0usize, n / 2, n - 1] {
+            let t = Instant::now();
+            let v = s.scene_view(f, r);
+            println!("scene_view(рядок {r}) перший: {} рядків сцени, {:.3} с", v.as_ref().map_or(0, |v| v.lines.len()), t.elapsed().as_secs_f32());
+            let t = Instant::now();
+            for _ in 0..10 {
+                let _ = s.scene_view(f, r);
+            }
+            println!("scene_view ×10 (як 10 кадрів): {:.3} с → {:.1} мс на кадр", t.elapsed().as_secs_f32(), t.elapsed().as_secs_f32() * 100.0);
+        }
+        // перемикання між двома файлами скидає кеш індексу сцен
+        let f2 = s.file_names().iter().position(|n| n == "Map002.json").unwrap();
+        let t = Instant::now();
+        for _ in 0..4 {
+            let _ = s.has_scenes(f);
+            let _ = s.has_scenes(f2);
+        }
+        println!("8 перемикань Map001↔Map002 (has_scenes): {:.3} с", t.elapsed().as_secs_f32());
         let _ = std::fs::remove_dir_all(&base);
     }
 

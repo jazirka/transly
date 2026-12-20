@@ -2334,9 +2334,6 @@ impl App {
                         }
                         self.message = format!("Сцену вичитано: {ok} реплік{}", if bad > 0 { format!(", {bad} не пройшли перевірку") } else { String::new() });
                     }
-                    if self.scene_run_button(ui) {
-                        self.run_from(f, r);
-                    }
                 });
                 ui.add_space(10.0);
                 ui.painter().hline(ui.available_rect_before_wrap().x_range(), ui.cursor().top(), Stroke::new(1.0_f32, LINE));
@@ -3769,58 +3766,6 @@ impl App {
         self.pic_texture(ctx, &pic)
     }
 
-    /// Ширина кнопки «Запустити» (з вибором персонажа, коли в базі є герої): потрібна, щоб відвести їй місце в заголовках.
-    pub(crate) fn run_button_width(&self, ui: &egui::Ui) -> f32 {
-        let w_main = ui.painter().layout_no_wrap("Запустити".to_string(), ip(13.0), TEXT).size().x + 24.0;
-        let actors = self.st.actors();
-        if actors.is_empty() {
-            return w_main;
-        }
-        let name = self.st.play_hero().and_then(|h| actors.iter().find(|(id, _)| *id == h.actor).map(|(_, n)| n.clone())).unwrap_or_else(|| "Як у грі".into());
-        w_main + 10.0 + 22.0 + 6.0 + ui.painter().layout_no_wrap(name, ip(13.0), TEXT).size().x + 6.0 + 12.0 + 8.0
-    }
-
-    /// «Запустити» з вибором персонажа поруч (розкривна кнопка) у власному ряду: основна частина запускає (повертає `true`), права відкриває список.
-    fn scene_run_button(&mut self, ui: &mut egui::Ui) -> bool {
-        let w = self.run_button_width(ui);
-        let (rect, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
-        self.paint_run_button(ui, rect)
-    }
-
-    /// Кнопка «Запустити» з вибором персонажа в заданому прямокутнику (висота 28, ширина з `run_button_width`). Без героїв у базі лишається проста кнопка.
-    pub(crate) fn paint_run_button(&mut self, ui: &mut egui::Ui, rect: Rect) -> bool {
-        let label = "Запустити";
-        let actors = self.st.actors();
-        if actors.is_empty() {
-            return ui.put(rect, egui::Button::new(label).min_size(vec2(rect.width(), 28.0))).clicked();
-        }
-        let hero = self.st.play_hero();
-        let hero_name = hero.and_then(|h| actors.iter().find(|(id, _)| *id == h.actor).map(|(_, n)| n.clone()));
-        let g_main = ui.painter().layout_no_wrap(label.to_string(), ip(13.0), TEXT);
-        let g_hero = ui.painter().layout_no_wrap(hero_name.clone().unwrap_or_else(|| "Як у грі".into()), ip(13.0), if hero.is_some() { TEXT } else { MUTE });
-        let w_main = g_main.size().x + 24.0;
-        let main_r = Rect::from_min_size(rect.min, vec2(w_main, rect.height()));
-        let hero_r = Rect::from_min_max(pos2(main_r.right(), rect.top()), rect.max);
-        let main = ui.interact(main_r, ui.id().with(("run-main", rect.min.x as i32)), Sense::click());
-        let pick = ui.interact(hero_r, ui.id().with(("run-hero", rect.min.x as i32)), Sense::click());
-        main.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-        pick.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Персонаж: {}", hero_name.clone().unwrap_or_else(|| "як у грі".into()))));
-        let stroke = Stroke::new(1.0_f32, LINE);
-        ui.painter().rect(main_r, CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }, if main.hovered() { BTN_HOVER } else { BTN }, stroke, StrokeKind::Inside);
-        ui.painter().rect(hero_r, CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 }, if pick.hovered() { BTN_HOVER } else { BTN }, stroke, StrokeKind::Inside);
-        ui.painter().galley(pos2(main_r.left() + 12.0, main_r.center().y - g_main.size().y / 2.0), g_main, TEXT);
-        if let Some(h) = hero {
-            self.paint_hero_avatar(ui, Rect::from_center_size(pos2(hero_r.left() + 10.0 + 11.0, hero_r.center().y), vec2(20.0, 20.0)), h.actor, hero_name.as_deref().unwrap_or(""));
-        } else {
-            icons::paint(ui, Rect::from_center_size(pos2(hero_r.left() + 10.0 + 11.0, hero_r.center().y), vec2(14.0, 14.0)), "flag", MUTE);
-        }
-        ui.painter().galley(pos2(hero_r.left() + 10.0 + 22.0 + 6.0, hero_r.center().y - g_hero.size().y / 2.0), g_hero.clone(), if hero.is_some() { TEXT } else { MUTE });
-        icons::paint(ui, Rect::from_center_size(pos2(hero_r.right() - 14.0, hero_r.center().y), vec2(10.0, 10.0)), "caret", MUTE);
-        let pick_resp = pick.on_hover_text("Персонаж, за якого починається гра");
-        pop_left_keep(ui, &pick_resp, "hero-pop", 300.0, |ui| self.hero_menu(ui, &actors));
-        main.on_hover_text("Запустити гру з цього місця").clicked()
-    }
-
     /// Кругла мітка героя: його обличчя, а коли обличчя нема, перша літера на тлі за номером героя.
     fn paint_hero_avatar(&mut self, ui: &egui::Ui, rect: Rect, id: u64, name: &str) {
         let r = CornerRadius::same((rect.width() / 2.0) as u8);
@@ -4140,13 +4085,10 @@ impl App {
                 // примітка QA рядка: той самий знак «!», що в списку й під полем (червоний — помилка, жовтий — порада)
                 let qa_mark = self.st.file_bad_rows(f).get(&r).copied();
                 let pr = Rect::from_min_max(pos2(cr.right() - (lg.size().x + 36.0 + if qa_mark.is_some() { 22.0 } else { 0.0 }), cr.top()), cr.right_bottom());
-                // «Запустити» (з вибором персонажа) стоїть ліворуч від стану: гру можна запустити з будь-якого рядка
-                let run_w = self.run_button_width(ui);
-                let run_r = Rect::from_min_size(pos2(pr.left() - 10.0 - run_w, cr.center().y - 14.0), vec2(run_w, 28.0));
                 // шлях і тип рядка стискаються, щоб не налізти на позначку стану праворуч (раніше довгий оригінал заходив під неї)
                 let kind = self.st.kind_label(f, r);
                 let kind_w = if kind.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(kind.to_string(), ip(12.5), MUTE).size().x + 24.0 };
-                let room = (run_r.left() - cr.left() - 14.0 - kind_w).max(40.0);
+                let room = (pr.left() - cr.left() - 24.0 - kind_w).max(40.0);
                 // оригінал у заголовку не повторюємо: він одразу під ним у великому полі
                 let crumb = format!("{name} › {}", short_key(&self.st.key_of(f, r)));
                 let g = ui.painter().layout_no_wrap(fit_font(ui, &crumb, room, mp(12.5)), mp(12.5), MUTE);
@@ -4162,9 +4104,6 @@ impl App {
                 ui.painter().galley(pos2(pr.left() + 27.0, pr.center().y - lg.size().y / 2.0), lg, MUTE);
                 if let Some(bad) = qa_mark {
                     paint_qa_mark(ui, pos2(pr.left() + 27.0 + lw + 12.0, pr.center().y), bad);
-                }
-                if self.paint_run_button(ui, run_r) {
-                    self.run_from(f, r);
                 }
                 ui.add_space(16.0);
                 // картинки рядка: стовпчик справа від оригіналу й поля перекладу; поля вужчають на його ширину

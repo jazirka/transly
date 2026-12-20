@@ -665,6 +665,32 @@ fn pill(ui: &mut egui::Ui, avatar: Option<&str>, icon: Option<&str>, text: &str,
     resp
 }
 
+/// Єдина кнопка «запустити вибране»: ліворуч зелений ▶ з назвою вибраного (клік запускає), праворуч стрілка (клік розкриває список вибору).
+/// Повертає (чи запускати, відповідь для списку: прямокутник на всю кнопку, клік зі стрілки).
+fn run_split(ui: &mut egui::Ui, name: &str) -> (bool, egui::Response) {
+    let g = ui.painter().layout_no_wrap(name.to_string(), FontId::proportional(crate::theme::snap(13.0)), TEXT);
+    let (w_main, w_caret) = (8.0 + 16.0 + 7.0 + g.size().x + 10.0, 26.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(w_main + w_caret, 28.0), Sense::hover());
+    let enabled = ui.is_enabled();
+    let main_r = Rect::from_min_size(rect.min, vec2(w_main, rect.height()));
+    let caret_r = Rect::from_min_max(pos2(main_r.right(), rect.top()), rect.max);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let main = ui.interact(main_r, ui.id().with("run-split-main"), sense);
+    let caret = ui.interact(caret_r, ui.id().with("run-split-caret"), sense);
+    main.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, "Запустити (виконати вибране зліва)"));
+    caret.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
+    let base = |r: Rect, hovered: bool| over_ground_at(r.center(), if hovered && enabled { 0.14 } else { 0.07 });
+    ui.painter().rect_filled(main_r, CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }, base(main_r, main.hovered()));
+    ui.painter().rect_filled(caret_r, CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 }, base(caret_r, caret.hovered()));
+    ui.painter().vline(caret_r.left(), rect.top() + 6.0..=rect.bottom() - 6.0, Stroke::new(1.0_f32, LINE));
+    icons::paint(ui, Rect::from_center_size(pos2(main_r.left() + 8.0 + 8.0, main_r.center().y), vec2(16.0, 16.0)), "play", if enabled { OK } else { DIM });
+    ui.painter().galley(pos2(main_r.left() + 8.0 + 16.0 + 7.0, main_r.center().y - g.size().y / 2.0), g, if enabled { TEXT } else { DIM });
+    icons::paint(ui, Rect::from_center_size(caret_r.center(), vec2(10.0, 10.0)), "caret", MUTE);
+    let main = main.on_hover_text("Запустити вибране: збірку чи гру з поточного рядка");
+    let caret = caret.on_hover_text("Що запускати, персонаж, налаштування збірки").with_new_rect(rect);
+    (main.clicked(), caret)
+}
+
 /// «Робоче вікно» (`html[data-pane]` у вебі): остання панель, куди клацнули. Вибране в ньому — кольору теми, в інших — сіре.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pane {
@@ -1890,13 +1916,14 @@ impl App {
                             self.update_download();
                         }
                     }
+                    // запуск і вибір, що саме запускати, — один елемент: ліва частина (▶ і назва) запускає вибране, права (стрілка) розкриває список
                     ui.add_enabled_ui(can, |ui| {
-                        if icons::button(ui, "play", "Запустити (виконати вибране зліва)", false, OK).clicked() {
+                        let name = ["Збірка (файл)", "Збірка (гра)", "Поточна сцена"][self.run_cfg];
+                        let (go, menu) = run_split(ui, name);
+                        if go {
                             self.run_selected();
                         }
-                        let (name, ic) = [("Збірка (файл)", "file"), ("Збірка (гра)", "game"), ("Поточна сцена", "flag")][self.run_cfg];
-                        let resp = pill(ui, None, Some(ic), name, true, false);
-                        pop_left_keep(ui, &resp, "cfgpop", 290.0, |ui| self.cfg_menu(ui));
+                        pop_left_keep(ui, &menu, "cfgpop", 290.0, |ui| self.cfg_menu(ui));
                     });
                     if can {
                         let p = self.st.progress();
@@ -8822,14 +8849,20 @@ mod ui_tests {
         h.run();
         h.run();
         assert!(h.state().st.play_hero().is_none());
-        h.get_by_label("Запустити");
-        h.get_by_label("Персонаж: як у грі").click();
+        // запуск і збірка — одна кнопка угорі: стрілка розкриває список, у ньому «Персонаж» розкриває героїв бази
+        h.get_by_label("Запустити (виконати вибране зліва)");
+        h.get_by_label("Збірка (файл)").click();
+        h.run();
+        h.run();
+        h.get_by_label("Персонаж: Як у грі").click();
         h.run();
         h.get_by_label("Mage").click();
         h.run();
         h.run();
         assert_eq!(h.state().st.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: true }));
-        h.get_by_label("Персонаж: Mage").click();
+        // вибір героя закриває список; відкриваємо знову: список героїв лишається розкритим
+        h.get_by_label("Збірка (файл)").click();
+        h.run();
         h.run();
         h.get_by_label("З групою").click();
         h.run();

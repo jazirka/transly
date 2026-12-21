@@ -8831,6 +8831,103 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Скільки коштує один кадр інтерфейсу на великому проєкті в кожному режимі:
+    /// `cargo test -p transly-app --release frame_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn frame_probe() {
+        use std::time::Instant;
+        let data = game("frameprobe");
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let write_map = |name: &str, events: usize, lines: usize| {
+            let mut evs = Vec::new();
+            for e in 1..=events {
+                let mut list = Vec::new();
+                for l in 0..lines {
+                    list.push(cmd(101, r#""Actor1",0,0,2,"Анна""#));
+                    list.push(cmd(401, &format!(r#""Line {e} {l}: some words to translate here, and a few more words to make it long enough to wrap""#)));
+                    if l % 9 == 0 {
+                        list.push(cmd(102, r#"["Yes","No"],1,0,2,0"#));
+                        list.push(r#"{"code":402,"indent":0,"parameters":[0,"Yes"]}"#.to_string());
+                        list.push(cmd(401, &format!(r#""Answer {e} {l}""#)));
+                        list.push(r#"{"code":404,"indent":0,"parameters":[]}"#.to_string());
+                    }
+                }
+                list.push(cmd(0, ""));
+                evs.push(format!(r#"{{"id":{e},"name":"EV{e}","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{}],"trigger":0}}]}}"#, list.join(",")));
+            }
+            std::fs::write(data.join(name), format!(r#"{{"displayName":"M","events":[null,{}]}}"#, evs.join(","))).unwrap();
+        };
+        write_map("Map001.json", 400, 60);
+        for m in 2..=40 {
+            write_map(&format!("Map{m:03}.json"), 20, 60);
+        }
+        let t = Instant::now();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        println!("відкрито за {:.2} с", t.elapsed().as_secs_f32());
+        let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        let total: usize = (0..app.st.file_names().len()).map(|i| app.st.row_count(i)).sum();
+        println!("усього рядків: {total}, у Map001: {}", app.st.row_count(f));
+        app.st.file = Some(f);
+        // частина рядків перекладена
+        for r in (0..app.st.row_count(f)).step_by(3).take(4000) {
+            if !app.st.source_of(f, r).is_empty() {
+                app.st.edit(f, r, "Якийсь переклад тексту, ще кілька слів, щоб рядок був довгим і переносився у вікні гри");
+            }
+        }
+        let mid = app.st.row_count(f) / 2;
+        app.st.row = Some(mid);
+        let t = Instant::now();
+        let bad = app.st.file_bad_rows(f).len();
+        println!("перша повна перевірка QA файлу ({bad} рядків з примітками): {:.3} с (на потоці інтерфейсу)", t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        let n_ghost = (0..app.st.row_count(f)).filter(|r| app.st.target_of(f, *r).is_empty()).take(30).map(|r| app.st.ghost_of(f, r).is_some() as usize).sum::<usize>();
+        println!("30 примар порожніх рядків (знайдено {n_ghost}): {:.3} с", t.elapsed().as_secs_f32());
+        let t = Instant::now();
+        let mut h = harness(app);
+        h.step();
+        println!("перший кадр (Таблиця): {:.3} с", t.elapsed().as_secs_f32());
+        let measure = |h: &mut Harness<'static, App>, what: &str| {
+            for _ in 0..3 {
+                h.step();
+            }
+            let t = Instant::now();
+            for _ in 0..30 {
+                h.step();
+            }
+            println!("{what}: {:.1} мс на кадр", t.elapsed().as_secs_f32() * 1000.0 / 30.0);
+        };
+        measure(&mut h, "Таблиця (простій)");
+        h.state_mut().focus = true;
+        measure(&mut h, "Редагування (простій)");
+        h.state_mut().focus = false;
+        h.state_mut().scene_mode = true;
+        measure(&mut h, "Сцена (простій)");
+        // зміна вибраного рядка щокадру: так рухається курсор клавішами
+        let t = Instant::now();
+        for i in 0..30 {
+            h.state_mut().st.row = Some(mid + i * 7);
+            h.step();
+        }
+        println!("Сцена, рядок змінюється щокадру: {:.1} мс на кадр", t.elapsed().as_secs_f32() * 1000.0 / 30.0);
+        h.state_mut().scene_mode = false;
+        let t = Instant::now();
+        for i in 0..30 {
+            h.state_mut().st.row = Some(mid + i * 7);
+            h.step();
+        }
+        println!("Таблиця, рядок змінюється щокадру: {:.1} мс на кадр", t.elapsed().as_secs_f32() * 1000.0 / 30.0);
+        h.state_mut().focus = true;
+        let t = Instant::now();
+        for i in 0..30 {
+            h.state_mut().st.row = Some(mid + i * 7);
+            h.step();
+        }
+        println!("Редагування, рядок змінюється щокадру: {:.1} мс на кадр", t.elapsed().as_secs_f32() * 1000.0 / 30.0);
+        let _ = std::fs::remove_dir_all(data.parent().unwrap().parent().unwrap());
+    }
+
     /// Розкривна кнопка запуску зі сцени: за кого грати. Типово «як у грі»; вибраний герой і режим «лише він / веде групу» запам'ятовуються в проєкті.
     #[test]
     fn the_scene_can_be_launched_as_a_chosen_hero() {

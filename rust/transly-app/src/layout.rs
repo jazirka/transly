@@ -2435,7 +2435,7 @@ impl App {
             let buf_snap = buf.clone();
             let sc_view = if sc_raw { crate::pictures::IconView::none(&buf_snap) } else { self.icon_view(ui.ctx(), &buf_snap, nbsp14) };
             // поле не активне: переклад «як у грі» (шрифт, кольори, піктограми); активне — звичайний текст із кодами
-            let sc_game = if sc_raw { None } else { self.game_field_job(&ui.ctx().clone(), &buf_snap, 14.0) };
+            let sc_game = if sc_raw { None } else { self.game_field_job_for(&ui.ctx().clone(), &buf_snap, 14.0, Some((f, line.row))) };
             let sc_game_w = self.game_text_width(14.0);
             let mut lay = |ui: &egui::Ui, text: &str, wrap: f32| {
                 if let (Some((job, _)), true) = (&sc_game, text == buf_snap) {
@@ -2993,7 +2993,9 @@ impl App {
                         let (t, c) = if tgt.is_empty() {
                             (String::new(), DIM)
                         } else {
-                            let (t, icons) = self.with_icon_slots(ui.ctx(), &tgt.replace('\n', " "), nbsp_w);
+                            // вибраний рядок показує переклад так, як його розіб'є перенос для гри (з дефісом); решта лишаються стислими, одним потоком
+                            let flat = if sel { self.st.wrap_view_text(f, r, &tgt) } else { None }.unwrap_or_else(|| tgt.replace('\n', " "));
+                            let (t, icons) = self.with_icon_slots(ui.ctx(), &flat, nbsp_w);
                             tgt_icons = icons;
                             (t, MUTE)
                         };
@@ -4264,7 +4266,7 @@ impl App {
                 let nbsp15 = ui.fonts(|f| f.glyph_width(&ip(15.0), '\u{a0}'));
                 let draft_snap = self.draft.clone();
                 let tr_view = if tr_raw || ghost.is_some() { crate::pictures::IconView::none(&draft_snap) } else { self.icon_view(ui.ctx(), &draft_snap, nbsp15) };
-                let game_tr = if tr_raw || ghost.is_some() { None } else { self.game_field_job(&ui.ctx().clone(), &draft_snap, 15.0) };
+                let game_tr = if tr_raw || ghost.is_some() { None } else { self.game_field_job_for(&ui.ctx().clone(), &draft_snap, 15.0, Some((f, r))) };
                 let (game_w15, game_lines) = (self.game_text_width(15.0), self.game_lines());
                 let out = frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());

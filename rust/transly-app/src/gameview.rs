@@ -64,6 +64,15 @@ impl App {
         let mut i = 0usize;
         while i < chars.len() {
             if chars[i] != '\\' {
+                // дефіс, яким перенос розірвав слово наприкінці рядка, виділено кольором: видно, що його поставила програма
+                if chars[i] == '-' && chars.get(i + 1) == Some(&'\n') && chars.get(i.wrapping_sub(1)).is_some_and(|c| c.is_alphabetic()) {
+                    flush(&mut job, &mut buf, &mut count, color, game_px);
+                    let fid = FontId { size: font.size * game_px as f32 / base_px as f32, family: font.family.clone() };
+                    job.append("-", 0.0, TextFormat { font_id: fid, color: accent_text(), line_height: Some(line_h), ..Default::default() });
+                    count += 1;
+                    i += 1;
+                    continue;
+                }
                 buf.push(chars[i]);
                 i += 1;
                 continue;
@@ -161,9 +170,16 @@ impl App {
 
     /// Макет «як у грі» для поля: без перенесення (його задає поле) і з розрахованими місцями під піктограми. `None`, коли в тексті немає ні кодів, ні форм.
     pub(crate) fn game_field_job(&mut self, ctx: &egui::Context, text: &str, size: f32) -> Option<(egui::text::LayoutJob, Vec<(usize, egui::TextureHandle)>)> {
-        if !needs_view(text) {
+        self.game_field_job_for(ctx, text, size, None)
+    }
+
+    /// Те саме для поля рядка `row` (файл, рядок): повідомлення показується розбитим так, як його розіб'є перенос для гри, з виділеним дефісом.
+    pub(crate) fn game_field_job_for(&mut self, ctx: &egui::Context, text: &str, size: f32, row: Option<(usize, usize)>) -> Option<(egui::text::LayoutJob, Vec<(usize, egui::TextureHandle)>)> {
+        let planned = row.and_then(|(f, r)| self.st.wrap_view_text(f, r, text));
+        if planned.is_none() && !needs_view(text) {
             return None;
         }
+        let text = planned.as_deref().unwrap_or(text);
         let font = theme::game_font(ctx, size);
         let space_w = ctx.fonts(|f| f.glyph_width(&font, '\u{a0}'));
         let female = self.preview_is_female(ctx);

@@ -128,7 +128,7 @@ pub fn build(game: &[GameFile], views: &[FileView], saved: &SavedProject, opts: 
     out
 }
 
-fn kind_str(k: &UnitKind) -> &'static str {
+pub fn kind_str(k: &UnitKind) -> &'static str {
     match k {
         UnitKind::Dialogue => "dialogue",
         UnitKind::Choice => "choice",

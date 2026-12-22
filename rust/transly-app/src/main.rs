@@ -1900,23 +1900,6 @@ impl App {
                         bell_badge(ui, bell.rect, count, bad);
                     }
                     pop_right(ui, &bell, "inboxpop", 340.0, |ui| self.inbox_menu(ui));
-                    // є нова версія: кнопка стоїть у верхній панелі, поки не оновитесь (її не треба шукати в меню). Завантажена — клік перезапускає й оновлює
-                    if self.update_ready() {
-                        let ready = self.update_downloaded();
-                        let label = if ready { "Оновити" } else { "Завантажую оновлення…" };
-                        let g = ui.painter().layout_no_wrap(label.to_string(), ipw(12.5, 600), Color32::WHITE);
-                        let (rect, resp) = ui.allocate_exact_size(vec2(g.size().x + 36.0, 26.0), Sense::click());
-                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, ready, if ready { "Оновити застосунок: перезапуск" } else { "Завантажую оновлення" }));
-                        let fill = if !ready { over_color(PANEL, accent_solid(), 0.55) } else if resp.hovered() { accent_hover() } else { accent_solid() };
-                        ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
-                        icons::paint(ui, Rect::from_center_size(pos2(rect.left() + 15.0, rect.center().y), vec2(14.0, 14.0)), "restore", Color32::WHITE);
-                        ui.painter().galley(pos2(rect.left() + 28.0, rect.center().y - g.size().y / 2.0), g, Color32::WHITE);
-                        let resp = resp.on_hover_text(if ready { "Нова версія вже завантажена: проєкт буде збережено, застосунок перезапуститься оновленим" } else { "Нова версія завантажується у фоні" });
-                        if ready && resp.clicked() {
-                            self.update_download();
-                        }
-                    }
-                    // запуск і вибір, що саме запускати, — один елемент: ліва частина (▶ і назва) запускає вибране, права (стрілка) розкриває список
                     ui.add_enabled_ui(can, |ui| {
                         let name = ["Збірка (файл)", "Збірка (гра)", "Поточна сцена"][self.run_cfg];
                         let (go, menu) = run_split(ui, name);
@@ -2760,6 +2743,21 @@ impl App {
                 // праворуч: щит QA, сесія, лічильник вичитування (малюються першими, щоб знати, скільки місця лишилось ліворуч)
                 let right = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
+                    // нова версія: тихий текст унизу справа, клік робить усе сам (завантажить, збереже проєкт, перезапустить), без кнопки й статусів
+                    if self.update_ready() {
+                        let busy = self.upd.rx.is_some() || self.upd.want_install;
+                        let (label, ink) = if busy { ("Оновлюю: застосунок перезапуститься сам", MUTE) } else { ("Є нова версія · оновити", theme::accent_text()) };
+                        let g = ui.painter().layout_no_wrap(label.to_string(), ip(11.0), ink);
+                        let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 2.0, 20.0), if busy { Sense::hover() } else { Sense::click() });
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, !busy, "Оновити застосунок: завантажити нову версію й перезапустити"));
+                        ui.painter().galley(pos2(r.left() + 1.0, r.center().y - g.size().y / 2.0), g.clone(), ink);
+                        if resp.hovered() && !busy {
+                            ui.painter().hline(r.left() + 1.0..=r.right() - 1.0, r.center().y + g.size().y / 2.0 + 1.0, Stroke::new(1.0_f32, ink));
+                        }
+                        if resp.on_hover_text("Нова версія: клік завантажить її, збереже проєкт і перезапустить застосунок").clicked() {
+                            self.update_download();
+                        }
+                    }
                     if self.st.is_open() {
                         self.qa_chip(ui);
                         if let Some(f) = self.st.file {
@@ -5288,27 +5286,26 @@ mod ui_tests {
         let _ = std::fs::remove_file(&file);
     }
 
-    /// Знайдена нова збірка видна в самій верхній панелі: поки завантажується — «Завантажую оновлення…», коли готова — кнопка «Оновити» (без пошуку в меню).
+    /// Нова збірка видна тихим текстом унизу справа (не кнопкою вгорі й без статусів): клік робить усе сам.
     #[test]
-    fn a_new_build_shows_a_button_in_the_top_bar() {
+    fn a_new_build_is_a_quiet_text_link_at_the_bottom() {
         use transly_core::update::{ReleaseAsset, ReleaseInfo};
-        let file = std::env::temp_dir().join(format!("transly-upd-pill-{}.exe", std::process::id()));
-        std::fs::write(&file, b"MZ").unwrap();
         let mut app = App::default();
         assert!(!app.update_ready());
         let release = ReleaseInfo { sha: "abcdef1".into(), published: "2026-11-26T10:00:00Z".into(), assets: vec![ReleaseAsset { name: "Transly-native.exe".into(), url: "https://api.github.com/x".into(), size: 2.0, digest: None }] };
         app.upd.latest = Some(transly_platform::selfupdate::Latest { asset: Some(("Transly-native.exe".into(), "https://api.github.com/x".into(), 2)), release, newer: true });
         let mut h = harness(app);
         h.run_steps(3);
-        h.get_by_label("Завантажую оновлення");
-        h.state_mut().upd.ready = Some((file.clone(), "abcdef1".into()));
-        h.run_steps(3);
-        h.get_by_label("Оновити застосунок: перезапуск");
+        assert!(h.query_by_label("Завантажую оновлення").is_none() && h.query_by_label("Оновити застосунок: перезапуск").is_none(), "угорі кнопки й статусу нема");
+        h.get_by_label("Оновити застосунок: завантажити нову версію й перезапустити");
         if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&dir).unwrap();
-            h.render().unwrap().save(dir.join("40-update-pill.png")).unwrap();
+            h.render().unwrap().save(dir.join("40-update-link.png")).unwrap();
         }
-        let _ = std::fs::remove_file(&file);
+        // клік по тексту: оновлення починається саме (без другого підтвердження)
+        h.get_by_label("Оновити застосунок: завантажити нову версію й перезапустити").click();
+        h.run_steps(2);
+        assert!(h.state().upd.want_install || h.state().upd.rx.is_some() || !h.state().message.is_empty(), "клік запускає оновлення");
     }
 
     #[test]
@@ -10937,6 +10934,55 @@ mod ui_tests {
         let mut h = harness(app);
         h.run_steps(6);
         h.render().unwrap().save(out.join("gameview.png")).unwrap();
+    }
+
+    /// Справжні знімки переносу з дефісом у Редагуванні, Сцені й Таблиці: `TRANSLY_SHOTS=<тека> cargo test -p transly-app wrap_hyphen_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn wrap_hyphen_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-wrapshots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G","advanced":{"screenWidth":560,"screenHeight":480,"fontSize":26}}"#).unwrap();
+        let src = ["\\>\\i[1005]\\}OZORETS\\{\\<\nAnd how exactly — guess for yourself! If you cannot even that, then you are hopeless and absolutely unfit in every sense of these words", "Another line to translate, a rather short one", "Then you [must|must] stack the new cubes, of course, and do it quickly"];
+        let mut list: Vec<serde_json::Value> = Vec::new();
+        for t in src {
+            list.push(serde_json::json!({"code":101,"indent":0,"parameters":["",0,0,2,""]}));
+            list.push(serde_json::json!({"code":401,"indent":0,"parameters":[t]}));
+        }
+        list.push(serde_json::json!({"code":0,"indent":0,"parameters":[]}));
+        let map = serde_json::json!({"displayName":"Лабораторія","events":[null,{"id":1,"name":"lab","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map134.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        let f = 0;
+        let find = |app: &App, needle: &str| (0..app.st.row_count(f)).find(|r| app.st.source_of(f, *r).contains(needle)).unwrap();
+        let rows = [find(&app, "OZORETS"), find(&app, "Another line"), find(&app, "Then you")];
+        let first = rows[0];
+        let tr = ["\\>\\i[1005]\\}ОЗОРЕЦЬ\\{\\<\nА як саме — сам здогадайся! Якщо навіть цього не спроможешся, то ти безнадійний, неймовірно нерозумний і абсолютно непридатний до будь-чого у кожному сенсі цих слів»", "Ще один рядок для перекладу, досить короткий, але все ж таки такий, що трохи не вміщається", "Тоді ти \\SEX[повинен|повинна] складати нові кубики, ясна річ, і робити це швидко та обережно"];
+        for (i, t) in tr.iter().enumerate() {
+            app.st.edit(f, rows[i], t);
+        }
+        app.st.file = Some(f);
+        app.st.row = Some(first);
+        app.draft = tr[0].to_string();
+        app.dr = Some((f, first));
+        app.draft_for = Some((f, first));
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        h.render().unwrap().save(out.join("wrap-edit.png")).unwrap();
+        h.state_mut().focus = false;
+        h.state_mut().scene_mode = true;
+        h.run_steps(6);
+        h.render().unwrap().save(out.join("wrap-scene.png")).unwrap();
+        h.state_mut().scene_mode = false;
+        h.run_steps(6);
+        h.render().unwrap().save(out.join("wrap-table.png")).unwrap();
     }
 
     /// Знімки способів позначити межу вікна гри: `TRANSLY_SHOTS=<тека> cargo test -p transly-app guide_style_shots -- --ignored`.

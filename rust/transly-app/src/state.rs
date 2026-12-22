@@ -245,6 +245,8 @@ struct QaCache {
 
 /// Підсумок збірки для діалогу: версія змін, параметри, результат (збирання на великому проєкті ≈0,6 с, тож рахується лише коли щось змінилось, а не щокадру).
 type BuildPrev = Option<(u64, [bool; 3], Result<(usize, usize, usize), String>)>;
+/// План переносу для показу «як у грі»: (зміна даних, чи є ширини літер) і сам план (`None`, коли переносу нема).
+type WrapViewPlan = ((u64, bool), Option<std::rc::Rc<transly_core::wrap::WrapPlan>>);
 /// Гілки команд сцен файлу: (файл, ключ списку команд → шляхи кожної команди). Рахується один раз на файл, а не на сцену.
 type BranchCache = (usize, std::collections::HashMap<String, std::rc::Rc<Vec<Vec<transly_core::scenebranch::BranchStep>>>>);
 /// Шрифти гри для «Як у грі»: головний, добір для літер без нього (назва файлу, байти) і чи системний із засічками першим.
@@ -322,6 +324,8 @@ pub struct AppState {
     scene_cache: std::cell::RefCell<(usize, Option<transly_core::scene::SceneIndex>)>,
     /// Ключ рядка → його номер у файлі, для файлу `scene_cache`: сцена знаходить свої рядки без проходу по всьому файлу.
     scene_pos: std::cell::RefCell<std::rc::Rc<std::collections::HashMap<String, usize>>>,
+    /// План переносу рядків для показу «як у грі»: (зміна даних, чи є ширини літер) → план (`None`, коли переносу нема).
+    wrap_plan_cache: std::cell::RefCell<Option<WrapViewPlan>>,
     undo: transly_core::undostack::UndoStack,
     pub host: PluginHost,
     pub sync_state: FilesState,
@@ -368,7 +372,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -4917,6 +4921,35 @@ impl AppState {
         self.dirty = true;
     }
 
+    /// План переносу для показу рядків «як у грі»: рахується раз на зміну даних чи налаштувань.
+    fn wrap_view_plan(&self) -> Option<std::rc::Rc<transly_core::wrap::WrapPlan>> {
+        let key = (self.rev, self.glyphs.is_some());
+        if let Some((k, plan)) = self.wrap_plan_cache.borrow().as_ref() {
+            if *k == key {
+                return plan.clone();
+            }
+        }
+        let plan = self.qa_options().wrap.filter(|p| !p.disabled).map(std::rc::Rc::new);
+        *self.wrap_plan_cache.borrow_mut() = Some((key, plan.clone()));
+        plan
+    }
+
+    /// Переклад рядка так, як його розіб'є перенос для гри (дефіс у кінці рядка, де слово розірвано). `None`: рядок не повідомлення, перенос
+    /// вимкнено чи текст уже такий, як його розіб'є перенос.
+    pub fn wrap_view_text(&self, f: usize, r: usize, text: &str) -> Option<String> {
+        if text.trim().is_empty() {
+            return None;
+        }
+        let u = self.unit(f, r)?;
+        let plan = self.wrap_view_plan()?;
+        let m = transly_core::wrap::MessageLike { kind: Some(transly_core::build::kind_str(&u.kind).into()), key: Some(u.key.clone()), face: u.face.clone() };
+        if !transly_core::wrap::is_message_unit(&m) {
+            return None;
+        }
+        let r = transly_core::wrap::wrap_message(&plan, &m, text);
+        (r.text != text).then_some(r.text)
+    }
+
     /// Показує, що з текстом зробить перенос за поточними налаштуваннями (для прикладу в діалозі).
     pub fn wrap_preview(&self, text: &str, face: bool) -> (String, usize) {
         let opts = self.qa_options();
@@ -6599,6 +6632,30 @@ menu.quit=Quit game
         }
         println!("3 «кадри» pics_of (герой + поточний рядок мапи): {:.2} с", t.elapsed().as_secs_f32());
         let _ = fa;
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Показ «як у грі»: повідомлення виводиться розбитим так, як його розіб'є перенос для гри; коротке чи не повідомлення лишається як є.
+    #[test]
+    fn a_message_is_shown_as_the_wrap_will_break_it() {
+        let base = std::env::temp_dir().join(format!("transly-app-wrapview-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let list = [cmd(101, r#""",0,0,2,"Анна""#), cmd(401, r#""A long line of words to translate here""#), cmd(0, "")].join(",");
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{list}],"trigger":0}}]}}]}}"#)).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let f = s.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        let dialogue = (0..s.row_count(f)).find(|r| s.source_of(f, *r).starts_with("A long")).unwrap();
+        let name = (0..s.row_count(f)).find(|r| s.kind_label(f, *r) != "діалог").unwrap();
+        let long = "Слово ".repeat(40);
+        assert!(s.wrap_view_text(f, dialogue, "Привіт").is_none(), "коротке не міняється");
+        assert!(s.wrap_view_text(f, dialogue, "   ").is_none(), "порожнє не міняється");
+        let shown = s.wrap_view_text(f, dialogue, long.trim()).expect("довге розбито на рядки");
+        assert!(shown.contains('\n') && shown.lines().all(|l| l.chars().count() <= 60), "{shown}");
+        assert_eq!(transly_core::wrap::unwrap(&shown), long.trim(), "текст не загубився");
+        assert!(s.wrap_view_text(f, name, long.trim()).is_none(), "не повідомлення (назва) не розбивається");
         let _ = std::fs::remove_dir_all(&base);
     }
 

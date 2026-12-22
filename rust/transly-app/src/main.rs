@@ -679,10 +679,15 @@ fn run_split(ui: &mut egui::Ui, name: &str) -> (bool, egui::Response) {
     let caret = ui.interact(caret_r, ui.id().with("run-split-caret"), sense);
     main.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, "Запустити (виконати вибране зліва)"));
     caret.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
-    let base = |r: Rect, hovered: bool| over_ground_at(r.center(), if hovered && enabled { 0.14 } else { 0.07 });
-    ui.painter().rect_filled(main_r, CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 }, base(main_r, main.hovered()));
-    ui.painter().rect_filled(caret_r, CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 }, base(caret_r, caret.hovered()));
-    ui.painter().vline(caret_r.left(), rect.top() + 6.0..=rect.bottom() - 6.0, Stroke::new(1.0_f32, LINE));
+    // як сусідні елементи панелі: у спокої без фону й швів; при наведенні на кнопку з'являється м'яка заливка, а частина під вказівником трохи яскравіша
+    let whole = main.hovered() || caret.hovered();
+    if whole && enabled {
+        ui.painter().rect_filled(rect, CornerRadius::same(8), over_ground_at(rect.center(), 0.07));
+        let part = if main.hovered() { main_r } else { caret_r };
+        let radius = if main.hovered() { CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 } } else { CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 } };
+        ui.painter().rect_filled(part, radius, over_ground_at(part.center(), 0.07));
+        ui.painter().vline(caret_r.left(), rect.top() + 7.0..=rect.bottom() - 7.0, Stroke::new(1.0_f32, LINE));
+    }
     icons::paint(ui, Rect::from_center_size(pos2(main_r.left() + 8.0 + 8.0, main_r.center().y), vec2(16.0, 16.0)), "play", if enabled { OK } else { DIM });
     ui.painter().galley(pos2(main_r.left() + 8.0 + 16.0 + 7.0, main_r.center().y - g.size().y / 2.0), g, if enabled { TEXT } else { DIM });
     icons::paint(ui, Rect::from_center_size(caret_r.center(), vec2(10.0, 10.0)), "caret", MUTE);

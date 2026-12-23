@@ -1336,6 +1336,7 @@ impl App {
                     }
                     // правий клік: відкрити, показати в провіднику, скопіювати назву чи шлях
                     let mut open_it = false;
+                    let mut hints_for: Option<usize> = None;
                     resp.context_menu(|ui| {
                         crate::menu_style(ui);
                         if crate::mi(ui, "Відкрити", true).clicked() {
@@ -1359,11 +1360,40 @@ impl App {
                             }
                             ui.close_menu();
                         }
+                        // дії над усім файлом: терміни, чернетки, вичитка, підказки
+                        crate::menu_sep(ui);
+                        let n_terms = self.st.file_term_pairs(i).len();
+                        if crate::mi(ui, if n_terms > 0 { format!("Затвердити терміни файлу  ({n_terms})") } else { "Затвердити терміни файлу".to_string() }, n_terms > 0).on_hover_text("Додає в глосарій усі певні пари слів цього файлу одним кліком; спірні лишаються для окремого перегляду").clicked() {
+                            let n = self.st.approve_file_terms(i);
+                            self.message = format!("Додано термінів у глосарій: {n}");
+                            ui.close_menu();
+                        }
+                        crate::menu_sep(ui);
+                        let rows_of = |st: &state::AppState, want: RowStatus| -> std::collections::HashSet<usize> { (0..st.row_count(i)).filter(|r| st.status_of(i, *r) == want).collect() };
+                        let (drafts, sent) = (rows_of(&self.st, RowStatus::Draft), rows_of(&self.st, RowStatus::Sent));
+                        if crate::mi(ui, if drafts.is_empty() { "Надіслати всі чернетки".to_string() } else { format!("Надіслати всі чернетки  ({})", drafts.len()) }, !drafts.is_empty()).clicked() {
+                            self.message = self.st.bulk_rows(i, &drafts, false);
+                            ui.close_menu();
+                        }
+                        if crate::mi(ui, if sent.is_empty() { "Вичитати надіслані".to_string() } else { format!("Вичитати надіслані  ({})", sent.len()) }, !sent.is_empty()).clicked() {
+                            self.message = self.st.bulk_rows(i, &sent, true);
+                            ui.close_menu();
+                        }
+                        if crate::mi(ui, "Прийняти підказки…", true).clicked() {
+                            hints_for = Some(i);
+                            ui.close_menu();
+                        }
                     });
                     if open_it {
                         self.st.switch_file(i);
                         self.draft_for = None;
                         self.cell_edit = None;
+                    }
+                    if let Some(fi) = hints_for {
+                        self.st.switch_file(fi);
+                        self.draft_for = None;
+                        self.cell_edit = None;
+                        self.hints_open = true;
                     }
                 }
             }

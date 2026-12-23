@@ -6,6 +6,18 @@ use super::*;
 /// Скільки рядків має бути перекладено однаково, щоб слово стало кандидатом у глосарій (крапка біля слова).
 pub(crate) const CANDIDATE_MIN_ROWS: usize = 8;
 
+/// Як у меню додається термін: 0 — пункт відкриває вікно; 2 — поле прямо в меню (Enter додає); 3 — список уже відомих перекладів слова.
+static TERM_UI: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub(crate) fn term_ui() -> u8 {
+    TERM_UI.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+pub(crate) fn set_term_ui(v: u8) {
+    TERM_UI.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Вікно «Додати термін» / «Змінити термін».
 #[derive(Clone, Debug)]
 pub(crate) struct TermPop {
@@ -133,8 +145,55 @@ impl App {
             }
         } else {
             let label = if uk.is_empty() { format!("Додати термін «{}»…  (Ctrl+G)", short(en)) } else if en.is_empty() { format!("Додати термін із «{}»…  (Ctrl+G)", short(uk)) } else { format!("Додати термін «{}» → «{}»…  (Ctrl+G)", short(en), short(uk)) };
-            if mi(ui, label, true).clicked() {
-                act = 1;
+            let picked = egui::Id::new("term-picked");
+            match term_ui() {
+                // Б: поле в самому меню, Enter додає
+                2 if !en.is_empty() => {
+                    inbox_head(ui, &format!("«{}»", short(en).to_uppercase()));
+                    let id = ui.id().with("term-inline");
+                    let mut buf = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| uk.to_string());
+                    let r = egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(format!("{} →", short(en))).font(ip(12.5)).color(MUTE));
+                            ui.add(egui::TextEdit::singleline(&mut buf).desired_width(f32::INFINITY).margin(vec2(8.0, 5.0)).font(ip(13.0)).hint_text(crate::theme::hint("переклад")))
+                        })
+                        .inner
+                    });
+                    let r = r.inner;
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Переклад терміна"));
+                    if !r.has_focus() && !r.lost_focus() {
+                        r.request_focus();
+                    }
+                    ui.data_mut(|d| d.insert_temp(id, buf.clone()));
+                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    ui.label(RichText::new("⏎ додати · Esc скасувати").font(ip(11.5)).color(MUTE));
+                    if enter && !buf.trim().is_empty() {
+                        ui.data_mut(|d| d.insert_temp(picked, buf.trim().to_string()));
+                        act = 6;
+                    }
+                }
+                // В: уже відомі переклади слова: клік по одному додає термін
+                3 if !en.is_empty() => {
+                    let known = self.st.known_translations(en);
+                    if !known.is_empty() {
+                        inbox_head(ui, &format!("«{}» УЖЕ ПЕРЕКЛАДЕНО В ГРІ ЯК", short(en).to_uppercase()));
+                        for (tr, n) in known.iter().take(5) {
+                            if mi(ui, format!("{}  ({n} {})", short(tr), transly_core::plural::plural_form(*n as i64, ["рядок", "рядки", "рядків"])), true).clicked() {
+                                ui.data_mut(|d| d.insert_temp(picked, tr.clone()));
+                                act = 7;
+                            }
+                        }
+                        menu_sep(ui);
+                    }
+                    if mi(ui, "Свій переклад…  (Ctrl+G)", true).clicked() {
+                        act = 1;
+                    }
+                }
+                _ => {
+                    if mi(ui, label, true).clicked() {
+                        act = 1;
+                    }
+                }
             }
             if mi(ui, "Додати одразу без вікна  (Ctrl+Q)", !en.is_empty() && !uk.is_empty()).clicked() {
                 act = 2;
@@ -175,6 +234,8 @@ impl App {
         if act != 0 || outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.term_menu = None;
         }
+        // 6 (поле в меню) і 7 (відомий переклад): переклад узято з меню, додаємо одразу
+        let (act, uk) = if act == 6 || act == 7 { (2, ctx.data_mut(|d| d.get_temp::<String>(egui::Id::new("term-picked"))).unwrap_or_default()) } else { (act, uk) };
         self.term_act(act, en, uk);
     }
 
@@ -201,6 +262,28 @@ impl App {
                 let fresh = pop.fresh;
                 field(ui, "Оригінал", &mut pop.en, fresh && en_first);
                 field(ui, "Переклад", &mut pop.uk, fresh && !en_first);
+                // уже відомі переклади слова в грі: клік підставляє
+                if pop.was.is_none() {
+                    let known = self.st.known_translations(pop.en.trim());
+                    if !known.is_empty() {
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                            for (tr, n) in known.iter().take(5) {
+                                let on = pop.uk.trim().to_lowercase() == tr.to_lowercase();
+                                let g = ui.painter().layout_no_wrap(format!("{tr} · у {n}"), ip(12.0), if on { TEXT } else { MUTE });
+                                let (chip, resp) = ui.allocate_exact_size(vec2(g.size().x + 16.0, 22.0), Sense::click());
+                                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Підставити переклад «{tr}»")));
+                                let (fill, ring) = if on { (theme::over(PANEL, accent(), 0.18), accent_ring()) } else { (PANEL2, LINE) };
+                                ui.painter().rect(chip, CornerRadius::same(11), if resp.hovered() { BTN_HOVER } else { fill }, Stroke::new(1.0_f32, ring), StrokeKind::Inside);
+                                ui.painter().galley(pos2(chip.left() + 8.0, chip.center().y - g.size().y / 2.0), g, if on { TEXT } else { MUTE });
+                                if resp.clicked() {
+                                    pop.uk = tr.clone();
+                                }
+                            }
+                        });
+                    }
+                }
                 ui.add_space(4.0);
                 // відмінки: термін упізнається в усіх формах без додаткових записів; тут видно, які форми розпізнає застосунок
                 if let Some(forms) = transly_core::ukmorph::uk_forms(pop.uk.trim(), None) {

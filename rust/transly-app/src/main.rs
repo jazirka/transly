@@ -1007,9 +1007,15 @@ impl App {
             self.row_menu_term = None;
         }
         match act {
-            Some(k @ 31..=35) => {
+            Some(k @ 31..=37) => {
                 let (en, uk) = term_pair.unwrap_or_default();
-                self.term_act(k - 30, en, uk);
+                // 36 (поле в меню) і 37 (відомий переклад): переклад узято з меню, додаємо одразу
+                if k >= 36 {
+                    let picked = ctx.data_mut(|d| d.get_temp::<String>(egui::Id::new("term-picked"))).unwrap_or_default();
+                    self.term_act(2, en, picked);
+                } else {
+                    self.term_act(k - 30, en, uk);
+                }
             }
             Some(0) => self.copy_win = Some((pos, f, rows.clone())),
             Some(10) | Some(11) => {
@@ -11132,10 +11138,14 @@ mod ui_tests {
             }
         }
         app.st.toggle_reference_pin("ru");
+        app.st.toggle_reference_pin("ru");
         app.st.file = Some(f);
         app.st.row = Some(rows[0]);
         app.scene_mode = true;
         let mut h = harness(app);
+        h.run_steps(6);
+        h.render().unwrap().save(out.join("scene-refs-off.png")).unwrap();
+        h.state_mut().st.toggle_reference_pin("ru");
         h.run_steps(6);
         h.render().unwrap().save(out.join("scene-refs.png")).unwrap();
         // і обидві мови одразу
@@ -11180,13 +11190,116 @@ mod ui_tests {
         app.st.copy_opts = state::CopyOpts { orig: true, tr: true, key: false, num: false, fmt: 0 };
         app.st.file = Some(0);
         app.st.row = Some(rows[0]);
-        app.copy_win = Some((egui::pos2(560.0, 140.0), 0, rows));
+        app.row_menu = Some((egui::pos2(560.0, 140.0), 0, rows.clone()));
         let mut h = harness(app);
+        h.run_steps(5);
+        h.render().unwrap().save(out.join("copy-menu.png")).unwrap();
+        h.state_mut().row_menu = None;
+        h.state_mut().copy_win = Some((egui::pos2(560.0, 140.0), 0, rows));
         h.run_steps(5);
         h.render().unwrap().save(out.join("copy-panel.png")).unwrap();
         h.state_mut().st.copy_opts = state::CopyOpts { orig: true, tr: true, key: false, num: true, fmt: 1 };
         h.run_steps(4);
         h.render().unwrap().save(out.join("copy-panel-table.png")).unwrap();
+        h.state_mut().st.copy_opts = state::CopyOpts { orig: true, tr: true, key: false, num: false, fmt: 2 };
+        h.run_steps(4);
+        h.render().unwrap().save(out.join("copy-panel-ai.png")).unwrap();
+    }
+
+    /// Справжні знімки «Додати термін» (вікно, поле в меню, список відомих перекладів) і меню файлу: `TRANSLY_SHOTS=<тека> cargo test -p transly-app term_menu_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn term_menu_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-termshots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let mut list: Vec<serde_json::Value> = Vec::new();
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        let data_rows = [
+            ("The villager greets you at the gate.", "Селянин вітає вас біля брами."),
+            ("The villager sells fresh bread.", "Селянин продає свіжий хліб."),
+            ("The villager looks very tired today.", "Селянин сьогодні дуже втомлений."),
+            ("The villager guards the old well.", "Селянин пильнує стару криницю."),
+            ("A villager lost a silver ring.", "Селянин загубив срібний перстень."),
+            ("Ask the villager about the harvest.", "Спитайте селянина про врожай."),
+            ("The villager speaks of the festival.", "Житель розповідає про свято."),
+            ("A villager hums an old song.", "Житель наспівує стару пісню."),
+            ("The villager nods and smiles.", "Житель киває й усміхається."),
+            ("The blacksmith hammers the red iron.", "Коваль б'є розпечене залізо."),
+            ("The blacksmith needs more coal.", "Коваль потребує більше вугілля."),
+            ("Ask the blacksmith to mend your sword.", "Попросіть коваля полагодити ваш меч."),
+            ("The blacksmith wipes his brow.", "Коваль витирає чоло."),
+            ("A blacksmith forged this blade.", "Коваль викував цей клинок."),
+            ("The innkeeper pours a drink.", "Корчмар наливає напій."),
+            ("The innkeeper counts the coins.", "Корчмар рахує монети."),
+            ("Ask the innkeeper for a room.", "Попросіть у корчмаря кімнату."),
+            ("The innkeeper sweeps the floor.", "Корчмар підмітає підлогу."),
+            ("An innkeeper never forgets a face.", "Корчмар ніколи не забуває обличчя."),
+            ("Hurry up, the fair starts soon.", "Поспішайте, ярмарок скоро почнеться."),
+            ("Mind the step, it is slippery.", "Обережно, сходинка слизька."),
+            ("The road north is closed.", "Дорога на північ закрита."),
+        ];
+        for (s, t) in data_rows {
+            pairs.push((s.to_string(), t.to_string()));
+            list.push(serde_json::json!({"code":101,"indent":0,"parameters":["",0,0,2,""]}));
+            list.push(serde_json::json!({"code":401,"indent":0,"parameters":[s]}));
+        }
+        list.push(serde_json::json!({"code":0,"indent":0,"parameters":[]}));
+        let map = serde_json::json!({"displayName":"Склад","events":[null,{"id":1,"name":"store","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map012.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        for (i, (s, t)) in pairs.iter().enumerate() {
+            let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == *s).unwrap();
+            // словник учиться з надісланих рядків; останні лишаються чернетками (для меню файлу)
+            if i < pairs.len() - 3 {
+                app.st.submit(0, r, t).unwrap();
+            } else {
+                app.st.edit(0, r, t);
+            }
+        }
+        // чекаємо, поки фон вивчить словник пар
+        for _ in 0..400 {
+            let (d, running) = app.st.auto_dict();
+            if !running && !d.pairs.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        let first = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r).contains("villager")).unwrap();
+        app.st.file = Some(0);
+        app.st.row = Some(first);
+        let mut h = harness(app);
+        h.run_steps(4);
+        h.render().unwrap().save(out.join("term-base.png")).unwrap();
+        // А: вікно «Додати термін» з відомими перекладами
+        h.state_mut().term_pop = Some(terms_ui::TermPop { en: "villager".into(), uk: String::new(), was: None, fresh: true });
+        h.run_steps(5);
+        h.render().unwrap().save(out.join("term-A-window.png")).unwrap();
+        h.state_mut().term_pop = None;
+        // Б і В: меню слова
+        for (v, name) in [(2u8, "term-B-inline.png"), (3u8, "term-V-known.png")] {
+            terms_ui::set_term_ui(v);
+            h.state_mut().term_menu = Some((egui::pos2(560.0, 200.0), "villager".into(), String::new()));
+            h.run_steps(5);
+            h.render().unwrap().save(out.join(name)).unwrap();
+            h.state_mut().term_menu = None;
+            h.run_steps(2);
+        }
+        terms_ui::set_term_ui(0);
+        // меню файлу: правий клік на файлі в дереві
+        let p = egui::pos2(150.0, 171.0);
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+        h.run();
+        h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+        h.run_steps(4);
+        h.render().unwrap().save(out.join("file-menu.png")).unwrap();
     }
 
     /// Знімки способів позначити межу вікна гри: `TRANSLY_SHOTS=<тека> cargo test -p transly-app guide_style_shots -- --ignored`.

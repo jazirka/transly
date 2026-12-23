@@ -1648,7 +1648,7 @@ impl AppState {
         (!u.source.is_empty()).then(|| u.source.clone())
     }
 
-    fn status_of(&self, f: usize, r: usize) -> RowStatus {
+    pub fn status_of(&self, f: usize, r: usize) -> RowStatus {
         // без копій оригіналу й перекладу (`row_view` їх клонує): це викликається для кожного рядка файлу
         match row_state(self.entry(f, r)) {
             RowState::Untranslated => RowStatus::Untranslated,
@@ -3930,6 +3930,30 @@ impl AppState {
                 (!known.contains(&p.key) && !self.is_dismissed("auto", &p.key)).then(|| LearnedView { en: p.en.clone(), uk: p.uk.clone(), key: p.key.clone(), rows: p.rows, of: p.of, share: p.share, sure: p.sure(), alts: p.alts.iter().map(|a| a.0.clone()).collect(), src: t.src, dst: t.dst })
             })
             .collect()
+    }
+
+    /// Відомі переклади слова з вивченого словника: (переклад, у скількох рядках), найчастіший перший. Порожньо, коли слово не вивчене.
+    pub fn known_translations(&self, en: &str) -> Vec<(String, usize)> {
+        let Some(tok) = transly_core::glossary::word_tokens(en).into_iter().next() else { return Vec::new() };
+        let (d, _) = self.auto_dict();
+        let Some(p) = d.pair_for(&tok.keys[0]) else { return Vec::new() };
+        std::iter::once((p.uk.clone(), p.rows)).chain(p.alts.iter().cloned()).collect()
+    }
+
+    /// Певні пари вивченого словника, що трапляються в файлі `f` і ще не є записами глосарія (їх можна затвердити одним кліком).
+    pub fn file_term_pairs(&self, f: usize) -> Vec<(String, String)> {
+        let Some(name) = self.views.get(f).map(|v| v.name.clone()) else { return Vec::new() };
+        let (d, idx, _) = self.auto_candidates();
+        idx.into_iter().map(|i| &d.pairs[i]).filter(|p| p.sure() && p.refs.iter().any(|r| r.file == name)).map(|p| (p.en.clone(), p.uk.clone())).collect()
+    }
+
+    /// Затверджує всі певні пари файлу як записи глосарія. Повертає, скільки додано.
+    pub fn approve_file_terms(&mut self, f: usize) -> usize {
+        let pairs = self.file_term_pairs(f);
+        for (en, uk) in &pairs {
+            self.auto_add(en, uk, &[]);
+        }
+        pairs.len()
     }
 
     /// Додає пару як запис глосарія; конкуруючі переклади (якщо вибрано один) стають альтернативами запису.

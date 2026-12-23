@@ -265,8 +265,8 @@ struct App {
     row_menu: Option<(egui::Pos2, usize, Vec<usize>)>,
     /// Панель «Копіювати…»: де відкрита, файл і рядки.
     copy_win: Option<(egui::Pos2, usize, Vec<usize>)>,
-    /// Нитка, що тягнеться (Alt + перетягування слова оригіналу на слово перекладу): (файл, рядок, початок і кінець слова в символах).
-    thread_drag: Option<(usize, usize, usize, usize)>,
+    /// Нитка, що тягнеться: (файл, рядок, поле: 0 оригінал / 1 переклад, початок і кінець слова в символах).
+    thread_drag: Option<(usize, usize, u8, usize, usize)>,
     /// Виділене слово в оригіналі «Редагування»: (файл, рядок, початок, кінець у символах).
     src_sel: Option<(usize, usize, usize, usize)>,
     /// Виділене в полі перекладу: (файл, рядок, текст).
@@ -11361,10 +11361,10 @@ mod ui_tests {
         h.render().unwrap().save(out.join("terms-in-text.png")).unwrap();
     }
 
-    /// Нитка рухом: Alt + натиснути слово в оригіналі й відпустити на слові перекладу відкриває «Додати термін» з готовою парою;
-    /// без Alt те саме перетягування лише виділяє текст і нічого не відкриває.
+    /// Нитка рухом: натиснути слово в одному полі й відпустити на слові в іншому (в обидва боки) відкриває «Додати термін» з готовою парою;
+    /// перетягування в межах одного поля лише виділяє текст.
     #[test]
-    fn dragging_a_thread_from_a_source_word_to_a_translation_word_opens_the_term_window() {
+    fn dragging_a_thread_between_the_fields_opens_the_term_window() {
         let base = std::env::temp_dir().join(format!("transly-ui-threaddrag-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("MyGame");
@@ -11392,24 +11392,42 @@ mod ui_tests {
         let mut h = harness(app);
         h.run_steps(8);
         let (src, dst) = (pos2(545.0, 156.0), pos2(522.0, 233.0));
-        let drag = |h: &mut Harness<'static, App>, alt: bool| {
-            let mods = if alt { egui::Modifiers::ALT } else { egui::Modifiers::NONE };
-            h.input_mut().modifiers = mods;
-            h.input_mut().events.push(egui::Event::PointerMoved(src));
-            h.input_mut().events.push(egui::Event::PointerButton { pos: src, button: egui::PointerButton::Primary, pressed: true, modifiers: mods });
+        let drag = |h: &mut Harness<'static, App>, from: egui::Pos2, to: egui::Pos2| {
+            h.input_mut().events.push(egui::Event::PointerMoved(from));
+            h.input_mut().events.push(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
             h.run_steps(2);
-            h.input_mut().modifiers = mods;
-            h.input_mut().events.push(egui::Event::PointerMoved(dst));
+            h.input_mut().events.push(egui::Event::PointerMoved(to));
             h.run_steps(2);
-            h.input_mut().modifiers = mods;
-            h.input_mut().events.push(egui::Event::PointerButton { pos: dst, button: egui::PointerButton::Primary, pressed: false, modifiers: mods });
+            h.input_mut().events.push(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
             h.run_steps(3);
-            h.input_mut().modifiers = egui::Modifiers::NONE;
         };
-        drag(&mut h, false);
-        assert!(h.state().term_pop.is_none(), "без Alt вікно терміна не відкривається");
-        drag(&mut h, true);
-        let pop = h.state().term_pop.as_ref().expect("Alt + перетягування відкриває вікно терміна");
+        if let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&out).unwrap();
+            for (name, from, to) in [("thread-drag-fwd", src, pos2(640.0, 233.0)), ("thread-drag-back", dst, pos2(640.0, 156.0))] {
+                h.input_mut().events.push(egui::Event::PointerMoved(from));
+                h.input_mut().events.push(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+                h.run_steps(2);
+                h.input_mut().events.push(egui::Event::PointerMoved(to));
+                h.run_steps(3);
+                h.render().unwrap().save(out.join(format!("{name}.png"))).unwrap();
+                h.input_mut().events.push(egui::Event::PointerMoved(pos2(200.0, 700.0)));
+                h.input_mut().events.push(egui::Event::PointerButton { pos: pos2(200.0, 700.0), button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+                h.run_steps(3);
+                h.state_mut().term_pop = None;
+            }
+        }
+        // в межах одного поля — лише виділення
+        drag(&mut h, src, pos2(600.0, 156.0));
+        assert!(h.state().term_pop.is_none(), "перетягування в межах поля вікна терміна не відкриває");
+        // оригінал → переклад
+        drag(&mut h, src, dst);
+        let pop = h.state().term_pop.as_ref().expect("оригінал → переклад відкриває вікно терміна");
+        assert_eq!((pop.en.as_str(), pop.uk.as_str()), ("villager", "селянин"));
+        h.state_mut().term_pop = None;
+        h.run_steps(2);
+        // переклад → оригінал
+        drag(&mut h, dst, src);
+        let pop = h.state().term_pop.as_ref().expect("переклад → оригінал відкриває вікно терміна");
         assert_eq!((pop.en.as_str(), pop.uk.as_str()), ("villager", "селянин"));
     }
 

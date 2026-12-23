@@ -517,6 +517,21 @@ fn dotted_over(painter: &egui::Painter, rects: &[Rect], color: Color32) {
     }
 }
 
+/// Нитка між двома точками (вертикальні дотичні): працює в обидва боки — від оригіналу до перекладу й навпаки.
+fn thread_between(painter: &egui::Painter, p0: egui::Pos2, p3: egui::Pos2, color: Color32, hovered: bool) {
+    let sign = if p3.y >= p0.y { 1.0 } else { -1.0 };
+    let dy = (p3.y - p0.y).abs().max(20.0) * 0.5 * sign;
+    let (p1, p2) = (pos2(p0.x, p0.y + dy), pos2(p3.x, p3.y - dy));
+    let pts: Vec<egui::Pos2> = (0..=28)
+        .map(|i| {
+            let t = i as f32 / 28.0;
+            let u = 1.0 - t;
+            pos2(u * u * u * p0.x + 3.0 * u * u * t * p1.x + 3.0 * u * t * t * p2.x + t * t * t * p3.x, u * u * u * p0.y + 3.0 * u * u * t * p1.y + 3.0 * u * t * t * p2.y + t * t * t * p3.y)
+        })
+        .collect();
+    painter.add(egui::Shape::line(pts, Stroke::new(if hovered { 1.4_f32 } else { 1.0 }, color.gamma_multiply(if hovered { 0.9 } else { 0.38 }))));
+}
+
 /// Тиха нитка з завитушкою: тонка суцільна крива від слова оригіналу до лінії над словом перекладу. Завжди ледь помітна, при наведенні трохи виразніша.
 fn quiet_thread(painter: &egui::Painter, from: Rect, to: Rect, color: Color32, hovered: bool) {
     let (p0, p3) = (pos2(from.center().x, from.bottom()), pos2(to.center().x, to.top() + 1.5));
@@ -4590,50 +4605,62 @@ impl App {
                         }
                     }
                 }
-                // нова нитка рухом: Alt + натиснути слово в оригіналі й тягти на слово в перекладі; відпустили, і відкривається «Додати термін» з готовою парою
+                // нова нитка рухом: натиснути слово в одному полі (оригінал або переклад), потягти в інше й відпустити на слові — відкривається «Додати термін» з парою.
+                // Виділення тексту не виходить за межі свого поля, тож жодного Alt не потрібно.
                 if let (Some((sp, sg)), Some((dp, dg))) = (&src_at, &dst_at) {
                     let src_text = self.st.source_of(f, r);
-                    let (alt, down, pressed, pos) = ui.input(|i| (i.modifiers.alt, i.pointer.primary_down(), i.pointer.primary_pressed(), i.pointer.interact_pos()));
-                    let src_box = Rect::from_min_size(*sp, sg.size());
-                    let dst_box = Rect::from_min_size(*dp, dg.size());
-                    if let (true, true, Some(p)) = (pressed, alt, pos) {
-                        if src_box.contains(p) {
-                            let i = sg.cursor_from_pos(p - *sp).ccursor.index;
-                            self.thread_drag = crate::terms_ui::word_around(&src_text, i).map(|(a, b)| (f, r, a, b));
-                        }
+                    let (down, pressed, pos) = ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed(), i.pointer.interact_pos()));
+                    let src_box = Rect::from_min_size(*sp, sg.size()).expand2(vec2(4.0, 6.0));
+                    let dst_box = Rect::from_min_size(*dp, dg.size()).expand2(vec2(4.0, 6.0));
+                    let word_rect = |g: &egui::Galley, o: egui::Pos2, a: usize, b: usize| galley_spans(g, a, b).into_iter().next().map(|(x0, x1, t, bt)| Rect::from_min_max(o + vec2(x0, t), o + vec2(x1, bt)));
+                    if let (true, Some(p)) = (pressed, pos) {
+                        self.thread_drag = if src_box.contains(p) {
+                            crate::terms_ui::word_around(&src_text, sg.cursor_from_pos(p - *sp).ccursor.index).map(|(a, b)| (f, r, 0, a, b))
+                        } else if dst_box.contains(p) {
+                            crate::terms_ui::word_around(&self.draft, dg.cursor_from_pos(p - *dp).ccursor.index).map(|(a, b)| (f, r, 1, a, b))
+                        } else {
+                            None
+                        };
                     }
-                    if let Some((df, dr, a, b)) = self.thread_drag {
+                    if let Some((df, dr, side, a, b)) = self.thread_drag {
+                        let (own, other) = if side == 0 { (src_box, dst_box) } else { (dst_box, src_box) };
                         if (df, dr) != (f, r) {
                             self.thread_drag = None;
                         } else if down {
-                            if let Some(rc) = galley_spans(sg, a, b).into_iter().next().map(|(x0, x1, t, bt)| Rect::from_min_max(*sp + vec2(x0, t), *sp + vec2(x1, bt))) {
-                                if let Some(p) = pos {
-                                    quiet_thread(ui.painter(), rc, Rect::from_center_size(p, vec2(0.0, 0.0)), crate::term_color(0), true);
+                            // нитка з'являється, коли вказівник вийшов за межі свого поля (до того це звичайне виділення тексту)
+                            if let Some(p) = pos.filter(|p| !own.contains(*p)) {
+                                let from = if side == 0 { word_rect(sg, *sp, a, b) } else { word_rect(dg, *dp, a, b) };
+                                if let Some(rc) = from {
+                                    let start = if side == 0 { pos2(rc.center().x, rc.bottom()) } else { pos2(rc.center().x, rc.top()) };
+                                    thread_between(ui.painter(), start, p, crate::term_color(0), true);
+                                    ui.painter().rect_filled(rc.expand(1.0), CornerRadius::same(3), accent().gamma_multiply(0.22));
                                 }
+                                // слово під вказівником у протилежному полі підсвічується: тут нитка зав'яжеться
+                                if other.contains(p) {
+                                    let hit = if side == 0 { dg.cursor_from_pos(p - *dp).ccursor.index } else { sg.cursor_from_pos(p - *sp).ccursor.index };
+                                    let w = if side == 0 { crate::terms_ui::word_around(&self.draft, hit).and_then(|(x, y)| word_rect(dg, *dp, x, y)) } else { crate::terms_ui::word_around(&src_text, hit).and_then(|(x, y)| word_rect(sg, *sp, x, y)) };
+                                    if let Some(w) = w {
+                                        ui.painter().rect_filled(w.expand(1.0), CornerRadius::same(3), accent().gamma_multiply(0.35));
+                                    }
+                                }
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                             }
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                             ui.ctx().request_repaint();
                         } else {
-                            // відпустили: слово під вказівником у перекладі
+                            // відпустили на слові в іншому полі: пара готова
                             self.thread_drag = None;
-                            if let Some(p) = pos.filter(|p| dst_box.contains(*p)) {
-                                let i = dg.cursor_from_pos(p - *dp).ccursor.index;
-                                if let Some((ta, tb)) = crate::terms_ui::word_around(&self.draft, i) {
-                                    let en: String = src_text.chars().skip(a).take(b - a).collect();
-                                    let uk: String = self.draft.chars().skip(ta).take(tb - ta).collect();
+                            if let Some(p) = pos.filter(|p| other.contains(*p) && !own.contains(*p)) {
+                                let pair: Option<(String, String)> = if side == 0 {
+                                    let i = dg.cursor_from_pos(p - *dp).ccursor.index;
+                                    crate::terms_ui::word_around(&self.draft, i).map(|(ta, tb)| (src_text.chars().skip(a).take(b - a).collect::<String>(), self.draft.chars().skip(ta).take(tb - ta).collect::<String>()))
+                                } else {
+                                    let i = sg.cursor_from_pos(p - *sp).ccursor.index;
+                                    crate::terms_ui::word_around(&src_text, i).map(|(ta, tb)| (src_text.chars().skip(ta).take(tb - ta).collect::<String>(), self.draft.chars().skip(a).take(b - a).collect::<String>()))
+                                };
+                                if let Some((en, uk)) = pair {
                                     self.open_term_pop(en.to_lowercase(), uk.to_lowercase());
                                 }
                             }
-                        }
-                    } else if alt && src_box.contains(pos.unwrap_or_default()) {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-                        if let Some(p) = pos {
-                            let g = ui.painter().layout_no_wrap("Потягніть до слова в перекладі, щоб зв'язати їх терміном".to_string(), ip(12.5), TEXT);
-                            let box_ = Rect::from_min_size(p + vec2(14.0, 16.0), g.size() + vec2(16.0, 10.0));
-                            let lp = egui::Painter::new(ui.ctx().clone(), egui::LayerId::new(egui::Order::Tooltip, ui.id().with("thread-hint")), ui.clip_rect());
-                            lp.rect_filled(box_, CornerRadius::same(6), PANEL2);
-                            lp.rect_stroke(box_, CornerRadius::same(6), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-                            lp.galley(box_.min + vec2(8.0, 5.0), g, TEXT);
                         }
                     }
                 }

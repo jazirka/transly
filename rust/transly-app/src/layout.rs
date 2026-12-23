@@ -2334,6 +2334,24 @@ impl App {
                         }
                         self.message = format!("Сцену вичитано: {ok} реплік{}", if bad > 0 { format!(", {bad} не пройшли перевірку") } else { String::new() });
                     }
+                    // довідкові мови: чип закріплює мову під оригіналом кожної репліки сцени (так само, як у Редагуванні)
+                    let ref_langs: Vec<String> = self.st.reference_langs().into_iter().filter(|l| !self.st.reference_hidden(l)).collect();
+                    if !ref_langs.is_empty() {
+                        ui.add_space(10.0);
+                        ui.label(RichText::new("Довідки").size(crate::theme::snap(12.0)).color(MUTE));
+                        for code in &ref_langs {
+                            let pinned = self.st.reference_pinned(code);
+                            let g = ui.painter().layout_no_wrap(code.to_uppercase(), ipw(11.5, 600), if pinned { TEXT } else { MUTE });
+                            let (chip, resp) = ui.allocate_exact_size(vec2(g.size().x + 16.0, 22.0), Sense::click());
+                            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Довідка {} у сцені: {}", code.to_uppercase(), if pinned { "сховати" } else { "показати" })));
+                            let (fill, ring) = if pinned { (theme::over(PANEL, accent(), 0.18), accent_ring()) } else { (PANEL2, LINE) };
+                            ui.painter().rect(chip, CornerRadius::same(11), if resp.hovered() { BTN_HOVER } else { fill }, Stroke::new(1.0_f32, ring), StrokeKind::Inside);
+                            ui.painter().galley(pos2(chip.left() + 8.0, chip.center().y - g.size().y / 2.0), g, if pinned { TEXT } else { MUTE });
+                            if resp.on_hover_text("Показати цю довідкову мову під оригіналом кожної репліки сцени").clicked() {
+                                self.st.toggle_reference_pin(code);
+                            }
+                        }
+                    }
                 });
                 ui.add_space(10.0);
                 ui.painter().hline(ui.available_rect_before_wrap().x_range(), ui.cursor().top(), Stroke::new(1.0_f32, LINE));
@@ -2424,6 +2442,15 @@ impl App {
                 let src = line.source.clone();
                 self.icon_label(ui, ui.id().with(("scene-src", line.row)), &src, &marks, (14.0, None), true);
             });
+            // довідки закріплених мов: тихий рядок під оригіналом
+            for (lang, text) in self.st.references_of(f, line.row).into_iter().filter(|(l, _)| self.st.reference_pinned(l) && !self.st.reference_hidden(l)) {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                    let (lr, _) = ui.allocate_exact_size(vec2(28.0, 18.0), Sense::hover());
+                    ui.painter().text(pos2(lr.left() + 2.0, lr.center().y), Align2::LEFT_CENTER, lang.to_uppercase(), ipw(11.0, 500), DIM);
+                    ui.add(egui::Label::new(RichText::new(text.replace('\n', " / ")).font(ip(13.0)).color(MUTE)).wrap());
+                });
+            }
             let mut buf = match &self.scene_draft {
                 Some((dr, t)) if *dr == line.row => t.clone(),
                 _ => line.target.clone(),

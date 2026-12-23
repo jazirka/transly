@@ -10990,6 +10990,68 @@ mod ui_tests {
         h.render().unwrap().save(out.join("wrap-table.png")).unwrap();
     }
 
+    /// Справжні знімки довідкових мов у «Сцені»: `TRANSLY_SHOTS=<тека> cargo test -p transly-app scene_refs_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn scene_refs_shots() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-refshots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let make = |name: &str, lines: [&str; 3]| {
+            let data = base.join(name).join("data");
+            std::fs::create_dir_all(&data).unwrap();
+            std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+            let mut list: Vec<serde_json::Value> = Vec::new();
+            for t in lines {
+                list.push(serde_json::json!({"code":101,"indent":0,"parameters":["",0,0,2,""]}));
+                list.push(serde_json::json!({"code":401,"indent":0,"parameters":[t]}));
+            }
+            list.push(serde_json::json!({"code":0,"indent":0,"parameters":[]}));
+            let map = serde_json::json!({"displayName":"Лабораторія","events":[null,{"id":1,"name":"lab","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+            std::fs::write(data.join("Map134.json"), map.to_string()).unwrap();
+            base.join(name)
+        };
+        let en = make("en", ["Quick draw? You must stack the new cubes, obviously!", "What is the point of all this?", "Hurry up, the festival starts soon."]);
+        let ru = make("ru", ["Быстрая выдержка? Ты должен сложить новые кубики, это же ясно!", "Какой во всём этом смысл?", "Поторопись, фестиваль скоро начнётся."]);
+        let pl = make("pl", ["Szybkie dobycie? Masz ułożyć nowe kostki, to oczywiste!", "Jaki jest w tym sens?", "Pospiesz się, festiwal zaraz się zacznie."]);
+        let mut app = App::default();
+        app.st.open_game(&en).unwrap();
+        app.st.import_reference(&ru.join("data"), "ru").unwrap();
+        app.st.import_reference(&pl.join("data"), "pl").unwrap();
+        let f = 0;
+        let find = |app: &App, needle: &str| (0..app.st.row_count(f)).find(|r| app.st.source_of(f, *r).contains(needle)).unwrap();
+        let rows = [find(&app, "Quick draw"), find(&app, "What is the point"), find(&app, "Hurry up")];
+        for (r, t) in rows.iter().zip(["Швидка виїмка? Ти маєш складати нові кубики, це ж ясно!", "Який у всьому цьому сенс?", ""]) {
+            if !t.is_empty() {
+                app.st.edit(f, *r, t);
+            }
+        }
+        // RU показано (закріплено), PL ні
+        for l in ["ru", "pl"] {
+            if app.st.reference_pinned(l) {
+                app.st.toggle_reference_pin(l);
+            }
+        }
+        app.st.toggle_reference_pin("ru");
+        app.st.file = Some(f);
+        app.st.row = Some(rows[0]);
+        app.scene_mode = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        h.render().unwrap().save(out.join("scene-refs.png")).unwrap();
+        // і обидві мови одразу
+        h.state_mut().st.toggle_reference_pin("pl");
+        h.run_steps(6);
+        h.render().unwrap().save(out.join("scene-refs-both.png")).unwrap();
+        for l in ["ru", "pl"] {
+            if h.state().st.reference_pinned(l) {
+                h.state_mut().st.toggle_reference_pin(l);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Знімки способів позначити межу вікна гри: `TRANSLY_SHOTS=<тека> cargo test -p transly-app guide_style_shots -- --ignored`.
     #[test]
     #[ignore]

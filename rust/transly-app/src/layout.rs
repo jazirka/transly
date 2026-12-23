@@ -509,6 +509,14 @@ fn dotted_under(painter: &egui::Painter, rects: &[Rect], color: Color32) {
     }
 }
 
+/// Крапкова тонка лінія НАД словом перекладу: нитка закінчується на ній, а не під рядком.
+fn dotted_over(painter: &egui::Painter, rects: &[Rect], color: Color32) {
+    for r in rects {
+        let y = r.top() + 1.5;
+        painter.extend(egui::Shape::dotted_line(&[pos2(r.left(), y), pos2(r.right(), y)], color, 3.0, 0.7));
+    }
+}
+
 /// Крапкова нитка від слова оригіналу до його відповідника в перекладі.
 fn dotted_thread(painter: &egui::Painter, from: Rect, to: Rect, color: Color32) {
     let (p0, p3) = (pos2(from.center().x, from.bottom()), pos2(to.center().x, to.top()));
@@ -1055,7 +1063,7 @@ impl App {
                     if resp.hovered() {
                         ui.painter().rect_filled(rect.shrink2(vec2(6.0, 0.0)), CornerRadius::same(8), GHOST_HOVER);
                     }
-                    ui.painter().circle_filled(pos2(rect.left() + 18.0, rect.center().y), 3.5, crate::TERM_COLORS[i % crate::TERM_COLORS.len()]);
+                    ui.painter().circle_filled(pos2(rect.left() + 18.0, rect.center().y), 3.5, crate::term_color(i));
                     let uses = self.st.usage_counts(t).map(|u| u.rows);
                     let right = uses.map_or(String::new(), |n| format!("{n}"));
                     let rg = ui.painter().layout_no_wrap(right, ip(11.0), DIM);
@@ -2223,7 +2231,7 @@ impl App {
                     StrandKind::Phrase => "фраза",
                     StrandKind::Construction => "конструкція",
                 };
-                let resp = thread_chip(ui, TERM_COLORS[s.ci % TERM_COLORS.len()], &t.en, &t.uk, false);
+                let resp = thread_chip(ui, crate::term_color(s.ci), &t.en, &t.uk, false);
                 resp.on_hover_text(format!("{kind} · {state}"));
             }
             for (g, tr) in &names {
@@ -4545,18 +4553,30 @@ impl App {
                         self.hover_term(ui.ctx(), &en, f, r, rc);
                     }
                 }
-                // той самий термін у перекладі: підкреслений тим самим кольором, що й в оригіналі; наведення на слово будь-де малює нитку між ними
+                // термін у перекладі: лінія НАД словом того самого кольору, що й в оригіналі (колір акценту), нитка йде до неї; наведення на слово будь-де малює нитку.
+                // Термін є в оригіналі, а в перекладі його нема: бурштинова розбіжність (рядок дій під полем)
+                let mut term_conflicts: Vec<(String, String)> = Vec::new();
                 if let (Some((sp, sg)), Some((dp, dg))) = (&src_at, &dst_at) {
                     let src_text = self.st.source_of(f, r);
                     let terms = self.st.terms();
                     for (k, (a, b, ti)) in self.st.source_marks(f, r).into_iter().enumerate() {
                         let Some(t) = terms.get(ti) else { continue };
                         let alt = t.alt.clone().unwrap_or_default();
-                        let color = TERM_COLORS[ti % TERM_COLORS.len()];
+                        let color = crate::term_color(ti);
                         let src_rects = word_rects(&src_text, sg, *sp, (a, b));
                         let dst_rects: Vec<Rect> = transly_core::termmatch::term_ranges_in_target(&self.draft, &t.uk, &alt).into_iter().flat_map(|rg| word_rects(&self.draft, dg, *dp, rg)).collect();
+                        if dst_rects.is_empty() && !self.draft.trim().is_empty() {
+                            // розбіжність: підкреслення слова в оригіналі стає бурштиновим
+                            for rc in &src_rects {
+                                ui.painter().hline(rc.x_range(), rc.bottom() - 1.0, Stroke::new(2.0_f32, WARN));
+                            }
+                            if !term_conflicts.iter().any(|(en, _)| en.eq_ignore_ascii_case(&t.en)) {
+                                term_conflicts.push((t.en.clone(), t.uk.clone()));
+                            }
+                            continue;
+                        }
                         for rc in &dst_rects {
-                            ui.painter().hline(rc.x_range(), rc.bottom() - 1.0, Stroke::new(1.5_f32, color));
+                            ui.painter().hline(rc.x_range(), rc.top() + 1.5, Stroke::new(1.5_f32, color));
                         }
                         let mut hot_dst = false;
                         for (j, rc) in dst_rects.iter().enumerate() {
@@ -4579,7 +4599,7 @@ impl App {
                         let srects = word_rects(&src_text, sg, *sp, l.src);
                         let drects = l.dst.map(|d| word_rects(&self.draft, dg, *dp, d)).unwrap_or_default();
                         dotted_under(ui.painter(), &srects, if l.dst.is_some() { thin } else { MUTE.gamma_multiply(0.7) });
-                        dotted_under(ui.painter(), &drects, thin);
+                        dotted_over(ui.painter(), &drects, thin);
                         let tip = format!("{} → {} · вивчено з {} з {} рядків ({} %){}", l.en, l.uk, l.rows, l.of, (l.share * 100.0).round() as i64, if l.dst.is_none() { " · у перекладі цього слова нема" } else { "" });
                         let hot = srects.iter().chain(&drects).enumerate().any(|(k, rc)| {
                             let resp = ui.interact(*rc, ui.id().with(("lthread", i, k)), Sense::hover());
@@ -4587,11 +4607,8 @@ impl App {
                             resp.on_hover_text(tip.clone());
                             h
                         });
-                        if hot {
-                            if let (Some(a), Some(b)) = (srects.first(), drects.first()) {
-                                dotted_thread(ui.painter(), *a, *b, thin);
-                            }
-                        }
+                        // припущення (сіре) без нитки: лише пунктирні лінії; наведення показує підказку
+                        let _ = hot;
                         // кандидат у глосарій: слово, що вже багато разів перекладене однаково (і яке ще не термін), позначене крапкою; клік додає
                         if l.sure && l.rows >= crate::terms_ui::CANDIDATE_MIN_ROWS {
                             if let Some(w) = srects.last() {
@@ -4607,6 +4624,37 @@ impl App {
                     }
                 }
 
+                // розбіжність із глосарієм: один рядок під полем, бурштиновий, без модальних вікон
+                if !self.draft.trim().is_empty() && (!out.inner || st != RowStatus::Untranslated) {
+                    let shown: Vec<(String, String)> = term_conflicts.iter().filter(|(en, _)| !self.guard_off.contains(&(f, r, format!("term:{en}"))) && !self.st.is_dismissed("guard", &format!("term:{en}"))).cloned().collect();
+                    for (en, uk) in &shown {
+                        let key = format!("term:{en}");
+                        let (mut keep, mut never) = (false, false);
+                        ui.add_space(8.0);
+                        egui::Frame::new().fill(over_color(BG, WARN, 0.07)).stroke(Stroke::new(1.0_f32, WARN.gamma_multiply(0.5))).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(12, 9)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let msg = format!("Розбіжність із глосарієм: «{en}» → «{uk}», а в перекладі такого слова нема.");
+                            let r1 = ui.label(RichText::new(&msg).size(crate::theme::snap(12.5)).color(TEXT));
+                            r1.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, msg.clone()));
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                if plain_button(ui, "Лишити так").clicked() {
+                                    keep = true;
+                                }
+                                if plain_button(ui, "Не питати про це слово").clicked() {
+                                    never = true;
+                                }
+                            });
+                        });
+                        if keep {
+                            self.guard_off.insert((f, r, key.clone()));
+                        }
+                        if never {
+                            self.st.dismiss("guard", &key);
+                        }
+                    }
+                }
                 // сторож узгодженості: слово зазвичай перекладено певним словом, а тут його немає (під полем, не блокує нічого)
                 if !self.draft.trim().is_empty() && (!out.inner || st != RowStatus::Untranslated) {
                     let mut seen = std::collections::HashSet::new();

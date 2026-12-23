@@ -472,7 +472,10 @@ impl Default for UpdUi {
 /// Кольори ниток рядка (`--s0…--s5` у вебі).
 /// Колір тексту примари (не збереженого, підказаного перекладу).
 pub(crate) const GHOST_INK: Color32 = Color32::from_rgb(0x9a, 0xa1, 0xaa);
-pub(crate) const TERM_COLORS: [Color32; 6] = [VIOLET, INFO, OK, WARN, Color32::from_rgb(0xee, 0x7a, 0xa8), Color32::from_rgb(0x4c, 0xc9, 0xc0)];
+/// Колір слова-терміна: один для всіх (колір акценту теми). Стани різняться лише так: термін є (акцент), розбіжність із глосарієм (бурштиновий), припущення (сірий пунктир).
+pub(crate) fn term_color(_i: usize) -> Color32 {
+    theme::accent()
+}
 
 fn source_job_sized(text: &str, marks: &[(usize, usize, usize)], size: f32, line_height: Option<f32>) -> egui::text::LayoutJob {
     use egui::text::{LayoutJob, TextFormat};
@@ -486,7 +489,7 @@ fn source_job_sized(text: &str, marks: &[(usize, usize, usize)], size: f32, line
         }
         let mut f = base.clone();
         if let Some(i) = mark {
-            f.underline = Stroke::new(1.5_f32, TERM_COLORS[i % TERM_COLORS.len()]);
+            f.underline = Stroke::new(1.5_f32, term_color(i));
         }
         job.append(buf, 0.0, f);
         buf.clear();
@@ -11315,6 +11318,45 @@ mod ui_tests {
         h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
         h.run_steps(4);
         h.render().unwrap().save(out.join("file-menu.png")).unwrap();
+    }
+
+    /// Терміни в тексті «Редагування»: термін є (акцент, лінія над словом перекладу), розбіжність (бурштиновий рядок), припущення (сірий пунктир):
+    /// `TRANSLY_SHOTS=<тека> cargo test -p transly-app terms_in_text_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn terms_in_text_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-termstext-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("MyGame");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let mut list: Vec<serde_json::Value> = Vec::new();
+        for t in ["The villager greets you at the gate.", "The villager sells bread.", "The villager nods.", "A villager hums.", "The gate is closed.", "Open the gate!", "A gate creaks."] {
+            list.push(serde_json::json!({"code":101,"indent":0,"parameters":["",0,0,2,""]}));
+            list.push(serde_json::json!({"code":401,"indent":0,"parameters":[t]}));
+        }
+        list.push(serde_json::json!({"code":0,"indent":0,"parameters":[]}));
+        let map = serde_json::json!({"displayName":"Склад","events":[null,{"id":1,"name":"store","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map012.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&root).unwrap();
+        app.st.add_term_from_editor("villager", "селянин");
+        app.st.add_term_from_editor("gate", "ворота");
+        let first = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r).starts_with("The villager greets")).unwrap();
+        let tr = "Селянин вітає вас біля брами.";
+        app.st.edit(0, first, tr);
+        app.st.file = Some(0);
+        app.st.row = Some(first);
+        app.draft = tr.to_string();
+        app.dr = Some((0, first));
+        app.draft_for = Some((0, first));
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(8);
+        h.render().unwrap().save(out.join("terms-in-text.png")).unwrap();
     }
 
     /// Знімки способів позначити межу вікна гри: `TRANSLY_SHOTS=<тека> cargo test -p transly-app guide_style_shots -- --ignored`.

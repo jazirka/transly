@@ -517,9 +517,9 @@ fn dotted_over(painter: &egui::Painter, rects: &[Rect], color: Color32) {
     }
 }
 
-/// Крапкова нитка від слова оригіналу до його відповідника в перекладі.
-fn dotted_thread(painter: &egui::Painter, from: Rect, to: Rect, color: Color32) {
-    let (p0, p3) = (pos2(from.center().x, from.bottom()), pos2(to.center().x, to.top()));
+/// Тиха нитка з завитушкою: тонка суцільна крива від слова оригіналу до лінії над словом перекладу. Завжди ледь помітна, при наведенні трохи виразніша.
+fn quiet_thread(painter: &egui::Painter, from: Rect, to: Rect, color: Color32, hovered: bool) {
+    let (p0, p3) = (pos2(from.center().x, from.bottom()), pos2(to.center().x, to.top() + 1.5));
     let dy = (p3.y - p0.y).max(20.0) * 0.5;
     let (p1, p2) = (pos2(p0.x, p0.y + dy), pos2(p3.x, p3.y - dy));
     let pts: Vec<egui::Pos2> = (0..=28)
@@ -529,7 +529,7 @@ fn dotted_thread(painter: &egui::Painter, from: Rect, to: Rect, color: Color32) 
             pos2(u * u * u * p0.x + 3.0 * u * u * t * p1.x + 3.0 * u * t * t * p2.x + t * t * t * p3.x, u * u * u * p0.y + 3.0 * u * u * t * p1.y + 3.0 * u * t * t * p2.y + t * t * t * p3.y)
         })
         .collect();
-    painter.extend(egui::Shape::dotted_line(&pts, color, 4.0, 0.9));
+    painter.add(egui::Shape::line(pts, Stroke::new(if hovered { 1.4_f32 } else { 1.0 }, color.gamma_multiply(if hovered { 0.68 } else { 0.38 }))));
 }
 
 fn thread_chip(ui: &mut egui::Ui, dot: Color32, en: &str, uk: &str, pending: bool) -> egui::Response {
@@ -4584,10 +4584,9 @@ impl App {
                             hot_dst |= resp.hovered();
                             resp.on_hover_text(format!("Глосарій: {} → {}", t.en, t.uk));
                         }
-                        if hot_dst || hot_term.as_deref() == Some(t.en.as_str()) {
-                            if let (Some(sa), Some(da)) = (src_rects.first(), dst_rects.first()) {
-                                dotted_thread(ui.painter(), *sa, *da, color);
-                            }
+                        // нитка є лише для терміна, що вже є (і для розбіжності, коли слово є, але інакше): тиха, з завитушкою, трохи виразніша при наведенні
+                        if let (Some(sa), Some(da)) = (src_rects.first(), dst_rects.first()) {
+                            quiet_thread(ui.painter(), *sa, *da, color, hot_dst || hot_term.as_deref() == Some(t.en.as_str()));
                         }
                     }
                 }

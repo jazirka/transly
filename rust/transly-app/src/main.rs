@@ -11277,6 +11277,21 @@ mod ui_tests {
         let mut h = harness(app);
         h.run_steps(4);
         h.render().unwrap().save(out.join("term-base.png")).unwrap();
+        // тло для мокапів нових ідей: таблиця з вибраними рядками й редактор із рядком про селянина
+        let sel: std::collections::HashSet<usize> = (first..first + 4).collect();
+        h.state_mut().checked = (0, sel);
+        h.run_steps(3);
+        h.render().unwrap().save(out.join("table-sel.png")).unwrap();
+        h.state_mut().checked = (0, Default::default());
+        let tr = h.state().st.target_of(0, first);
+        h.state_mut().draft = tr;
+        h.state_mut().dr = Some((0, first));
+        h.state_mut().draft_for = Some((0, first));
+        h.state_mut().focus = true;
+        h.run_steps(5);
+        h.render().unwrap().save(out.join("edit-base.png")).unwrap();
+        h.state_mut().focus = false;
+        h.run_steps(3);
         // А: вікно «Додати термін» з відомими перекладами
         h.state_mut().term_pop = Some(terms_ui::TermPop { en: "villager".into(), uk: String::new(), was: None, fresh: true });
         h.run_steps(5);

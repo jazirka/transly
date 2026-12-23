@@ -324,6 +324,8 @@ pub struct AppState {
     scene_cache: std::cell::RefCell<(usize, Option<transly_core::scene::SceneIndex>)>,
     /// Ключ рядка → його номер у файлі, для файлу `scene_cache`: сцена знаходить свої рядки без проходу по всьому файлу.
     scene_pos: std::cell::RefCell<std::rc::Rc<std::collections::HashMap<String, usize>>>,
+    /// Що й як копіювати з вибраних рядків (панель «Копіювати…»).
+    pub copy_opts: CopyOpts,
     /// План переносу рядків для показу «як у грі»: (зміна даних, чи є ширини літер) → план (`None`, коли переносу нема).
     wrap_plan_cache: std::cell::RefCell<Option<WrapViewPlan>>,
     undo: transly_core::undostack::UndoStack,
@@ -372,7 +374,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -496,6 +498,42 @@ fn game_px_of(raw: &[(String, String)]) -> Option<(i64, i64)> {
 
 fn game_files_of(raw: &[(String, String)]) -> Vec<GameFile> {
     raw.iter().map(|(n, t)| if n.to_lowercase().ends_with(".json") { GameFile { name: n.clone(), json: serde_json::from_str(t).unwrap_or(serde_json::Value::Null), text: None } } else { GameFile { name: n.clone(), json: serde_json::Value::Null, text: Some(t.clone()) } }).collect()
+}
+
+/// Що й як копіювати з вибраних рядків (запам'ятовується між запусками): оригінал, переклад, ключ, номер рядка;
+/// вигляд: 0 — рядками, 1 — таблицею, 2 — для перевірки штучним інтелектом.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CopyOpts {
+    pub orig: bool,
+    pub tr: bool,
+    pub key: bool,
+    pub num: bool,
+    pub fmt: u8,
+}
+
+impl Default for CopyOpts {
+    fn default() -> Self {
+        CopyOpts { orig: true, tr: true, key: false, num: false, fmt: 0 }
+    }
+}
+
+impl CopyOpts {
+    pub fn load() -> CopyOpts {
+        let Some(t) = local_file("copy-opts.txt").and_then(|p| std::fs::read_to_string(p).ok()) else { return CopyOpts::default() };
+        let b: Vec<char> = t.trim().chars().collect();
+        if b.len() < 5 {
+            return CopyOpts::default();
+        }
+        CopyOpts { orig: b[0] == '1', tr: b[1] == '1', key: b[2] == '1', num: b[3] == '1', fmt: b[4].to_digit(10).map_or(0, |d| d.min(2) as u8) }
+    }
+
+    pub fn save(&self) {
+        if let Some(p) = local_file("copy-opts.txt") {
+            let _ = std::fs::create_dir_all(p.parent().unwrap_or(std::path::Path::new(".")));
+            let on = |b: bool| if b { '1' } else { '0' };
+            let _ = std::fs::write(p, format!("{}{}{}{}{}", on(self.orig), on(self.tr), on(self.key), on(self.num), self.fmt));
+        }
+    }
 }
 
 pub(crate) fn local_file(name: &str) -> Option<PathBuf> {
@@ -3739,26 +3777,84 @@ impl AppState {
         if sc.key == Some((f, self.rev)) { sc.found.clone() } else { Vec::new() }
     }
 
-    /// Текст рядків для буфера обміну (лише Rust-версія): `kind` — 0 оригінали, 1 переклади, 2 пари «оригінал → переклад», 3 таблиця з табуляціями (№, ключ, оригінал, переклад),
-    /// 4 для перевірки штучним інтелектом (інструкція й нумерований список). Порядок — як у списку рядків.
-    pub fn rows_export(&self, f: usize, rows: &[usize], kind: u8) -> String {
+    /// Текст рядків для буфера обміну за вибором перекладача (`opts`): що брати (оригінал, переклад, ключ, номер) і в якому вигляді
+    /// (рядками, таблицею, для перевірки штучним інтелектом). Порядок — як у списку рядків. Порожній, коли нічого не вибрано.
+    pub fn rows_copy_text(&self, f: usize, rows: &[usize], opts: &CopyOpts) -> String {
+        if !(opts.orig || opts.tr || opts.key || opts.num) {
+            return String::new();
+        }
         let flat = |s: &str| s.replace(['\t', '\r'], " ").replace('\n', " / ");
         let mut rows: Vec<usize> = rows.to_vec();
         rows.sort_by_key(|r| self.visible_pos(f, *r).unwrap_or(usize::MAX));
         let (sl, tl) = self.project.as_ref().map_or(("EN".to_string(), "UK".to_string()), |p| (p.source_lang.to_uppercase(), p.target_lang.to_uppercase()));
         let mut out = String::new();
-        if kind == 4 {
-            out.push_str(&format!("Перевір пунктуацію, орфографію й узгодженість перекладу ({tl}) з оригіналом ({sl}). Керівні коди гри (наприклад \\C[2], \\N[1]) не чіпай. Для кожного рядка поверни номер і виправлений переклад, а якщо все добре, напиши «ок».\n\n"));
-        }
-        for (n, r) in rows.iter().enumerate() {
-            let src = self.source_of(f, *r);
-            let tgt = self.target_of(f, *r);
-            match kind {
-                0 => out.push_str(&format!("{}\n", flat(&src))),
-                1 => out.push_str(&format!("{}\n", flat(&tgt))),
-                2 => out.push_str(&format!("{} → {}\n", flat(&src), if tgt.is_empty() { "—".to_string() } else { flat(&tgt) })),
-                3 => out.push_str(&format!("{}\t{}\t{}\t{}\n", r + 1, self.key_of(f, *r), flat(&src), flat(&tgt))),
-                _ => out.push_str(&format!("{}. [{sl}] {}\n   [{tl}] {}\n", n + 1, src.replace('\n', "\n   "), if tgt.is_empty() { "—".to_string() } else { tgt.replace('\n', "\n   ") })),
+        match opts.fmt {
+            1 => {
+                let head: Vec<&str> = [(opts.num, "№"), (opts.key, "Ключ"), (opts.orig, "Оригінал"), (opts.tr, "Переклад")].into_iter().filter(|(on, _)| *on).map(|(_, n)| n).collect();
+                out.push_str(&head.join("\t"));
+                out.push('\n');
+                for r in &rows {
+                    let mut cells: Vec<String> = Vec::new();
+                    if opts.num {
+                        cells.push((r + 1).to_string());
+                    }
+                    if opts.key {
+                        cells.push(self.key_of(f, *r));
+                    }
+                    if opts.orig {
+                        cells.push(flat(&self.source_of(f, *r)));
+                    }
+                    if opts.tr {
+                        cells.push(flat(&self.target_of(f, *r)));
+                    }
+                    out.push_str(&cells.join("\t"));
+                    out.push('\n');
+                }
+            }
+            2 => {
+                out.push_str(&format!("Перевір пунктуацію, орфографію й узгодженість перекладу ({tl}) з оригіналом ({sl}). Керівні коди гри (наприклад \\C[2], \\N[1]) не чіпай. Для кожного рядка поверни номер і виправлений переклад, а якщо все добре, напиши «ок».\n\n"));
+                for (n, r) in rows.iter().enumerate() {
+                    let mut tag: Vec<String> = Vec::new();
+                    if opts.num {
+                        tag.push(format!("№ {}", r + 1));
+                    }
+                    if opts.key {
+                        tag.push(self.key_of(f, *r));
+                    }
+                    let tag = if tag.is_empty() { String::new() } else { format!(" ({})", tag.join(", ")) };
+                    let (src, tgt) = (self.source_of(f, *r), self.target_of(f, *r));
+                    out.push_str(&format!("{}.{tag}\n", n + 1));
+                    if opts.orig {
+                        out.push_str(&format!("   [{sl}] {}\n", src.replace('\n', "\n   ")));
+                    }
+                    if opts.tr {
+                        out.push_str(&format!("   [{tl}] {}\n", if tgt.is_empty() { "—".to_string() } else { tgt.replace('\n', "\n   ") }));
+                    }
+                }
+            }
+            _ => {
+                for r in &rows {
+                    let mut tag: Vec<String> = Vec::new();
+                    if opts.num {
+                        tag.push((r + 1).to_string());
+                    }
+                    if opts.key {
+                        tag.push(self.key_of(f, *r));
+                    }
+                    let (src, tgt) = (flat(&self.source_of(f, *r)), flat(&self.target_of(f, *r)));
+                    let body = match (opts.orig, opts.tr) {
+                        (true, true) => format!("{src} → {}", if tgt.is_empty() { "—" } else { &tgt }),
+                        (true, false) => src,
+                        (false, true) => tgt,
+                        (false, false) => String::new(),
+                    };
+                    out.push_str(&match (tag.is_empty(), body.is_empty()) {
+                        (true, _) => body,
+                        (false, true) => tag.join(" · "),
+                        (false, false) => format!("{}: {body}", tag.join(" · ")),
+                    });
+                    out.push('\n');
+                }
             }
         }
         out

@@ -4590,6 +4590,53 @@ impl App {
                         }
                     }
                 }
+                // нова нитка рухом: Alt + натиснути слово в оригіналі й тягти на слово в перекладі; відпустили, і відкривається «Додати термін» з готовою парою
+                if let (Some((sp, sg)), Some((dp, dg))) = (&src_at, &dst_at) {
+                    let src_text = self.st.source_of(f, r);
+                    let (alt, down, pressed, pos) = ui.input(|i| (i.modifiers.alt, i.pointer.primary_down(), i.pointer.primary_pressed(), i.pointer.interact_pos()));
+                    let src_box = Rect::from_min_size(*sp, sg.size());
+                    let dst_box = Rect::from_min_size(*dp, dg.size());
+                    if let (true, true, Some(p)) = (pressed, alt, pos) {
+                        if src_box.contains(p) {
+                            let i = sg.cursor_from_pos(p - *sp).ccursor.index;
+                            self.thread_drag = crate::terms_ui::word_around(&src_text, i).map(|(a, b)| (f, r, a, b));
+                        }
+                    }
+                    if let Some((df, dr, a, b)) = self.thread_drag {
+                        if (df, dr) != (f, r) {
+                            self.thread_drag = None;
+                        } else if down {
+                            if let Some(rc) = galley_spans(sg, a, b).into_iter().next().map(|(x0, x1, t, bt)| Rect::from_min_max(*sp + vec2(x0, t), *sp + vec2(x1, bt))) {
+                                if let Some(p) = pos {
+                                    quiet_thread(ui.painter(), rc, Rect::from_center_size(p, vec2(0.0, 0.0)), crate::term_color(0), true);
+                                }
+                            }
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                            ui.ctx().request_repaint();
+                        } else {
+                            // відпустили: слово під вказівником у перекладі
+                            self.thread_drag = None;
+                            if let Some(p) = pos.filter(|p| dst_box.contains(*p)) {
+                                let i = dg.cursor_from_pos(p - *dp).ccursor.index;
+                                if let Some((ta, tb)) = crate::terms_ui::word_around(&self.draft, i) {
+                                    let en: String = src_text.chars().skip(a).take(b - a).collect();
+                                    let uk: String = self.draft.chars().skip(ta).take(tb - ta).collect();
+                                    self.open_term_pop(en.to_lowercase(), uk.to_lowercase());
+                                }
+                            }
+                        }
+                    } else if alt && src_box.contains(pos.unwrap_or_default()) {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                        if let Some(p) = pos {
+                            let g = ui.painter().layout_no_wrap("Потягніть до слова в перекладі, щоб зв'язати їх терміном".to_string(), ip(12.5), TEXT);
+                            let box_ = Rect::from_min_size(p + vec2(14.0, 16.0), g.size() + vec2(16.0, 10.0));
+                            let lp = egui::Painter::new(ui.ctx().clone(), egui::LayerId::new(egui::Order::Tooltip, ui.id().with("thread-hint")), ui.clip_rect());
+                            lp.rect_filled(box_, CornerRadius::same(6), PANEL2);
+                            lp.rect_stroke(box_, CornerRadius::same(6), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+                            lp.galley(box_.min + vec2(8.0, 5.0), g, TEXT);
+                        }
+                    }
+                }
                 // вивчені пари (з автословника): тонка крапкова лінія під словом в оригіналі й під його відповідником у перекладі; наведення показує нитку між ними
                 if let (Some((sp, sg)), Some((dp, dg))) = (&src_at, &dst_at) {
                     let thin = accent_text().gamma_multiply(0.85);

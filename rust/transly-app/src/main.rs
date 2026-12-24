@@ -2542,7 +2542,7 @@ impl App {
         self.menu_tools2(ui);
     }
 
-    /// Меню «Файл» (скорочене): лише дії з файлами гри й проєкту; налаштування, імпорт, довідкові мови й «Повернути оригінали» — в «Налаштуваннях» і палітрі.
+    /// Меню «Файл» (скорочене): лише дії з файлами гри й проєкту; налаштування, імпорт й довідкові мови — в «Налаштуваннях» і палітрі; «Повернути оригінали гри» є і тут, і в палітрі.
     fn menu_file2(&mut self, ui: &mut egui::Ui) {
         if self.update_ready() {
             let busy = self.upd.rx.is_some();
@@ -2589,6 +2589,10 @@ impl App {
         }
         if menu_item(ui, "branch", "Злити з іншим проєктом…", "", open).clicked() {
             self.act_merge();
+            ui.close_menu();
+        }
+        if menu_item(ui, "restore", "Повернути оригінали гри", "", open).on_hover_text("Повертає в грі оригінальні файли (дані й js/plugins.js) із резервних копій, зроблених перед збіркою. Переклад у проєкті лишається").clicked() {
+            self.act_restore();
             ui.close_menu();
         }
         menu_group(ui, false);
@@ -10628,6 +10632,24 @@ mod ui_tests {
         h.run();
         h.run();
         assert!(!h.state().menu_row && h.query_by_label("Головне меню").is_some(), "після вибору пункту стрічка повернулась до бургера");
+    }
+
+    /// «Повернути оригінали гри» — видимий пункт меню «Файл» (раніше лише в палітрі Ctrl+K), а не прихована команда.
+    #[test]
+    fn restoring_the_original_game_files_is_a_visible_file_menu_item() {
+        let data = game("filemenurestore");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let mut h = harness(app);
+        h.run();
+        let p = center_of(&h, "Головне меню");
+        press_at(&mut h, p);
+        h.run();
+        let p = center_of(&h, "Меню Файл");
+        press_at(&mut h, p);
+        h.run();
+        h.run();
+        assert!(h.query_by_label("Повернути оригінали гри").is_some(), "пункт є в меню «Файл»");
     }
 
     /// Екран «Глосарій» на весь центр: пропозиція правила приймається кнопкою (текст не змінюється), зміна запису відкриває

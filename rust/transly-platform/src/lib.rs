@@ -427,6 +427,43 @@ pub fn plugin_enabled(data: &Path, needle: &str) -> Option<bool> {
     Some(on)
 }
 
+/// Розмір вікна гри й шрифт повідомлень, які задають плагіни (`js/plugins.js`): `Screen Width` у YEP_CoreEngine, `screenWidth` у Community_Basic,
+/// `Font Size` у YEP_MessageCore. Вимкнені плагіни не враховуються. `System.json` цього не знає, а саме від цього залежить, де гра ламає рядки.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScreenHint {
+    pub width: Option<i64>,
+    pub font: Option<i64>,
+}
+
+pub fn plugin_screen_hint(data: &Path) -> ScreenHint {
+    let Some(src) = jump_paths(data).ok().and_then(|(list, _)| fs::read_to_string(list).ok()) else { return ScreenHint::default() };
+    screen_hint_of(&src)
+}
+
+pub fn screen_hint_of(src: &str) -> ScreenHint {
+    let (Some(a), Some(b)) = (src.find('['), src.rfind(']')) else { return ScreenHint::default() };
+    let Ok(list) = serde_json::from_str::<serde_json::Value>(&src[a..=b]) else { return ScreenHint::default() };
+    let norm = |k: &str| k.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let num = |v: &serde_json::Value| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()).or_else(|| v.as_f64()).filter(|f| f.is_finite() && *f > 0.0).map(|f| f.round() as i64);
+    let mut hint = ScreenHint::default();
+    for pl in list.as_array().into_iter().flatten() {
+        if pl.get("status").and_then(|s| s.as_bool()) == Some(false) {
+            continue;
+        }
+        let name = pl.get("name").and_then(|n| n.as_str()).unwrap_or("").to_lowercase();
+        let Some(params) = pl.get("parameters").and_then(|p| p.as_object()) else { continue };
+        for (k, v) in params {
+            let k = norm(k);
+            if matches!(k.as_str(), "screenwidth" | "resolutionwidth") {
+                hint.width = num(v).filter(|w| (320..=4096).contains(w)).or(hint.width);
+            } else if k == "fontsize" && name.contains("messagecore") {
+                hint.font = num(v).filter(|f| (10..=96).contains(f)).or(hint.font);
+            }
+        }
+    }
+    hint
+}
+
 /// Undo `apply_jump_files`. True when something was changed.
 ///
 /// Only the plugin's own entry is taken out of `plugins.js`. The file is never replaced by an older copy: the game's own plugins can be
@@ -1113,6 +1150,19 @@ mod tests {
     }
 
     /// Перевірка «плагін увімкнено»: є в списку й не вимкнений; нема списку — `None`.
+    #[test]
+    fn the_window_size_comes_from_enabled_plugins() {
+        let src = r#"var $plugins =
+[
+{"name":"YEP_CoreEngine","status":true,"description":"x","parameters":{"Screen Width":"960","Screen Height":"540"}},
+{"name":"YEP_MessageCore","status":true,"description":"x","parameters":{"Font Size":"26"}},
+{"name":"Other","status":false,"description":"x","parameters":{"Screen Width":"1920"}}
+];"#;
+        assert_eq!(screen_hint_of(src), ScreenHint { width: Some(960), font: Some(26) });
+        assert_eq!(screen_hint_of("var $plugins =\n[\n];"), ScreenHint::default());
+        assert_eq!(screen_hint_of("не js"), ScreenHint::default());
+    }
+
     #[test]
     fn a_plugin_counts_only_when_it_is_listed_and_switched_on() {
         let base = std::env::temp_dir().join(format!("transly-plug-on-{}", std::process::id()));

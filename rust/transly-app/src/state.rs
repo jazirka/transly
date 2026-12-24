@@ -507,7 +507,17 @@ fn game_px_of(raw: &[(String, String)]) -> Option<(i64, i64)> {
     let text = &raw.iter().find(|(n, _)| n.rsplit('/').next() == Some("System.json"))?.1;
     let adv = serde_json::from_str::<serde_json::Value>(text).ok()?.get("advanced")?.clone();
     let n = |k: &str| adv.get(k).and_then(|v| v.as_f64()).filter(|f| f.is_finite() && *f > 0.0).map(|f| f.round() as i64);
-    Some((n("screenWidth").unwrap_or(816).clamp(320, 4096), n("fontSize")?.clamp(10, 96)))
+    Some((n("screenWidth").unwrap_or(816).clamp(320, 4096), n("fontSize").unwrap_or(28).clamp(10, 96)))
+}
+
+/// Вікно й шрифт гри: `System.json`, а потім те, що задають плагіни (`js/plugins.js`: ширина екрана, розмір шрифту повідомлень) — плагін виконується
+/// пізніше й перемагає. Без жодного джерела лишається стандартне вікно MV.
+fn game_px_with_plugins(system: Option<(i64, i64)>, hint: transly_platform::ScreenHint) -> Option<(i64, i64)> {
+    if hint.width.is_none() && hint.font.is_none() {
+        return system;
+    }
+    let (w, f) = system.unwrap_or((816, 28));
+    Some((hint.width.unwrap_or(w).clamp(320, 4096), hint.font.unwrap_or(f).clamp(10, 96)))
 }
 
 fn game_files_of(raw: &[(String, String)]) -> Vec<GameFile> {
@@ -1435,7 +1445,7 @@ impl AppState {
         // знімок рядків гри пишеться у файл проєкту лише під час збереження: у пам'яті він удвічі збільшував би проєкт
         project.snapshot = None;
         let n = views.len();
-        self.game_px = game_px_of(&files);
+        self.game_px = game_px_with_plugins(game_px_of(&files), transly_platform::plugin_screen_hint(dir));
         self.game_raw = files;
         self.views = views;
         self.snapshot_text = None;
@@ -6716,6 +6726,29 @@ menu.quit=Quit game
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert_eq!(starts(&runs), before, "після зупинки збірки гру не запущено");
         assert!(!s.game_running());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Ширина вікна гри береться з плагіна (YEP_CoreEngine), а не лише з `System.json`: від неї залежить, де гра ламає рядки.
+    #[test]
+    fn the_wrap_width_follows_the_screen_size_set_by_a_plugin() {
+        let base = std::env::temp_dir().join(format!("transly-app-screenhint-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game_dir = base.join("MyGame");
+        let data = game_dir.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(game_dir.join("js")).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let list = [cmd(101, r#""",0,0,2,"""#), cmd(401, r#""Hello""#), cmd(0, "")].join(",");
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{list}],"trigger":0}}]}}]}}"#)).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        assert_eq!(s.wrap_settings().px.width, 816, "без плагіна — стандартне вікно MV");
+        std::fs::write(game_dir.join("js").join("plugins.js"), "var $plugins =\n[\n{\"name\":\"YEP_CoreEngine\",\"status\":true,\"description\":\"\",\"parameters\":{\"Screen Width\":\"960\"}}\n];\n").unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        assert_eq!(s.wrap_settings().px.width, 960, "ширину задав плагін");
         let _ = std::fs::remove_dir_all(&base);
     }
 

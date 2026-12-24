@@ -257,6 +257,14 @@ type PreviewJob = (u64, [bool; 3], std::sync::mpsc::Receiver<Result<(usize, usiz
 /// Рядок правила QA для діалогу «Правила QA»: (id, назва, пояснення, рівень, рядків, виправних).
 pub type QaRuleRow = (String, String, String, String, usize, usize);
 
+/// Герої бази й перемикачі роду для ревізії `rev` (див. `AppState::actors`).
+#[derive(Default)]
+struct HeroCache {
+    rev: u64,
+    actors: Option<Vec<(u64, String)>>,
+    switches: Option<Option<(u64, u64)>>,
+}
+
 pub struct AppState {
     words_cache: std::cell::RefCell<WordsCache>,
     hint_scan: std::cell::RefCell<HintScan>,
@@ -282,6 +290,8 @@ pub struct AppState {
     /// Розібраний файл бази даних, з якого щойно брали картинки рядка: (назва файлу, JSON).
     db_cache: std::cell::RefCell<Option<(String, serde_json::Value)>>,
     names_cache: std::cell::RefCell<Option<(usize, transly_core::gamenames::GameNameIndex)>>,
+    /// Герої бази й перемикачі роду: читаються з гри лише раз на «ревізію» (відкриття, оновлення гри, правка), а не щокадру: (ревізія, герої, перемикачі).
+    hero_cache: std::cell::RefCell<HeroCache>,
     /// Розв'язувач записів для підкреслення складових (перебудовується, коли змінилась версія змін)
     lex_res: std::cell::RefCell<Option<(u64, std::rc::Rc<transly_core::lexrule::ProjectResolver>)>>,
     /// Розібрані довідкові мови (раніше розбирались заново щокадру: 78 мс на виклик при 3 мовах по 90 тис. рядків); скидається, коли міняється проєкт чи довідка
@@ -374,7 +384,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -4388,6 +4398,21 @@ impl AppState {
 
     /// Герої бази (`Actors.json`): номер і ім'я (переклад, а коли його нема, оригінал), у порядку бази.
     pub fn actors(&self) -> Vec<(u64, String)> {
+        {
+            let mut c = self.hero_cache.borrow_mut();
+            if c.rev != self.rev {
+                *c = HeroCache { rev: self.rev, ..Default::default() };
+            }
+            if let Some(v) = &c.actors {
+                return v.clone();
+            }
+        }
+        let v = self.actors_uncached();
+        self.hero_cache.borrow_mut().actors = Some(v.clone());
+        v
+    }
+
+    fn actors_uncached(&self) -> Vec<(u64, String)> {
         let Some(fi) = self.views.iter().position(|v| v.name.rsplit('/').next() == Some("Actors.json")) else { return Vec::new() };
         self.views[fi]
             .units
@@ -4435,6 +4460,21 @@ impl AppState {
     /// Перемикачі роду гри: номери перемикачів `MALE_CLASS` і `FEMALE_CLASS` із `System.json` (за назвою). `None`, коли таких нема:
     /// тоді рід героя в запуску не ставиться.
     pub fn gender_switches(&self) -> Option<(u64, u64)> {
+        {
+            let mut c = self.hero_cache.borrow_mut();
+            if c.rev != self.rev {
+                *c = HeroCache { rev: self.rev, ..Default::default() };
+            }
+            if let Some(v) = &c.switches {
+                return *v;
+            }
+        }
+        let v = self.gender_switches_uncached();
+        self.hero_cache.borrow_mut().switches = Some(v);
+        v
+    }
+
+    fn gender_switches_uncached(&self) -> Option<(u64, u64)> {
         // лише `System.json`: цей виклик іде щокадру для кожного героя в списку, а розбір усіх файлів гри (`game_files`) — це секунди
         let text = self.game_raw.iter().find(|(n, _)| n.rsplit('/').next() == Some("System.json")).map(|(_, t)| t)?;
         let names = serde_json::from_str::<serde_json::Value>(text).ok()?.get("switches")?.as_array()?.clone();
@@ -6560,6 +6600,37 @@ menu.quit=Quit game
         assert!(marker.exists(), "програму гри запущено");
         assert!(s.remove_jump_plugin().unwrap().contains("прибрано"));
         assert!(!game_dir.join("js").join("plugins").join("TranslyJump.js").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Герої читаються з гри раз на ревізію, а не щокадру; після правки імені героя й після оновлення гри список свіжий.
+    #[test]
+    fn the_hero_list_is_remembered_but_follows_edits_and_game_updates() {
+        let base = std::env::temp_dir().join(format!("transly-app-herocache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game_dir = base.join("MyGame");
+        let data = game_dir.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G","switches":["","MALE_CLASS","FEMALE_CLASS"]}"#).unwrap();
+        let write_actors = |names: &[&str]| {
+            let list: Vec<String> = names.iter().enumerate().map(|(i, n)| format!(r#"{{"id":{},"name":"{n}","nickname":"","profile":"","note":""}}"#, i + 1)).collect();
+            std::fs::write(data.join("Actors.json"), format!("[null,{}]", list.join(","))).unwrap();
+        };
+        write_actors(&["Hero", "Marina"]);
+        let mut s = AppState::default();
+        s.open_game(&game_dir).unwrap();
+        let first = s.actors();
+        assert_eq!(first, vec![(1, "Hero".to_string()), (2, "Marina".to_string())]);
+        assert_eq!(s.actors(), first, "другий виклик віддає запам'ятоване");
+        assert_eq!(s.gender_switches(), Some((1, 2)));
+        // перекладач дає героєві ім'я: список це бачить
+        let (fi, ri) = s.actor_row(1).unwrap();
+        s.edit(fi, ri, "Герой");
+        assert_eq!(s.actors()[0], (1, "Герой".to_string()));
+        // гра оновилась: з'явився третій герой — повторне відкриття бачить його
+        write_actors(&["Hero", "Marina", "Dan"]);
+        s.open_game(&game_dir).unwrap();
+        assert_eq!(s.actors().len(), 3);
         let _ = std::fs::remove_dir_all(&base);
     }
 

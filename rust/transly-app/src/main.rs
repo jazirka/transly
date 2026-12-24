@@ -1042,6 +1042,10 @@ impl App {
                     act = Some(40);
                 }
                 menu_sep(ui);
+                let all = self.st.visible_all(f).len();
+                if mi(ui, format!("Виділити всі рядки  ({all})   Ctrl+A"), all > n).on_hover_text("Усі рядки, видимі за поточним фільтром і пошуком у цьому файлі").clicked() {
+                    act = Some(21);
+                }
                 if mi(ui, "Зняти виділення", n > 1 || !self.checked.1.is_empty()).clicked() {
                     act = Some(20);
                 }
@@ -1077,6 +1081,7 @@ impl App {
             }
             Some(13) => self.hints_open = true,
             Some(20) => self.checked.1.clear(),
+            Some(21) => self.checked = (f, self.st.visible_all(f).into_iter().collect()),
             Some(40) => {
                 if let Some(r) = rows.first().copied() {
                     self.run_from(f, r);
@@ -9238,6 +9243,19 @@ mod ui_tests {
         h.run();
         // одне «Копіювати…» замість п'яти пунктів
         assert!(h.query_by_label("Копіювати для перевірки штучним інтелектом").is_none(), "п'яти пунктів копіювання більше нема");
+        // «Виділити всі рядки» є в меню й виділяє все видиме у файлі, навіть коли фокус у полі (де Ctrl+A виділяє текст)
+        let total = h.state().st.visible_all(0).len();
+        assert!(total > 1);
+        h.get_by_label_contains("Виділити всі рядки").click();
+        h.run();
+        assert_eq!((h.state().checked.0, h.state().checked.1.len()), (0, total), "усі видимі рядки виділено");
+        // знову відкриваємо меню на виділених рядках
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+        h.run();
+        h.input_mut().events.push(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+        h.run();
+        h.run();
         h.get_by_label("Копіювати…").click();
         h.run();
         h.run();

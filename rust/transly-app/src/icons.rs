@@ -15,6 +15,7 @@ fn body(name: &str) -> (&'static str, bool) {
         "book" => ("<path d='M3.5 2.5h8a1 1 0 0 1 1 1v10H4.5a1 1 0 0 1-1-1z'/><path d='M6 5.5h4'/>", false),
         "bell" => ("<path d='M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 14h3'/>", false),
         "keys" => ("<rect x='1.5' y='3.5' width='13' height='9' rx='1.8'/><path d='M4.2 6.5h.01M6.7 6.5h.01M9.3 6.5h.01M11.8 6.5h.01M4.5 9.5h7'/>", false),
+        "stop" => ("<rect x='4' y='4' width='8' height='8' rx='1.6'/>", true),
         "play" => ("<path d='M4.5 2.5l9 5.5-9 5.5z'/>", false),
         "caret" => ("<path d='M3.5 6l4.5 4.5L12.5 6'/>", false),
         "branch" => ("<circle cx='4.5' cy='3.5' r='1.6'/><circle cx='4.5' cy='12.5' r='1.6'/><circle cx='11.5' cy='6' r='1.6'/><path d='M4.5 5.1v5.8M11.5 7.6c0 2.4-3 2.4-7 3.3'/>", false),

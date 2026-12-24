@@ -698,6 +698,11 @@ pub fn restore_jump(roots: &Roots, data_dir: &str) -> Result<bool, String> {
 }
 
 pub fn launch(roots: &Roots, exe: &str) -> Result<(), String> {
+    launch_child(roots, exe).map(|_| ())
+}
+
+/// Запускає гру й віддає її процес, щоб застосунок міг бачити, чи гра ще працює, і закрити її.
+pub fn launch_child(roots: &Roots, exe: &str) -> Result<std::process::Child, String> {
     let p = roots.check(exe)?;
     if !p.is_file() {
         return Err("Файл гри не знайдено".into());
@@ -706,7 +711,18 @@ pub fn launch(roots: &Roots, exe: &str) -> Result<(), String> {
     if let Some(dir) = p.parent() {
         cmd.current_dir(dir);
     }
-    cmd.spawn().map(|_| ()).map_err(|e| format!("Не вдалося запустити гру: {e}"))
+    cmd.spawn().map_err(|e| format!("Не вдалося запустити гру: {e}"))
+}
+
+/// Негайно закриває запущену гру разом з усіма її допоміжними процесами (NW.js, на якому працює RPG Maker MV, запускає кілька).
+/// Нічого не питає: гра закривається без збереження.
+pub fn close_game_process(child: &mut std::process::Child) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("taskkill").args(["/PID", &child.id().to_string(), "/T", "/F"]).output();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 pub fn open_url(url: &str) -> Result<(), String> {

@@ -22,7 +22,7 @@ use transly_core::workflow::{edit, reconcile, submit, Stage, SubmitOptions, Subm
 use crate::plugins::PluginHost;
 use transly_core::filesync::{FilesReport, FilesState};
 use transly_platform::github::{github_sync, GithubSettings, HttpApi};
-use transly_platform::{apply_data, apply_jump, launch, register_picked_exe, restore_jump, plugin_listed, list_json, read_text, register_picked, restore_data, OutFile, Picked, Roots};
+use transly_platform::{apply_data, apply_jump, close_game_process, launch_child, register_picked_exe, restore_jump, plugin_listed, list_json, read_text, register_picked, restore_data, OutFile, Picked, Roots};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowStatus {
@@ -347,6 +347,10 @@ pub struct AppState {
     qa_cache: std::cell::RefCell<QaCache>,
     /// Збірка в гру, що триває у фоні (інтерфейс не завмирає).
     build_job: Option<BuildJob>,
+    /// Гра, запущена з цього застосунку (щоб її можна було закрити чи перезапустити), і те, як її запускали.
+    game_proc: Option<std::process::Child>,
+    last_play: Option<AfterBuild>,
+    build_started: Option<std::time::Instant>,
     pub game_raw: Vec<(String, String)>,
     /// Збереження проєкту в окремому потоці: результат (шлях чи помилка) забирає `save_poll`
     save_rx: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
@@ -384,7 +388,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -1054,6 +1058,7 @@ type GhostMap = std::rc::Rc<std::collections::HashMap<usize, Ghost>>;
 type MemGhosts = std::collections::HashMap<(usize, usize), Option<Ghost>>;
 
 /// Що робити, коли фонова збірка скінчиться.
+#[derive(Clone)]
 pub enum AfterBuild {
     Nothing,
     /// Запустити гру.
@@ -5642,6 +5647,51 @@ impl AppState {
         self.build_job.is_some()
     }
 
+    /// Скільки секунд іде поточна збірка (для кнопки «Збираю… N с»).
+    pub fn build_seconds(&self) -> Option<u64> {
+        self.build_job.as_ref().and(self.build_started).map(|t| t.elapsed().as_secs())
+    }
+
+    /// Чи гра, запущена з застосунку, ще працює.
+    pub fn game_running(&mut self) -> bool {
+        match self.game_proc.as_mut().map(|c| c.try_wait()) {
+            Some(Ok(None)) => true,
+            Some(_) => {
+                self.game_proc = None;
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Зупиняє збірку, що йде: її результат відкидається, у гру нічого не записується. Сам потік збірки добігає у фоні й нічого не змінює.
+    pub fn cancel_build(&mut self) -> String {
+        if self.build_job.take().is_some() {
+            self.build_started = None;
+            "Збірку зупинено. У гру нічого не записано".into()
+        } else {
+            "Збірка не йде".into()
+        }
+    }
+
+    /// Негайно закриває гру, запущену з застосунку (без збереження в самій грі).
+    pub fn close_game(&mut self) -> String {
+        match self.game_proc.take() {
+            Some(mut c) => {
+                close_game_process(&mut c);
+                "Гру закрито".into()
+            }
+            None => "Гра не запущена з цього застосунку".into(),
+        }
+    }
+
+    /// Закриває гру й запускає її знову з новою збіркою тим самим способом, яким запускали (з нуля чи зі сцени).
+    pub fn restart_game(&mut self) -> Result<String, String> {
+        let then = self.last_play.clone().unwrap_or(AfterBuild::Play);
+        self.close_game();
+        self.start_build(self.build_defaults(), then)
+    }
+
     /// Починає збірку у фоновому потоці: інтерфейс не завмирає. Коли скінчиться, `poll_build` запише файли в гру й виконає `then`.
     pub fn start_build(&mut self, c: BuildChoice, then: AfterBuild) -> Result<String, String> {
         if self.build_job.is_some() {
@@ -5665,6 +5715,7 @@ impl AppState {
             let _ = tx.send(BuildDone { files, included: res.included, skipped: res.skipped, unsupported: res.unsupported.len() });
         });
         let launching = !matches!(then, AfterBuild::Nothing);
+        self.build_started = Some(std::time::Instant::now());
         self.build_job = Some(BuildJob { rx, then });
         Ok(if launching { "Збираю переклад, потім запущу гру…".into() } else { "Збираю переклад…".into() })
     }
@@ -5707,7 +5758,8 @@ impl AppState {
                         },
                         _ => (String::new(), String::new()),
                     };
-                    launch(&self.roots, &exe)?;
+                    self.game_proc = Some(launch_child(&self.roots, &exe)?);
+                    self.last_play = Some(job.then.clone());
                     // форми за родом `\SEX[а|б]` у грі розгортає лише плагін; без нього гравець бачить сирі «[а|б]»
                     let gender = if done.files.iter().any(|f| f.content.to_lowercase().contains("\\sex[")) && plugin_listed(&self.roots, &dir.to_string_lossy(), "gender") == Some(false) {
                         " Увага: в перекладі є форми за родом \\SEX[…|…], а плагіна TerminaGender у js/plugins.js немає чи він вимкнений: у грі видно сирі «[а|б]». Поверніть рядок плагіна в plugins.js"
@@ -6600,6 +6652,70 @@ menu.quit=Quit game
         assert!(marker.exists(), "програму гри запущено");
         assert!(s.remove_jump_plugin().unwrap().contains("прибрано"));
         assert!(!game_dir.join("js").join("plugins").join("TranslyJump.js").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Гра, запущена з застосунку, видна як «працює», закривається негайно й перезапускається; збірку можна зупинити, нічого не записавши.
+    #[cfg(unix)]
+    #[test]
+    fn a_running_game_can_be_closed_and_restarted_and_a_build_can_be_stopped() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("transly-app-gamectl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game_dir = base.join("MyGame");
+        let data = game_dir.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let list = [cmd(101, r#""",0,0,2,"""#), cmd(401, r#""Hello""#), cmd(0, "")].join(",");
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{list}],"trigger":0}}]}}]}}"#)).unwrap();
+        let runs = game_dir.join("runs.txt");
+        let exe = game_dir.join("game.sh");
+        // «гра» працює довго: дописує рядок у файл при кожному запуску й спить
+        std::fs::write(&exe, format!("#!/bin/sh\necho start >> \"{}\"\nsleep 60\n", runs.display())).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        s.set_game_exe(&exe);
+        let wait = |s: &mut AppState| loop {
+            if let Some(m) = s.poll_build() {
+                break m;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let starts = |p: &std::path::Path| std::fs::read_to_string(p).unwrap_or_default().lines().count();
+        let wait_starts = |n: usize| {
+            for _ in 0..200 {
+                if starts(&runs) >= n {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            panic!("гру не запущено {n}-й раз");
+        };
+        assert!(!s.game_running(), "спершу гра не запущена");
+        s.play_game().unwrap();
+        assert!(s.building() && s.build_seconds().is_some(), "збірка йде");
+        assert!(wait(&mut s).contains("запущено"));
+        wait_starts(1);
+        assert!(s.game_running(), "гра працює");
+        // перезапуск: стару гру закрито, нову запущено знову
+        s.restart_game().unwrap();
+        assert!(wait(&mut s).contains("запущено"));
+        wait_starts(2);
+        assert!(s.game_running());
+        // негайне закриття
+        assert!(s.close_game().contains("закрито"));
+        assert!(!s.game_running(), "гру закрито");
+        assert!(s.close_game().contains("не запущена"));
+        // зупинка збірки: нічого не записано й не запущено
+        let before = starts(&runs);
+        s.play_game().unwrap();
+        assert!(s.cancel_build().contains("зупинено"));
+        assert!(!s.building() && s.poll_build().is_none());
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(starts(&runs), before, "після зупинки збірки гру не запущено");
+        assert!(!s.game_running());
         let _ = std::fs::remove_dir_all(&base);
     }
 

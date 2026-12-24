@@ -674,17 +674,46 @@ fn pill(ui: &mut egui::Ui, avatar: Option<&str>, icon: Option<&str>, text: &str,
 
 /// Єдина кнопка «запустити вибране»: ліворуч зелений ▶ з назвою вибраного (клік запускає), праворуч стрілка (клік розкриває список вибору).
 /// Повертає (чи запускати, відповідь для списку: прямокутник на всю кнопку, клік зі стрілки).
-fn run_split(ui: &mut egui::Ui, name: &str) -> (bool, egui::Response) {
-    let g = ui.painter().layout_no_wrap(name.to_string(), FontId::proportional(crate::theme::snap(13.0)), TEXT);
+/// Що зараз робить кнопка запуску (як у IntelliJ IDEA): готова, іде збірка (секунд), гра працює.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum RunState {
+    Idle,
+    Building(u64),
+    Game,
+}
+
+/// Червона квадратна кнопка «Зупинити» поруч із запуском: з'являється, лише поки йде збірка чи працює гра.
+fn stop_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+    let fill = BAD.gamma_multiply(if resp.hovered() { 0.32 } else { 0.16 });
+    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
+    icons::paint(ui, Rect::from_center_size(rect.center(), vec2(16.0, 16.0)), "stop", BAD);
+    resp.on_hover_text(tip)
+}
+
+fn run_split(ui: &mut egui::Ui, name: &str, state: RunState) -> (bool, egui::Response) {
+    let label = match state {
+        RunState::Idle => name.to_string(),
+        RunState::Building(s) => format!("Збираю… {s} с"),
+        RunState::Game => "Перезапустити".to_string(),
+    };
+    let g = ui.painter().layout_no_wrap(label, FontId::proportional(crate::theme::snap(13.0)), TEXT);
     let (w_main, w_caret) = (8.0 + 16.0 + 7.0 + g.size().x + 10.0, 26.0);
     let (rect, _) = ui.allocate_exact_size(vec2(w_main + w_caret, 28.0), Sense::hover());
     let enabled = ui.is_enabled();
     let main_r = Rect::from_min_size(rect.min, vec2(w_main, rect.height()));
     let caret_r = Rect::from_min_max(pos2(main_r.right(), rect.top()), rect.max);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let main = ui.interact(main_r, ui.id().with("run-split-main"), sense);
+    let main_sense = if state == RunState::Idle || state == RunState::Game { sense } else { Sense::hover() };
+    let main = ui.interact(main_r, ui.id().with("run-split-main"), main_sense);
     let caret = ui.interact(caret_r, ui.id().with("run-split-caret"), sense);
-    main.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, "Запустити (виконати вибране зліва)"));
+    let main_name = match state {
+        RunState::Idle => "Запустити (виконати вибране зліва)",
+        RunState::Building(_) => "Збірка йде",
+        RunState::Game => "Перезапустити гру",
+    };
+    main.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled && !matches!(state, RunState::Building(_)), main_name));
     caret.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
     // як сусідні елементи панелі: у спокої без фону й швів; при наведенні на кнопку з'являється м'яка заливка, а частина під вказівником трохи яскравіша
     let whole = main.hovered() || caret.hovered();
@@ -695,10 +724,22 @@ fn run_split(ui: &mut egui::Ui, name: &str) -> (bool, egui::Response) {
         ui.painter().rect_filled(part, radius, over_ground_at(part.center(), 0.07));
         ui.painter().vline(caret_r.left(), rect.top() + 7.0..=rect.bottom() - 7.0, Stroke::new(1.0_f32, LINE));
     }
-    icons::paint(ui, Rect::from_center_size(pos2(main_r.left() + 8.0 + 8.0, main_r.center().y), vec2(16.0, 16.0)), "play", if enabled { OK } else { DIM });
+    let icon_r = Rect::from_center_size(pos2(main_r.left() + 8.0 + 8.0, main_r.center().y), vec2(16.0, 16.0));
+    match state {
+        RunState::Idle => icons::paint(ui, icon_r, "play", if enabled { OK } else { DIM }),
+        RunState::Building(_) => {
+            egui::Spinner::new().size(14.0).color(accent_text()).paint_at(ui, icon_r.shrink(1.0));
+            ui.ctx().request_repaint();
+        }
+        RunState::Game => icons::paint(ui, icon_r, "refresh", if enabled { OK } else { DIM }),
+    }
     ui.painter().galley(pos2(main_r.left() + 8.0 + 16.0 + 7.0, main_r.center().y - g.size().y / 2.0), g, if enabled { TEXT } else { DIM });
     icons::paint(ui, Rect::from_center_size(caret_r.center(), vec2(10.0, 10.0)), "caret", MUTE);
-    let main = main.on_hover_text("Запустити вибране: збірку чи гру з поточного рядка");
+    let main = main.on_hover_text(match state {
+        RunState::Idle => "Запустити вибране: збірку чи гру з поточного рядка",
+        RunState::Building(_) => "Збірка йде. Червона ■ поруч її зупиняє",
+        RunState::Game => "Закрити гру й запустити знову з новою збіркою (так само, як запускали вперше)",
+    });
     let caret = caret.on_hover_text("Що запускати, персонаж, налаштування збірки").with_new_rect(rect);
     (main.clicked(), caret)
 }
@@ -1574,6 +1615,10 @@ impl App {
         if let Some(msg) = self.st.poll_build() {
             self.message = msg;
         }
+        if self.st.game_running() {
+            // гру можуть закрити поза застосунком: кнопка має це помітити
+            ctx.request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 1000 }));
+        }
         if self.st.building() {
             ctx.request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 500 } else { 100 }));
         }
@@ -1999,9 +2044,23 @@ impl App {
                     pop_right(ui, &bell, "inboxpop", 340.0, |ui| self.inbox_menu(ui));
                     ui.add_enabled_ui(can, |ui| {
                         let name = ["Збірка (файл)", "Збірка (гра)", "Поточна сцена"][self.run_cfg];
-                        let (go, menu) = run_split(ui, name);
+                        let rs = if self.st.building() { RunState::Building(self.st.build_seconds().unwrap_or(0)) } else if self.st.game_running() { RunState::Game } else { RunState::Idle };
+                        let (go, menu) = run_split(ui, name, rs);
                         if go {
-                            self.run_selected();
+                            match rs {
+                                RunState::Idle => self.run_selected(),
+                                RunState::Game => {
+                                    self.flush_draft();
+                                    self.message = self.st.restart_game().unwrap_or_else(|e| e);
+                                }
+                                RunState::Building(_) => {}
+                            }
+                        }
+                        if rs != RunState::Idle {
+                            let building = matches!(rs, RunState::Building(_));
+                            if stop_button(ui, if building { "Зупинити збірку: у гру нічого не запишеться" } else { "Закрити гру негайно (без збереження в самій грі)" }).clicked() {
+                                self.message = if building { self.st.cancel_build() } else { self.st.close_game() };
+                            }
                         }
                         pop_left_keep(ui, &menu, "cfgpop", 290.0, |ui| self.cfg_menu(ui));
                     });
@@ -11429,6 +11488,74 @@ mod ui_tests {
         drag(&mut h, dst, src);
         let pop = h.state().term_pop.as_ref().expect("переклад → оригінал відкриває вікно терміна");
         assert_eq!((pop.en.as_str(), pop.uk.as_str()), ("villager", "селянин"));
+    }
+
+    /// Верхня кнопка запуску, як в IntelliJ IDEA: поки гра працює, ▶ стає «Перезапустити», а поруч з'являється червона ■, що закриває гру.
+    #[cfg(unix)]
+    #[test]
+    fn while_the_game_runs_the_run_button_restarts_it_and_a_red_square_closes_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("transly-ui-rungame-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game_dir = base.join("MyGame");
+        let data = game_dir.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let list = serde_json::json!([{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":["Hello"]},{"code":0,"indent":0,"parameters":[]}]);
+        let map = serde_json::json!({"displayName":"T","events":[null,{"id":1,"name":"EV1","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map001.json"), map.to_string()).unwrap();
+        let exe = game_dir.join("game.sh");
+        std::fs::write(&exe, "#!/bin/sh\nsleep 60\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.set_game_exe(&exe);
+        app.run_cfg = 1;
+        let mut h = harness(app);
+        h.run_steps(3);
+        assert!(h.query_by_label("Закрити гру негайно (без збереження в самій грі)").is_none(), "поки гру не запущено, ■ нема");
+        h.state_mut().st.play_game().unwrap();
+        for _ in 0..200 {
+            h.run();
+            if h.state_mut().st.game_running() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run_steps(3);
+        h.get_by_label("Перезапустити гру");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("run-game.png")).unwrap();
+        }
+        h.get_by_label("Закрити гру негайно (без збереження в самій грі)").click();
+        h.run_steps(3);
+        assert!(!h.state_mut().st.game_running(), "гру закрито");
+        assert!(h.query_by_label("Закрити гру негайно (без збереження в самій грі)").is_none(), "після закриття ■ зникає");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Знімок трьох станів верхньої кнопки запуску: `TRANSLY_SHOTS=<тека> cargo test -p transly-app run_states_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn run_states_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        for (name, st) in [("idle", RunState::Idle), ("building", RunState::Building(3)), ("game", RunState::Game)] {
+            let mut h = Harness::builder().with_size(egui::vec2(360.0, 48.0)).build_ui(move |ui| {
+                theme::apply(ui.ctx());
+                egui::Frame::new().fill(theme::PANEL2).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if st != RunState::Idle {
+                            stop_button(ui, "Зупинити");
+                        }
+                        run_split(ui, "Збірка (файл)", st);
+                    });
+                });
+            });
+            h.run_steps(3);
+            h.render().unwrap().save(out.join(format!("run-{name}.png"))).unwrap();
+        }
     }
 
     /// Знімки способів позначити межу вікна гри: `TRANSLY_SHOTS=<тека> cargo test -p transly-app guide_style_shots -- --ignored`.

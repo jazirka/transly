@@ -2615,7 +2615,7 @@ impl App {
                 }
                 let shown = if !sc_view.is_empty() && text == buf_snap { sc_view.text.clone() } else { text.to_owned() };
                 // поле не активне: переклад курсивом і м'якшим кольором (як у списку); активне — звичайний текст
-                let mut job = egui::text::LayoutJob::simple(shown, ip(14.0), TEXT, wrap);
+                let mut job = egui::text::LayoutJob::simple(shown, crate::theme::game_font(ui.ctx(), 14.0), TEXT, wrap);
                 if !sc_raw && text == buf_snap {
                     job.sections.iter_mut().for_each(|sec| {
                         sec.format.italics = true;
@@ -4450,7 +4450,7 @@ impl App {
                             return ui.fonts(|f| f.layout_job(job));
                         }
                         let shown = if !tr_view.is_empty() && text == draft_snap { tr_view.text.clone() } else { text.to_owned() };
-                        let mut job = egui::text::LayoutJob::simple(shown, ip(15.0), TEXT, wrap);
+                        let mut job = egui::text::LayoutJob::simple(shown, crate::theme::game_font(ui.ctx(), 15.0), TEXT, wrap);
                         job.sections.iter_mut().for_each(|s| s.format.line_height = Some(22.5));
                         ui.fonts(|f| f.layout_job(job))
                     };

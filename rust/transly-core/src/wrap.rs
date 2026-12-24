@@ -352,6 +352,47 @@ fn heal_wrap_hyphens(text: &str, hyphen_char: &str, short: &dyn Fn(&str) -> bool
     out.join("\n")
 }
 
+/// Останній видимий символ рядка (без кодів `\c[0]`, `\!` і пробілів наприкінці).
+fn last_visible_char(line: &str) -> Option<char> {
+    static TAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:\\[A-Za-z]+\[\d*\]|\\[.|!^<>{}$]|\s)+$"#).unwrap());
+    TAIL.replace(line, "").chars().last()
+}
+
+/// Перший видимий символ рядка (без кодів на початку).
+fn first_visible_char(line: &str) -> Option<char> {
+    static HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^(?:\s|\\[A-Za-z]+\[\d*\])+"#).unwrap());
+    HEAD.replace(line, "").chars().next()
+}
+
+/// Розрив посеред фрази, якого ніщо не вимагає: рядок не закінчується розділовим знаком, наступний починається з малої літери (продовження), а його перше слово
+/// вміщається в кінці цього рядка. Це залишок старого переносу («котрі не↵личить»), а не навмисний розрив: склеюється. Списки й вірші (кожен рядок з великої літери)
+/// не чіпаються.
+fn heal_soft_breaks(text: &str, measure: &dyn Fn(&str) -> f64, width: f64) -> String {
+    if !text.contains('\n') {
+        return text.to_string();
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let mut cur = lines[i].to_string();
+        while i + 1 < lines.len() {
+            let next = lines[i + 1];
+            let ends_clause = last_visible_char(&cur).is_none_or(|c| !c.is_alphanumeric() && c != '-' && c != '\u{2010}');
+            let continues = first_visible_char(next).is_some_and(char::is_lowercase);
+            let word = next.split_whitespace().next().unwrap_or("");
+            if ends_clause || !continues || word.is_empty() || measure(&format!("{} {word}", cur.trim_end())) > width {
+                break;
+            }
+            cur = format!("{} {}", cur.trim_end(), next.trim_start());
+            i += 1;
+        }
+        out.push(cur);
+        i += 1;
+    }
+    out.join("\n")
+}
+
 fn plan_wrap_flow_inner(text: &str, o: &WrapOptions) -> WrapResult {
     let measure = |s: &str| -> f64 {
         let s = restore_forms(s);
@@ -366,6 +407,7 @@ fn plan_wrap_flow_inner(text: &str, o: &WrapOptions) -> WrapResult {
         // слово, розірване дефісом наприкінці рядка («нічогі-↵сінько»), — слід старого переносу, а не навмисний розрив перекладача: склеюємо його,
         // інакше лишився б короткий рядок із «нічогі-» навіть там, де слово давно влізло б у рядок
         let healed = heal_wrap_hyphens(text, &o.hyphen_char, &|l: &str| measure(l) < 0.6 * width);
+        let healed = heal_soft_breaks(&healed, &measure, width);
         let ls: Vec<&str> = healed.split('\n').collect();
         if ls.iter().all(|l| measure(l) <= width) {
             return WrapResult { text: healed.clone(), lines: ls.len(), over: vec![], hyphenated: 0, changed: false, too_many: too_many(ls.len()) };

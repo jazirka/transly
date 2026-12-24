@@ -67,3 +67,21 @@ fn a_word_split_by_an_old_wrap_hyphen_is_healed_even_when_manual_breaks_are_kept
     let kept = "Перший рядок.\nДругий рядок.";
     assert_eq!(plan_wrap(kept, &WrapOptions { width: 60.0, keep: WrapKeep::Long, ..Default::default() }).text, kept);
 }
+
+#[test]
+fn a_stale_break_in_the_middle_of_a_phrase_is_healed_but_lists_and_clause_ends_stay() {
+    use transly_core::wrapconfig::WrapKeep;
+    let o = |w: f64| WrapOptions { width: w, keep: WrapKeep::Long, ..Default::default() };
+    // «котрі не↵личить»: розрив без розділового знака перед малою літерою, слово вміщається — склеюється
+    let stale = "Скелет помітно тремтить і постійно чухається. Навіть у тих місцях,\nкотрі не\nличить чесати прилюдно...»";
+    assert_eq!(plan_wrap(stale, &o(70.0)).text, "Скелет помітно тремтить і постійно чухається. Навіть у тих місцях,\nкотрі не личить чесати прилюдно...»");
+    // розрив після коми чи крапки лишається навмисним
+    let kept = "Перший рядок,\nдругий рядок.";
+    assert_eq!(plan_wrap(kept, &o(70.0)).text, kept);
+    // список із великої літери не склеюється
+    let list = "Меч\nЩит\nЛук";
+    assert_eq!(plan_wrap(list, &o(70.0)).text, list);
+    // слово не вміщається в кінці рядка — розрив лишається
+    let tight = "Дуже довге слово у кінці\nпродовження";
+    assert_eq!(plan_wrap(tight, &o(25.0)).text, tight);
+}

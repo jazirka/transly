@@ -43,9 +43,69 @@ fn norm(v: &Value) -> Value {
     }
 }
 
-/// Чи є в тексті слово, розірване дефісом наприкінці рядка перед малою літерою («нічогі-↵сінько»). Навмисна розбіжність зі старим застосунком:
-/// в режимі «лишати рядки перекладача» новий склеює такий уламок старого переносу, а старий лишав.
+/// Чи є в тексті розрив, який новий перенос в режимі «лишати рядки перекладача» вважає залишком старого переносу й склеює (старий застосунок лишав):
+/// слово, розірване дефісом наприкінці рядка («нічогі-↵сінько»), або розрив посеред фрази (рядок без розділового знака наприкінці, далі мала літера).
 pub fn has_stranded_hyphen(text: &str) -> bool {
     let lines: Vec<&str> = text.split('\n').collect();
-    lines.windows(2).any(|w| w[0].ends_with(['-', '\u{2010}', '\u{2011}', '\u{ad}']) && w[1].chars().next().is_some_and(char::is_lowercase))
+    lines.windows(2).any(|w| {
+        let next_lower = first_visible(w[1]).is_some_and(char::is_lowercase);
+        let hyphen = w[0].ends_with(['-', '\u{2010}', '\u{2011}', '\u{ad}']);
+        let open_phrase = last_visible(w[0]).is_some_and(|c| c.is_alphanumeric());
+        next_lower && (hyphen || open_phrase)
+    })
+}
+
+/// Перший символ рядка без пробілів і кодів гри на початку (`\\C[2]`, `\\!`).
+fn first_visible(line: &str) -> Option<char> {
+    let mut it = line.chars().peekable();
+    loop {
+        match it.peek().copied() {
+            Some(c) if c.is_whitespace() => {
+                it.next();
+            }
+            Some('\\') => {
+                it.next();
+                if it.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
+                    while it.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
+                        it.next();
+                    }
+                    if it.peek() == Some(&'[') {
+                        for c in it.by_ref() {
+                            if c == ']' {
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    it.next();
+                }
+            }
+            other => return other,
+        }
+    }
+}
+
+/// Останній символ рядка без пробілів і кодів гри наприкінці.
+fn last_visible(line: &str) -> Option<char> {
+    let t = line.trim_end();
+    let t = regex_tail(t);
+    t.chars().last()
+}
+
+fn regex_tail(mut t: &str) -> &str {
+    loop {
+        let before = t;
+        t = t.trim_end();
+        if let Some(i) = t.rfind('\\') {
+            let tail = &t[i + 1..];
+            let ok = tail.chars().next().is_some_and(|c| ".|!^<>{}$".contains(c)) && tail.chars().count() == 1
+                || tail.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && tail.ends_with(']') && tail.contains('[');
+            if ok {
+                t = &t[..i];
+            }
+        }
+        if t == before {
+            return t;
+        }
+    }
 }

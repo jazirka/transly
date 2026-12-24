@@ -1220,6 +1220,12 @@ impl AppState {
             let name = if is_rpg(&f.name) { f.name.clone() } else { rel(&f.path) };
             items.push((name, f.path.clone(), f.orig.clone()));
         }
+        // параметри плагінів гри (`js/plugins.js`): тексти меню налаштувань тощо; лежать поза `data`, читаються разом з резервною копією оригіналу
+        if !rpg.is_empty() {
+            if let Some(pf) = transly_platform::plugins_js_file(&self.roots, &d) {
+                items.push((pf.name, pf.path, pf.orig));
+            }
+        }
         items.sort_by(|a, b| transly_core::collate::locale_compare(&a.0, &b.0));
         let mut raw: Vec<(String, String)> = Vec::new();
         for (name, path, orig) in &items {
@@ -6749,6 +6755,48 @@ menu.quit=Quit game
         let mut s = AppState::default();
         s.open_game(&data).unwrap();
         assert_eq!(s.wrap_settings().px.width, 960, "ширину задав плагін");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Тексти з параметрів плагінів (`js/plugins.js`) стають файлом проєкту, шукаються, перекладаються й потрапляють у гру збіркою;
+    /// «Відновити оригінали» повертає оригінальний `plugins.js`.
+    #[test]
+    fn plugin_parameters_are_translated_found_and_built_into_plugins_js() {
+        let base = std::env::temp_dir().join(format!("transly-app-plugintext-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game_dir = base.join("MyGame");
+        let data = game_dir.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(game_dir.join("js")).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let list = [cmd(101, r#""",0,0,2,"""#), cmd(401, r#""Hello""#), cmd(0, "")].join(",");
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{list}],"trigger":0}}]}}]}}"#)).unwrap();
+        let original = "var $plugins =\n[\n{\"name\":\"Options\",\"status\":true,\"description\":\"\",\"parameters\":{\"Help\":\"A list of all of the game's settings.\",\"Size\":\"28\"}}\n];\n";
+        std::fs::write(game_dir.join("js").join("plugins.js"), original).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let f = s.file_names().iter().position(|n| n == "plugins.js").expect("plugins.js у списку файлів");
+        assert_eq!(s.row_count(f), 1, "лише текст, без чисел");
+        assert!(s.source_of(f, 0).starts_with("A list of all"));
+        s.submit(f, 0, "Перелік усіх налаштувань гри.").unwrap();
+        s.start_build(s.build_defaults(), AfterBuild::Nothing).unwrap();
+        loop {
+            if s.poll_build().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let built = std::fs::read_to_string(game_dir.join("js").join("plugins.js")).unwrap();
+        assert!(built.contains("Перелік усіх налаштувань гри.") && built.contains("\"Size\":\"28\""), "{built}");
+        assert!(!data.join("plugins.js").exists(), "у data нічого зайвого");
+        // після збірки оригінал береться з резервної копії, а не з перекладеного файлу
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let f = s.file_names().iter().position(|n| n == "plugins.js").unwrap();
+        assert!(s.source_of(f, 0).starts_with("A list of all"), "оригінал, а не переклад: {}", s.source_of(f, 0));
+        assert!(s.restore_originals().is_ok());
+        assert_eq!(std::fs::read_to_string(game_dir.join("js").join("plugins.js")).unwrap(), original, "оригінал повернуто");
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -714,12 +714,52 @@ pub fn read_image(roots: &Roots, game: &str, rel: &str) -> Result<Vec<u8>, Strin
     fs::read(find_image(roots, game, rel)?).map_err(|e| e.to_string())
 }
 
+/// Назва файлу параметрів плагінів гри: він лежить не в `data`, а в `js`, тож пишеться й читається окремо (своя резервна копія оригіналу).
+pub const PLUGINS_JS: &str = "plugins.js";
+
+/// `js/plugins.js` гри, коли він є: шлях і оригінал із резервної копії (файл міг уже містити переклад).
+pub fn plugins_js_file(roots: &Roots, dir: &str) -> Option<JsonFile> {
+    let d = roots.check_read(dir).ok()?;
+    let (list, _) = jump_paths(&d).ok()?;
+    let js = list.parent()?;
+    // гру обрано в діалозі, тож її `js` і резервна копія поруч (лише для читання цього файлу) теж дозволені
+    roots.allow(js);
+    roots.allow(&backup_dir(js));
+    let orig = original_of(js, PLUGINS_JS, &read_written(js));
+    Some(JsonFile { name: PLUGINS_JS.into(), path: list.to_string_lossy().to_string(), orig })
+}
+
 pub fn apply_data(roots: &Roots, data_dir: &str, files: &[OutFile]) -> Result<usize, String> {
-    apply_files(&roots.check(data_dir)?, files)
+    let dir = roots.check(data_dir)?;
+    // `plugins.js` лежить в `js`: його пише окремий виклик, з власною резервною копією оригіналу
+    let (plug, rest): (Vec<&OutFile>, Vec<&OutFile>) = files.iter().partition(|f| f.name == PLUGINS_JS);
+    let rest: Vec<OutFile> = rest.into_iter().map(|f| OutFile { name: f.name.clone(), content: f.content.clone() }).collect();
+    let mut n = if rest.is_empty() && !plug.is_empty() { 0 } else { apply_files(&dir, &rest)? };
+    if let Some(p) = plug.first() {
+        let (list, _) = jump_paths(&dir)?;
+        let js = list.parent().ok_or("Некоректний шлях до js/plugins.js")?;
+        n += apply_files(js, &[OutFile { name: p.name.clone(), content: p.content.clone() }])?;
+    }
+    Ok(n)
 }
 
 pub fn restore_data(roots: &Roots, data_dir: &str) -> Result<usize, String> {
-    restore_files(&roots.check(data_dir)?)
+    let dir = roots.check(data_dir)?;
+    let mut n = match restore_files(&dir) {
+        Ok(n) => n,
+        Err(e) if e == "Резервної копії оригіналів немає" => 0,
+        Err(e) => return Err(e),
+    };
+    // параметри плагінів: повертаємо оригінальний `plugins.js`, коли ми його підміняли
+    if let Ok((list, _)) = jump_paths(&dir) {
+        if let Some(js) = list.parent().filter(|j| backup_dir(j).join(PLUGINS_JS).is_file()) {
+            n += restore_files(js)?;
+        }
+    }
+    if n == 0 {
+        return Err("Резервної копії оригіналів немає".into());
+    }
+    Ok(n)
 }
 
 pub fn apply_jump(roots: &Roots, data_dir: &str, source: &str) -> Result<(), String> {
@@ -1150,6 +1190,32 @@ mod tests {
     }
 
     /// Перевірка «плагін увімкнено»: є в списку й не вимкнений; нема списку — `None`.
+    #[test]
+    fn plugin_parameters_are_written_to_js_with_their_own_backup_and_restored() {
+        let base = std::env::temp_dir().join(format!("transly-pluginsjs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let game = base.join("game");
+        fs::create_dir_all(game.join("data")).unwrap();
+        fs::create_dir_all(game.join("js")).unwrap();
+        fs::write(game.join("data").join("System.json"), "{}").unwrap();
+        let original = "var $plugins =\n[\n{\"name\":\"Options\",\"status\":true,\"description\":\"\",\"parameters\":{\"Help\":\"Hello world\"}}\n];\n";
+        fs::write(game.join("js").join("plugins.js"), original).unwrap();
+        let roots = Roots::default();
+        roots.allow(&game);
+        let data = game.join("data").to_string_lossy().to_string();
+        let f = plugins_js_file(&roots, &data).expect("plugins.js знайдено");
+        assert_eq!((f.name.as_str(), f.orig.is_none()), ("plugins.js", true), "резервної копії ще нема");
+        let n = apply_data(&roots, &data, &[OutFile { name: "plugins.js".into(), content: original.replace("Hello world", "Привіт, світе") }]).unwrap();
+        assert_eq!(n, 1);
+        assert!(fs::read_to_string(game.join("js").join("plugins.js")).unwrap().contains("Привіт, світе"));
+        assert!(!game.join("data").join("plugins.js").exists(), "у data нічого зайвого");
+        let f = plugins_js_file(&roots, &data).unwrap();
+        assert_eq!(fs::read_to_string(f.orig.expect("оригінал збережено")).unwrap(), original, "оригінал береться з резервної копії");
+        assert_eq!(restore_data(&roots, &data).unwrap(), 1);
+        assert_eq!(fs::read_to_string(game.join("js").join("plugins.js")).unwrap(), original, "оригінальний plugins.js повернуто");
+        let _ = fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn the_window_size_comes_from_enabled_plugins() {
         let src = r#"var $plugins =

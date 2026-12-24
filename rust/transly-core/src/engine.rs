@@ -2,11 +2,12 @@
 //! (RPG Maker, JSON локалізації, gettext, CSV, Ren'Py) у порядку пріоритету; формати плагінів прийдуть з `ext/*`.
 
 use crate::formats::{csv, localejson, po, renpy};
+use crate::pluginparams;
 use crate::model::{GameFile, Translations, Unit};
 use crate::rpgmaker::{apply_rpgmaker, extract_rpgmaker, is_rpgmaker_file, ExtractOptions};
 use serde_json::Value;
 
-/// Ідентифікатор формату: `rpgmaker`, `locale-json`, `gettext`, `csv`, `renpy`.
+/// Ідентифікатор формату: `rpgmaker`, `locale-json`, `gettext`, `csv`, `renpy`, `plugins` (параметри плагінів, `js/plugins.js`).
 pub type FormatId = &'static str;
 
 /// Результат запису: розібраний JSON для JSON-форматів, рядок для текстових.
@@ -36,6 +37,9 @@ pub fn format_of(name: &str) -> Option<FormatId> {
     if e == ".json" && localejson::looks_like_locale_file(name) {
         return Some("locale-json");
     }
+    if b == pluginparams::FILE {
+        return Some("plugins");
+    }
     match e.as_str() {
         ".po" | ".pot" => Some("gettext"),
         ".csv" | ".tsv" => Some("csv"),
@@ -46,7 +50,7 @@ pub fn format_of(name: &str) -> Option<FormatId> {
 
 /// Текстові формати несуть вміст у `text`; JSON-формати — у `json`.
 pub fn is_text_format(id: Option<FormatId>) -> bool {
-    matches!(id, Some("gettext" | "csv" | "renpy"))
+    matches!(id, Some("gettext" | "csv" | "renpy" | "plugins"))
 }
 
 /// Витягує кожен рядок для перекладу з одного файлу. Невідомі файли не дають рядків.
@@ -57,6 +61,7 @@ pub fn extract(file: &GameFile, opts: &ExtractOptions) -> Vec<Unit> {
         Some("gettext") => file.text.as_deref().map_or(vec![], po::extract_po),
         Some("csv") => file.text.as_deref().map_or(vec![], csv::extract_csv),
         Some("renpy") => file.text.as_deref().map_or(vec![], renpy::extract_renpy),
+        Some("plugins") => file.text.as_deref().map_or(vec![], pluginparams::extract_plugin_params),
         _ => vec![],
     }
 }
@@ -69,6 +74,7 @@ pub fn apply(file: &GameFile, tr: &Translations) -> Applied {
         Some("gettext") => Applied::Text(po::apply_po(file.text.as_deref().unwrap_or(""), tr)),
         Some("csv") => Applied::Text(csv::apply_csv(file.text.as_deref().unwrap_or(""), tr)),
         Some("renpy") => Applied::Text(renpy::apply_renpy(file.text.as_deref().unwrap_or(""), tr)),
+        Some("plugins") => Applied::Text(pluginparams::apply_plugin_params(file.text.as_deref().unwrap_or(""), tr)),
         _ => Applied::Json(file.json.clone()),
     }
 }

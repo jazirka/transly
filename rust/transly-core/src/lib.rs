@@ -64,6 +64,7 @@ pub mod qaconfig;
 pub mod qarules;
 pub mod queue;
 pub mod package;
+pub mod pluginparams;
 pub mod plugins;
 pub mod pluralexpr;
 pub mod plural;

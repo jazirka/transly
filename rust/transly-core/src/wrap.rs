@@ -203,6 +203,36 @@ fn hard_break_segments(text: &str) -> Vec<&str> {
     out
 }
 
+/// Абзаци оригіналу переносяться в переклад: коли оригінал ділиться на розповідь і репліку (див. `hard_break_segments`), а в перекладі
+/// розриву між ними нема (усе в одному рядку), він ставиться на місці першого кінця речення перед лапками чи тире. Розриви, які
+/// перекладач уже зробив, не чіпаються; зайвих не додається.
+pub fn mirror_speech_breaks(source: &str, text: &str) -> String {
+    let want = hard_break_segments(source).len().saturating_sub(1);
+    let have = hard_break_segments(text).len().saturating_sub(1);
+    if want <= have {
+        return text.to_string();
+    }
+    let mut need = want - have;
+    let mut out = String::with_capacity(text.len());
+    let mut line_start = 0usize;
+    for (i, ch) in text.char_indices() {
+        if ch == '\n' {
+            line_start = i + 1;
+        }
+        if ch == ' ' && need > 0 {
+            let next_end = text[i + 1..].find('\n').map_or(text.len(), |k| i + 1 + k);
+            if ends_sentence(&text[line_start..i]) && starts_speech(&text[i + 1..next_end]) {
+                out.push('\n');
+                line_start = i + 1;
+                need -= 1;
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// Переносить кожен абзац окремо: абзаци розділяють навмисні розриви (`hard_break_segments`), решта розривів — лише перенос під вікно.
 fn plan_wrap_segments(text: &str, o: &WrapOptions) -> WrapResult {
     let segs = hard_break_segments(text);
@@ -412,6 +442,8 @@ pub struct MessageLike {
     pub kind: Option<String>,
     pub key: Option<String>,
     pub face: Option<String>,
+    /// Оригінал рядка: з нього береться, чи ділиться повідомлення на окремі абзаци (розповідь і репліка).
+    pub source: Option<String>,
 }
 
 /// Рядок Ren'Py (`L12`): його формує рушій.
@@ -469,8 +501,10 @@ pub fn measure_of(plan: &WrapPlan) -> Measure {
 /// Переносить одне повідомлення так, як налаштований проєкт; текст повертається як був, коли нема ширини.
 pub fn wrap_message(plan: &WrapPlan, unit: &MessageLike, text: &str) -> WrapResult {
     let s = &plan.settings;
-    plan_wrap(
-        text,
+    let mirrored = unit.source.as_deref().map(|src| mirror_speech_breaks(src, text));
+    let wrapped_from = mirrored.as_deref().unwrap_or(text);
+    let mut r = plan_wrap(
+        wrapped_from,
         &WrapOptions {
             width: width_of(plan, unit),
             measure: Some(measure_of(plan)),
@@ -481,7 +515,9 @@ pub fn wrap_message(plan: &WrapPlan, unit: &MessageLike, text: &str) -> WrapResu
             keep: s.keep,
             max_lines: if unit.kind.as_deref() == Some("dialogue") { s.max_lines as usize } else { 0 },
         },
-    )
+    );
+    r.changed = r.text != text;
+    r
 }
 
 fn mode_str(m: WrapMode) -> &'static str {

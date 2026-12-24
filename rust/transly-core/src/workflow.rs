@@ -192,7 +192,7 @@ pub fn submit(prev: Option<&Entry>, unit: &Unit, stage: Stage, now: i64, opts: &
     // режим перенесення «у тексті»: переноси ставляться при надсиланні, тож вичитується те, що покаже гра
     let like = UnitLike::from(unit);
     if let Some(plan) = &opts.qa.wrap {
-        let m = crate::wrap::MessageLike { kind: like.kind.clone(), key: like.key.clone(), face: like.face.clone() };
+        let m = crate::wrap::MessageLike { kind: like.kind.clone(), key: like.key.clone(), face: like.face.clone(), source: Some(like.source.clone()) };
         if stage == Stage::Translate && plan.settings.mode == crate::wrapconfig::WrapMode::Text && crate::wrap::is_message_unit(&m) {
             let w = crate::wrap::wrap_message(plan, &m, &prev.target);
             if w.changed {

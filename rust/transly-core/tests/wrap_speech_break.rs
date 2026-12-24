@@ -38,3 +38,19 @@ fn an_ordinary_line_break_inside_a_sentence_is_still_just_a_wrap() {
     let out = wrap("Вітаю.\nТи прийшов.", 80.0);
     assert_eq!(out, "Вітаю. Ти прийшов.");
 }
+
+#[test]
+fn the_break_between_narration_and_reply_is_taken_from_the_original() {
+    use transly_core::wrap::mirror_speech_breaks;
+    let src = "You hear voices from the wizard...\n\\c[7]\"See. This is what you get.\"\\c[0]";
+    // у перекладі все в одному рядку: розрив ставиться перед репліною
+    let one = "Ви чуєте голоси чародія... \\c[7]«Бачиш. Ось що ти отримуєш.»\\c[0]";
+    assert_eq!(mirror_speech_breaks(src, one), "Ви чуєте голоси чародія...\n\\c[7]«Бачиш. Ось що ти отримуєш.»\\c[0]");
+    // розрив перекладача вже є: нічого не додається
+    let two = "Ви чуєте голоси чародія...\n\\c[7]«Бачиш. Ось що ти отримуєш.»\\c[0]";
+    assert_eq!(mirror_speech_breaks(src, two), two);
+    // в оригіналі розриву нема: переклад не чіпається
+    assert_eq!(mirror_speech_breaks("Hello. \"Hi\"", "Привіт. «Привіт»"), "Привіт. «Привіт»");
+    // в перекладі нема де поставити розрив (немає репліки): без змін
+    assert_eq!(mirror_speech_breaks(src, "Ви чуєте голоси чародія і все."), "Ви чуєте голоси чародія і все.");
+}

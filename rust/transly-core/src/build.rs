@@ -108,7 +108,7 @@ pub fn build(game: &[GameFile], views: &[FileView], saved: &SavedProject, opts: 
             let spoken = matches!(u.kind, UnitKind::Dialogue | UnitKind::Scroll);
             let fitted = if spoken { e.target.clone() } else { with_edges(&u.source, &e.target) };
             let padded = if fitted != e.target { Entry { target: fitted, ..e.clone() } } else { e.clone() };
-            let m = MessageLike { kind: Some(kind_str(&u.kind).into()), key: Some(u.key.clone()), face: u.face.clone() };
+            let m = MessageLike { kind: Some(kind_str(&u.kind).into()), key: Some(u.key.clone()), face: u.face.clone(), source: Some(u.source.clone()) };
             let put = match plan {
                 Some(p) if wrapping && fmt == Some("rpgmaker") && is_message_unit(&m) => wrapped(p, &m, &padded, &mut out.wrap),
                 _ => padded,

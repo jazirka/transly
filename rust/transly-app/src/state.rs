@@ -5102,7 +5102,7 @@ impl AppState {
         }
         let u = self.unit(f, r)?;
         let plan = self.wrap_view_plan()?;
-        let m = transly_core::wrap::MessageLike { kind: Some(transly_core::build::kind_str(&u.kind).into()), key: Some(u.key.clone()), face: u.face.clone() };
+        let m = transly_core::wrap::MessageLike { kind: Some(transly_core::build::kind_str(&u.kind).into()), key: Some(u.key.clone()), face: u.face.clone(), source: Some(u.source.clone()) };
         if !transly_core::wrap::is_message_unit(&m) {
             return None;
         }
@@ -5114,7 +5114,7 @@ impl AppState {
     pub fn wrap_preview(&self, text: &str, face: bool) -> (String, usize) {
         let opts = self.qa_options();
         let Some(plan) = opts.wrap else { return (text.to_string(), 0) };
-        let m = transly_core::wrap::MessageLike { kind: Some("dialogue".into()), key: None, face: face.then(|| "Face".to_string()) };
+        let m = transly_core::wrap::MessageLike { kind: Some("dialogue".into()), key: None, face: face.then(|| "Face".to_string()), source: None };
         let r = transly_core::wrap::wrap_message(&plan, &m, text);
         let n = r.text.split('\n').count();
         (r.text, n)
@@ -6874,6 +6874,11 @@ menu.quit=Quit game
         let shown = s.wrap_view_text(f, r, tr).unwrap_or_else(|| tr.to_string());
         let first = shown.lines().next().unwrap();
         assert!(!first.contains('«') && !first.contains("\\c[7]"), "репліку доточено до білого рядка: {shown}");
+        assert!(shown.lines().any(|l| l.starts_with("\\c[7]«")), "{shown}");
+        // у перекладі все в одному рядку, а в оригіналі два абзаци: розрив береться з оригіналу
+        let flat = "У вашій свідомості лунає голос відтятої голови чародія... \\c[7]«Бачиш. От собі й маєш за непослух. Ти заслуговуєш на це, СЛИМАЧЕ!»\\c[0]";
+        let shown = s.wrap_view_text(f, r, flat).expect("розрив додано з оригіналу");
+        assert!(!shown.lines().next().unwrap().contains('«'), "два абзаци: {shown}");
         assert!(shown.lines().any(|l| l.starts_with("\\c[7]«")), "{shown}");
         let _ = std::fs::remove_dir_all(&base);
     }

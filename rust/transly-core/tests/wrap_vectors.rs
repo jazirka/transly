@@ -19,7 +19,7 @@ fn result_json(w: &WrapResult) -> Value {
     json!({ "text": w.text, "lines": w.lines, "over": w.over, "hyphenated": w.hyphenated, "changed": w.changed, "tooMany": w.too_many })
 }
 fn unit_of(v: &Value) -> MessageLike {
-    MessageLike { kind: v["kind"].as_str().map(String::from), key: v["key"].as_str().map(String::from), face: v["face"].as_str().map(String::from) }
+    MessageLike { kind: v["kind"].as_str().map(String::from), key: v["key"].as_str().map(String::from), face: v["face"].as_str().map(String::from), source: None }
 }
 
 #[test]

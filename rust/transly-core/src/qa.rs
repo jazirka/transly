@@ -100,7 +100,7 @@ impl From<&Unit> for UnitLike {
 }
 impl UnitLike {
     fn msg(&self) -> MessageLike {
-        MessageLike { kind: self.kind.clone(), key: self.key.clone(), face: self.face.clone() }
+        MessageLike { kind: self.kind.clone(), key: self.key.clone(), face: self.face.clone(), source: Some(self.source.clone()) }
     }
 }
 

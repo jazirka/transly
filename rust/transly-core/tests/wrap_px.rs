@@ -54,7 +54,7 @@ fn a_gender_form_is_measured_by_its_wider_variant_and_never_split() {
     assert_eq!(m("пішов|пішла"), 5.0);
     assert_eq!(m("звичайний текст"), 15.0);
     // абзац із формою: рядок не обривається через «зайві» знаки розмітки
-    let unit = MessageLike { kind: Some("dialogue".into()), key: None, face: None };
+    let unit = MessageLike { kind: Some("dialogue".into()), key: None, face: None, source: None };
     let text = "Аби пояснити, у якій ти зараз \\SEX[опинився|опинилася]. Аби розповісти про ту неабияку нагоду, котра";
     let r = wrap_message(&plan, &unit, text);
     let lines: Vec<&str> = r.text.split('\n').collect();

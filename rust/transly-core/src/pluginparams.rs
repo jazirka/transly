@@ -19,6 +19,21 @@ fn split(src: &str) -> Option<(&str, Vec<Value>, &str)> {
     Some((&src[..a], list.as_array()?.clone(), &src[b + 1..]))
 }
 
+/// Формула, код, колір чи список шрифтів, а не текст для гравця (`customMin || 1`, `rate = user.cri * (1 - target.cev);`, `rgba(0, 0, 0, 0.6)`, `SimHei, Heiti TC, sans-serif`).
+fn looks_like_code(t: &str) -> bool {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static CALL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z_$][\w$]*\(").unwrap());
+    static PROP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[A-Za-z_]\w+\.[A-Za-z_]\w+\b").unwrap());
+    static CAMEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[a-z]+[A-Z]\w*\b").unwrap());
+    static ARITH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s[*/+]\s|\s-\s*\d|\d\s*[*/]\s*\d").unwrap());
+    const BAD: [&str; 22] = ["()", "=>", "{", "}", "$game", "$data", "function", "return ", ".length", "this.", "var ", "SceneManager", "Window_", "Scene_", "Sprite_", "||", "&&", "==", "!=", ">=", "<=", "sans-serif"];
+    if BAD.iter().any(|k| t.contains(k)) || t.contains('=') || t.ends_with(';') || t.starts_with('(') || t.contains("serif") || t.contains("monospace") {
+        return true;
+    }
+    CALL.is_match(t) || PROP.is_match(t) || CAMEL.is_match(t) || ARITH.is_match(t)
+}
+
 /// Чи схоже значення параметра на текст для гравця.
 pub fn looks_like_text(v: &str) -> bool {
     let t = v.trim();
@@ -31,8 +46,7 @@ pub fn looks_like_text(v: &str) -> bool {
     if t.starts_with(['{', '[', '#', '/', '.']) || t.contains("://") || t.contains('\\') && !t.contains("\\c[") && !t.contains("\\C[") && !t.contains("\\i[") && !t.contains("\\I[") && !t.contains("\\n[") && !t.contains("\\N[") && !t.contains("\\v[") && !t.contains("\\V[") {
         return false;
     }
-    // код, а не текст
-    if ["()", "=>", "{", "}", "$game", "$data", "function", "return ", ".length", "this.", "var ", "SceneManager", "Window_", "Scene_", "Sprite_"].iter().any(|k| t.contains(k)) {
+    if looks_like_code(t) {
         return false;
     }
     let words: Vec<&str> = t.split_whitespace().collect();
@@ -51,6 +65,18 @@ fn plugin_key(list: &[Value], i: usize, name: &str, param: &str) -> String {
     if dup == 0 { format!("{name}.{param}") } else { format!("{name}#{}.{param}", dup + 1) }
 }
 
+/// Деякі плагіни (YEP_OptionsCore та інші) читають параметр через `JSON.parse`: значення зберігається в лапках (`"\"Текст\""`). Показуємо й перекладаємо сам текст,
+/// а лапки й екранування повертаємо при записі, інакше будь-які лапки в перекладі («ялинки», зайва лапка) ламають гру.
+fn decode(v: &str) -> (String, bool) {
+    let t = v.trim();
+    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        if let Ok(inner) = serde_json::from_str::<String>(t) {
+            return (inner, true);
+        }
+    }
+    (v.to_string(), false)
+}
+
 /// Тексти параметрів ввімкнених плагінів (крім власного тестового плагіна застосунку).
 pub fn extract_plugin_params(src: &str) -> Vec<Unit> {
     let Some((_, list, _)) = split(src) else { return vec![] };
@@ -62,10 +88,10 @@ pub fn extract_plugin_params(src: &str) -> Vec<Unit> {
         let Some(name) = pl.get("name").and_then(Value::as_str).filter(|n| *n != "TranslyJump") else { continue };
         let Some(params) = pl.get("parameters").and_then(Value::as_object) else { continue };
         for (k, v) in params {
-            let Some(s) = v.as_str().filter(|s| looks_like_text(s)) else { continue };
+            let Some((s, _)) = v.as_str().map(decode).filter(|(s, _)| looks_like_text(s)) else { continue };
             out.push(Unit {
                 key: plugin_key(&list, i, name, k),
-                source: s.to_string(),
+                source: s,
                 speaker: String::new(),
                 face: None,
                 event: None,
@@ -90,8 +116,11 @@ pub fn apply_plugin_params(src: &str, tr: &Translations) -> String {
         for (k, v) in params.iter_mut() {
             let key = plugin_key(&snapshot, i, &name, k);
             if let Some(t) = tr.get(&key).map(|e| e.target.as_str()).filter(|t| !crate::js::trim(t).is_empty()) {
-                if v.is_string() {
-                    *v = Value::String(t.to_string());
+                if let Some((cur, quoted)) = v.as_str().map(decode) {
+                    if looks_like_text(&cur) {
+                        // параметр у лапках (читається через `JSON.parse`): переклад кодується назад як JSON-рядок
+                        *v = Value::String(if quoted { serde_json::to_string(t).unwrap_or_else(|_| t.to_string()) } else { t.to_string() });
+                    }
                 }
             }
         }
@@ -131,11 +160,29 @@ mod tests {
     }
 
     #[test]
+    fn a_parameter_read_through_json_parse_keeps_its_quotes_whatever_the_translation_has() {
+        let src = "var $plugins =\n[\n{\"name\":\"YEP_OptionsCore\",\"status\":true,\"description\":\"\",\"parameters\":{\"Help\":\"\\\"A list of all of the game's settings.\\\"\",\"Plain\":\"Plain label\"}}\n];\n";
+        let units = extract_plugin_params(src);
+        assert_eq!(units.iter().map(|u| u.source.as_str()).collect::<Vec<_>>(), vec!["A list of all of the game's settings.", "Plain label"], "лапки зі значення знято");
+        let mut tr = Translations::new();
+        // переклад «в ялинках» чи з зайвою лапкою не ламає JSON
+        tr.insert("YEP_OptionsCore.Help".into(), Entry { target: "«Перелік» усіх \"налаштувань\"".into(), ..Entry::blank() });
+        tr.insert("YEP_OptionsCore.Plain".into(), Entry { target: "Звичайний підпис".into(), ..Entry::blank() });
+        let out = apply_plugin_params(src, &tr);
+        let list: Value = serde_json::from_str(&out[out.find('[').unwrap()..=out.rfind(']').unwrap()]).unwrap();
+        let help = list[0]["parameters"]["Help"].as_str().unwrap();
+        assert_eq!(serde_json::from_str::<String>(help).unwrap(), "«Перелік» усіх \"налаштувань\"", "параметр лишається коректним JSON-рядком (плагін робить JSON.parse)");
+        assert_eq!(list[0]["parameters"]["Plain"].as_str().unwrap(), "Звичайний підпис", "звичайний параметр без лапок");
+    }
+
+    #[test]
     fn text_detection_skips_numbers_paths_and_code() {
-        for no in ["960", "true", "img/system/", "audio_bgm", "GameFont", "x", "#ffffff", "Window_Selectable", "this.x = 1;", "https://a.b/c", "title.png", "{\"a\":1}"] {
+        for no in ["960", "true", "img/system/", "audio_bgm", "GameFont", "x", "#ffffff", "Window_Selectable", "this.x = 1;", "https://a.b/c", "title.png", "{\"a\":1}",
+            "(base + plus) * paramRate * b", "customMin || 1", "customMin || 0", "Math.max(1.0 + (user.luk - target.luk), 0)", "SimHei, Heiti TC, sans-serif", "Dotum, AppleGothic, sans-serif",
+            "rate = user.cri * (1 - target.cev);", "value *= 1.5 + bonus;", "value += ((baseDamage >= 0) ? 1 : 0);", "value = baseDamage;", "rgba(0, 0, 0, 0.6)", "rgba(0, 0, 0, 0.3)"] {
             assert!(!looks_like_text(no), "{no}");
         }
-        for yes in ["Exit", "General", "Command Remember", "A list of all of the game's settings.", "\\c[2]Нове\\c[0] слово", "Master Volume"] {
+        for yes in ["Exit", "General", "Command Remember", "A list of all of the game's settings.", "\\c[2]Нове\\c[0] слово", "Master Volume", "All %1", "%2 Random %1", "Yes", "Lighting effects", "Press OK to continue.", "Hello, world (test)"] {
             assert!(looks_like_text(yes), "{yes}");
         }
     }

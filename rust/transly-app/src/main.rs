@@ -11481,43 +11481,82 @@ mod ui_tests {
         let mut h = harness(app);
         h.run_steps(8);
         let (src, dst) = (pos2(545.0, 156.0), pos2(522.0, 233.0));
-        let drag = |h: &mut Harness<'static, App>, from: egui::Pos2, to: egui::Pos2| {
+        let drag = |h: &mut Harness<'static, App>, from: egui::Pos2, to: egui::Pos2, mods: egui::Modifiers| {
+            h.input_mut().modifiers = mods;
             h.input_mut().events.push(egui::Event::PointerMoved(from));
-            h.input_mut().events.push(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+            h.input_mut().events.push(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: mods });
             h.run_steps(2);
+            h.input_mut().modifiers = mods;
             h.input_mut().events.push(egui::Event::PointerMoved(to));
             h.run_steps(2);
-            h.input_mut().events.push(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+            h.input_mut().modifiers = mods;
+            h.input_mut().events.push(egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: mods });
             h.run_steps(3);
+            h.input_mut().modifiers = egui::Modifiers::NONE;
         };
+        let ctrl = egui::Modifiers::COMMAND;
         if let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&out).unwrap();
             for (name, from, to) in [("thread-drag-fwd", src, pos2(640.0, 233.0)), ("thread-drag-back", dst, pos2(640.0, 156.0))] {
+                h.input_mut().modifiers = ctrl;
                 h.input_mut().events.push(egui::Event::PointerMoved(from));
-                h.input_mut().events.push(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE });
+                h.input_mut().events.push(egui::Event::PointerButton { pos: from, button: egui::PointerButton::Primary, pressed: true, modifiers: ctrl });
                 h.run_steps(2);
+                h.input_mut().modifiers = ctrl;
                 h.input_mut().events.push(egui::Event::PointerMoved(to));
                 h.run_steps(3);
                 h.render().unwrap().save(out.join(format!("{name}.png"))).unwrap();
+                h.input_mut().modifiers = ctrl;
                 h.input_mut().events.push(egui::Event::PointerMoved(pos2(200.0, 700.0)));
-                h.input_mut().events.push(egui::Event::PointerButton { pos: pos2(200.0, 700.0), button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE });
+                h.input_mut().events.push(egui::Event::PointerButton { pos: pos2(200.0, 700.0), button: egui::PointerButton::Primary, pressed: false, modifiers: ctrl });
                 h.run_steps(3);
+                h.input_mut().modifiers = egui::Modifiers::NONE;
                 h.state_mut().term_pop = None;
             }
         }
-        // в межах одного поля — лише виділення
-        drag(&mut h, src, pos2(600.0, 156.0));
+        h.state_mut().src_sel = None;
+        h.state_mut().tr_sel = None;
+        h.run_steps(2);
+        // без Ctrl — звичайне виділення, нитки нема
+        drag(&mut h, src, dst, egui::Modifiers::NONE);
+        assert!(h.state().term_pop.is_none(), "без Ctrl перетягування лише виділяє текст");
+        // Ctrl, але в межах одного поля — нічого
+        drag(&mut h, src, pos2(600.0, 156.0), ctrl);
         assert!(h.state().term_pop.is_none(), "перетягування в межах поля вікна терміна не відкриває");
+        // звичайні перетягування вище залишили виділення тексту: для слів воно не потрібне
+        h.state_mut().src_sel = None;
+        h.state_mut().tr_sel = None;
+        h.run_steps(2);
         // оригінал → переклад
-        drag(&mut h, src, dst);
+        drag(&mut h, src, dst, ctrl);
         let pop = h.state().term_pop.as_ref().expect("оригінал → переклад відкриває вікно терміна");
         assert_eq!((pop.en.as_str(), pop.uk.as_str()), ("villager", "селянин"));
         h.state_mut().term_pop = None;
         h.run_steps(2);
         // переклад → оригінал
-        drag(&mut h, dst, src);
+        h.state_mut().src_sel = None;
+        h.state_mut().tr_sel = None;
+        h.run_steps(2);
+        drag(&mut h, dst, src, ctrl);
         let pop = h.state().term_pop.as_ref().expect("переклад → оригінал відкриває вікно терміна");
         assert_eq!((pop.en.as_str(), pop.uk.as_str()), ("villager", "селянин"));
+        h.state_mut().term_pop = None;
+        h.run_steps(2);
+        // фрази: виділені «The villager» в оригіналі й «Селянин вітає» в перекладі зв'язуються разом; тягнемо за виділену фразу
+        let (f, r) = (h.state().st.file.unwrap(), h.state().st.row.unwrap());
+        h.state_mut().src_sel = Some((f, r, 4, 12));
+        h.state_mut().tr_sel = Some((f, r, "Селянин вітає".into()));
+        drag(&mut h, pos2(545.0, 156.0), pos2(522.0, 233.0), ctrl);
+        let pop = h.state().term_pop.as_ref().expect("фраза → фраза відкриває вікно терміна");
+        assert_eq!((pop.en.as_str(), pop.uk.as_str()), ("villager", "селянин вітає"), "тягнемо виділену фразу до виділеної фрази");
+        h.state_mut().term_pop = None;
+        h.run_steps(2);
+        // Ctrl-клік по виділенню, коли в іншому полі теж є виділення, зв'язує їх без перетягування
+        h.state_mut().src_sel = Some((f, r, 4, 12));
+        h.state_mut().tr_sel = Some((f, r, "Селянин вітає".into()));
+        drag(&mut h, pos2(545.0, 156.0), pos2(546.0, 156.0), ctrl);
+        let pop = h.state().term_pop.as_ref().expect("Ctrl-клік по виділенню зв'язує два виділення");
+        assert_eq!((pop.en.as_str(), pop.uk.as_str()), ("villager", "селянин вітає"));
     }
 
     /// Верхня кнопка запуску, як в IntelliJ IDEA: поки гра працює, ▶ стає «Перезапустити», а поруч з'являється червона ■, що закриває гру.

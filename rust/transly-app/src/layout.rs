@@ -4294,6 +4294,8 @@ impl App {
                 let ui = &mut inner;
                 ui.spacing_mut().item_spacing.y = 0.0;
                 // оригінал
+                // виділення, запам'ятоване до цього кадру: натиск у полі згортає виділення ще до нитки (Ctrl + тягти бере фразу саме звідси)
+                let (src_before, tr_before) = (self.src_sel, self.tr_sel.clone());
                 let learned = self.st.learned_threads(f, r, &self.draft);
                 let mut src_at: Option<(egui::Pos2, std::sync::Arc<egui::Galley>)> = None;
                 egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
@@ -4432,6 +4434,10 @@ impl App {
                 let frame = egui::Frame::new().fill(BG).stroke(field_stroke).corner_radius(CornerRadius::same(CARD_R));
                 // коди `\i[N]` у перекладі показуються піктограмами, поки поле не в фокусі й над ним немає вказівника (тоді видно код)
                 let tr_id = ui.id().with(("tr-field", r));
+                if self.thread_drag.is_some() {
+                    // поки тягнеться нитка, поле перекладу має позиції слів (у виді «як у грі» їх нема)
+                    ui.ctx().memory_mut(|m| m.data.insert_temp(tr_id, true));
+                }
                 let tr_raw = ui.ctx().memory(|m| m.data.get_temp::<bool>(tr_id)).unwrap_or(false);
                 let nbsp15 = ui.fonts(|f| f.glyph_width(&ip(15.0), '\u{a0}'));
                 let draft_snap = self.draft.clone();
@@ -4695,64 +4701,100 @@ impl App {
                         }
                     }
                 }
-                // нова нитка рухом: натиснути слово в одному полі (оригінал або переклад), потягти в інше й відпустити на слові — відкривається «Додати термін» з парою.
-                // Виділення тексту не виходить за межі свого поля, тож жодного Alt не потрібно.
+                // нова нитка рухом: Ctrl + натиснути слово чи виділену фразу в одному полі (оригінал чи переклад), потягти до слова чи виділеної фрази в іншому й відпустити —
+                // відкривається «Додати термін» з парою. Ctrl + клік по виділенню, коли в іншому полі теж є виділення, зв'язує їх без перетягування.
+                // Без Ctrl перетягування лишається звичайним виділенням тексту.
                 if let (Some((sp, sg)), Some((dp, dg))) = (&src_at, &dst_at) {
                     let src_text = self.st.source_of(f, r);
-                    let (down, pressed, pos) = ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed(), i.pointer.interact_pos()));
+                    let (down, pressed, pos, ctrl) = ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_pressed(), i.pointer.interact_pos(), i.modifiers.command));
                     let src_box = Rect::from_min_size(*sp, sg.size()).expand2(vec2(4.0, 6.0));
                     let dst_box = Rect::from_min_size(*dp, dg.size()).expand2(vec2(4.0, 6.0));
-                    let word_rect = |g: &egui::Galley, o: egui::Pos2, a: usize, b: usize| galley_spans(g, a, b).into_iter().next().map(|(x0, x1, t, bt)| Rect::from_min_max(o + vec2(x0, t), o + vec2(x1, bt)));
-                    if let (true, Some(p)) = (pressed, pos) {
-                        self.thread_drag = if src_box.contains(p) {
-                            crate::terms_ui::word_around(&src_text, sg.cursor_from_pos(p - *sp).ccursor.index).map(|(a, b)| (f, r, 0, a, b))
-                        } else if dst_box.contains(p) {
-                            crate::terms_ui::word_around(&self.draft, dg.cursor_from_pos(p - *dp).ccursor.index).map(|(a, b)| (f, r, 1, a, b))
-                        } else {
-                            None
-                        };
+                    let draft = self.draft.clone();
+                    let src_range: Option<(usize, usize)> = src_before.filter(|(sf, sr, a, b)| (*sf, *sr) == (f, r) && a < b).map(|(_, _, a, b)| (a, b));
+                    let tr_range: Option<(usize, usize)> = tr_before.as_ref().filter(|(tf, tr, _)| (*tf, *tr) == (f, r)).and_then(|(_, _, t)| {
+                        let t = t.trim();
+                        (!t.is_empty()).then(|| draft.find(t).map(|bi| (draft[..bi].chars().count(), draft[..bi].chars().count() + t.chars().count()))).flatten()
+                    });
+                    let galley_of = |side: u8| if side == 0 { (sg, *sp) } else { (dg, *dp) };
+                    let text_of = |side: u8| if side == 0 { src_text.clone() } else { draft.clone() };
+                    let range_of = |side: u8| if side == 0 { src_range } else { tr_range };
+                    // фраза під точкою: виділення, якщо точка в ньому, інакше слово
+                    let phrase_at = |side: u8, p: egui::Pos2| -> Option<(usize, usize)> {
+                        let (g, o) = galley_of(side);
+                        let i = g.cursor_from_pos(p - o).ccursor.index;
+                        if let Some((a, b)) = range_of(side) {
+                            if i >= a && i <= b {
+                                return Some((a, b));
+                            }
+                        }
+                        crate::terms_ui::word_around(&text_of(side), i)
+                    };
+                    let rects_of = |side: u8, (a, b): (usize, usize)| -> Vec<Rect> {
+                        let (g, o) = galley_of(side);
+                        galley_spans(g, a, b).into_iter().map(|(x0, x1, t, bt)| Rect::from_min_max(o + vec2(x0, t), o + vec2(x1, bt))).collect()
+                    };
+                    let anchor_of = |side: u8, rs: &[Rect]| rs.first().map(|rc| if side == 0 { pos2(rc.center().x, rc.bottom()) } else { pos2(rc.center().x, rc.top()) });
+                    let boxes = [src_box, dst_box];
+                    let slice = |side: u8, (a, b): (usize, usize)| text_of(side).chars().skip(a).take(b - a).collect::<String>().trim().to_string();
+                    let origin_id = egui::Id::new("thread-origin");
+                    if let (true, true, Some(p)) = (pressed, ctrl, pos) {
+                        ui.ctx().memory_mut(|m| m.data.insert_temp(origin_id, p));
+                        self.thread_drag = [0u8, 1].into_iter().find(|s| boxes[*s as usize].contains(p)).and_then(|s| phrase_at(s, p).map(|(a, b)| (f, r, s, a, b)));
                     }
+                    let mut linked: Option<(String, String)> = None;
                     if let Some((df, dr, side, a, b)) = self.thread_drag {
-                        let (own, other) = if side == 0 { (src_box, dst_box) } else { (dst_box, src_box) };
+                        let other = 1 - side;
                         if (df, dr) != (f, r) {
                             self.thread_drag = None;
                         } else if down {
-                            // нитка з'являється, коли вказівник вийшов за межі свого поля (до того це звичайне виділення тексту)
-                            if let Some(p) = pos.filter(|p| !own.contains(*p)) {
-                                let from = if side == 0 { word_rect(sg, *sp, a, b) } else { word_rect(dg, *dp, a, b) };
-                                if let Some(rc) = from {
-                                    let start = if side == 0 { pos2(rc.center().x, rc.bottom()) } else { pos2(rc.center().x, rc.top()) };
+                            // нитка з'являється, коли вказівник вийшов за межі свого поля (до того це Ctrl + клік)
+                            if let Some(p) = pos.filter(|p| !boxes[side as usize].contains(*p)) {
+                                let from = rects_of(side, (a, b));
+                                if let Some(start) = anchor_of(side, &from) {
                                     thread_between(ui.painter(), start, p, crate::term_color(0), true);
+                                }
+                                for rc in &from {
                                     ui.painter().rect_filled(rc.expand(1.0), CornerRadius::same(3), accent().gamma_multiply(0.22));
                                 }
-                                // слово під вказівником у протилежному полі підсвічується: тут нитка зав'яжеться
-                                if other.contains(p) {
-                                    let hit = if side == 0 { dg.cursor_from_pos(p - *dp).ccursor.index } else { sg.cursor_from_pos(p - *sp).ccursor.index };
-                                    let w = if side == 0 { crate::terms_ui::word_around(&self.draft, hit).and_then(|(x, y)| word_rect(dg, *dp, x, y)) } else { crate::terms_ui::word_around(&src_text, hit).and_then(|(x, y)| word_rect(sg, *sp, x, y)) };
-                                    if let Some(w) = w {
-                                        ui.painter().rect_filled(w.expand(1.0), CornerRadius::same(3), accent().gamma_multiply(0.35));
+                                // слово чи фраза під вказівником у протилежному полі підсвічується: тут нитка зав'яжеться
+                                if boxes[other as usize].contains(p) {
+                                    if let Some(tp) = phrase_at(other, p) {
+                                        for rc in rects_of(other, tp) {
+                                            ui.painter().rect_filled(rc.expand(1.0), CornerRadius::same(3), accent().gamma_multiply(0.35));
+                                        }
                                     }
                                 }
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                             }
                             ui.ctx().request_repaint();
                         } else {
-                            // відпустили на слові в іншому полі: пара готова
                             self.thread_drag = None;
-                            if let Some(p) = pos.filter(|p| other.contains(*p) && !own.contains(*p)) {
-                                let pair: Option<(String, String)> = if side == 0 {
-                                    let i = dg.cursor_from_pos(p - *dp).ccursor.index;
-                                    crate::terms_ui::word_around(&self.draft, i).map(|(ta, tb)| (src_text.chars().skip(a).take(b - a).collect::<String>(), self.draft.chars().skip(ta).take(tb - ta).collect::<String>()))
-                                } else {
-                                    let i = sg.cursor_from_pos(p - *sp).ccursor.index;
-                                    crate::terms_ui::word_around(&src_text, i).map(|(ta, tb)| (src_text.chars().skip(ta).take(tb - ta).collect::<String>(), self.draft.chars().skip(a).take(b - a).collect::<String>()))
-                                };
-                                if let Some((en, uk)) = pair {
-                                    self.open_term_pop(en.to_lowercase(), uk.to_lowercase());
+                            // «клік» — вказівник майже не зрушив: перетягування в межах свого поля зв'язку не робить
+                            let origin = ui.ctx().memory(|m| m.data.get_temp::<egui::Pos2>(origin_id));
+                            let is_click = pos.zip(origin).is_some_and(|(p, o)| (p - o).length() < 6.0);
+                            let target = pos.and_then(|p| if boxes[other as usize].contains(p) { phrase_at(other, p) } else if is_click && boxes[side as usize].contains(p) { range_of(other) } else { None });
+                            if let Some(t) = target {
+                                let (mine, theirs) = (slice(side, (a, b)), slice(other, t));
+                                linked = Some(if side == 0 { (mine, theirs) } else { (theirs, mine) });
+                            }
+                        }
+                    } else if ctrl && !down {
+                        // Ctrl натиснуто, у обох полях є виділення: показуємо, що вони зв'яжуться (Ctrl + клік по будь-якому з них)
+                        if let (Some(sr), Some(tr)) = (src_range, tr_range) {
+                            let (fs, ts) = (rects_of(0, sr), rects_of(1, tr));
+                            if let (Some(sa), Some(ta)) = (anchor_of(0, &fs), anchor_of(1, &ts)) {
+                                thread_between(ui.painter(), sa, ta, crate::term_color(0), false);
+                                for rc in fs.iter().chain(&ts) {
+                                    ui.painter().rect_filled(rc.expand(1.0), CornerRadius::same(3), accent().gamma_multiply(0.18));
                                 }
                             }
                         }
                     }
+                    if let Some((en, uk)) = linked.filter(|(en, uk)| !en.is_empty() && !uk.is_empty()) {
+                        self.open_term_pop(en.to_lowercase(), uk.to_lowercase());
+                    }
+                } else if !ui.input(|i| i.pointer.primary_down()) {
+                    self.thread_drag = None;
                 }
                 // вивчені пари (з автословника): тонка крапкова лінія під словом в оригіналі й під його відповідником у перекладі; наведення показує нитку між ними
                 if let (Some((sp, sg)), Some((dp, dg))) = (&src_at, &dst_at) {

@@ -6850,6 +6850,34 @@ menu.quit=Quit game
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Репліка після розповіді лишається на новому рядку й у перегляді «як у грі» (і в збірці): сірий текст не доточується до білого рядка.
+    #[test]
+    fn a_reply_stays_on_its_own_line_in_the_game_view() {
+        let base = std::env::temp_dir().join(format!("transly-app-speechbreak-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let cmd = |code: i64, p: &str| format!(r#"{{"code":{code},"indent":0,"parameters":[{p}]}}"#);
+        let list = [
+            cmd(101, r#""",0,0,2,"""#),
+            cmd(401, r#""You hear voices from the beheaded wizard...""#),
+            cmd(401, r#""\\c[7]\"See. This is what you get for not listening me. You deserve""#),
+            cmd(401, r#""every bit of what is coming, you MAGGOT!\"\\c[0]""#),
+            cmd(0, ""),
+        ]
+        .join(",");
+        std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{{"id":1,"name":"EV1","x":1,"y":1,"pages":[{{"conditions":{{}},"list":[{list}],"trigger":0}}]}}]}}"#)).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let f = s.file_names().iter().position(|n| n == "Map001.json").unwrap();
+        let r = (0..s.row_count(f)).find(|r| s.source_of(f, *r).starts_with("You hear")).unwrap();
+        let tr = "У вашій свідомості лунає голос відтятої голови чародія...\n\\c[7]«Бачиш. От собі й маєш за непослух. Ти заслуговуєш на це, СЛИМАЧЕ!»\\c[0]";
+        let shown = s.wrap_view_text(f, r, tr).unwrap_or_else(|| tr.to_string());
+        let first = shown.lines().next().unwrap();
+        assert!(!first.contains('«') && !first.contains("\\c[7]"), "репліку доточено до білого рядка: {shown}");
+        assert!(shown.lines().any(|l| l.starts_with("\\c[7]«")), "{shown}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Вимірювання режиму «Сцена» на великому файлі: `cargo test -p transly-app --release scene_probe -- --ignored --nocapture`.
     #[test]
     #[ignore]

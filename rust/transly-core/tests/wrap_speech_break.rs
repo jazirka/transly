@@ -1,0 +1,40 @@
+//! Репліка після розповіді лишається на новому рядку: навмисний розрив перед лапками чи тире не склеюється з попереднім рядком,
+//! а звичайний розрив посеред речення, як і раніше, — лише перенос під вікно.
+use transly_core::wrap::{plan_wrap, WrapOptions};
+use transly_core::wrapconfig::HyphenMode;
+
+fn wrap(text: &str, width: f64) -> String {
+    plan_wrap(text, &WrapOptions { width, hyphen: HyphenMode::Needed, ..Default::default() }).text
+}
+
+#[test]
+fn a_quote_after_narration_starts_a_new_line() {
+    let t = "У вашій свідомості лунає голос відтятої голови чародія...\n\\c[7]«Бачиш. От собі й маєш за непослух. Ти заслуговуєш на це, СЛИМАЧЕ!»\\c[0]";
+    for width in [40.0, 50.0, 60.0, 80.0, 120.0] {
+        let out = wrap(t, width);
+        let first = out.lines().next().unwrap();
+        assert!(!first.contains("\\c[7]") && !first.contains('«'), "репліку доточено до розповіді (ширина {width}): {out}");
+        assert!(out.lines().any(|l| l.starts_with("\\c[7]«")), "репліка не з початку рядка (ширина {width}): {out}");
+    }
+}
+
+#[test]
+fn the_dash_of_a_reply_and_an_english_quote_work_the_same() {
+    let out = wrap("Він озирнувся.\n— Хто тут?", 80.0);
+    assert_eq!(out, "Він озирнувся.\n— Хто тут?");
+    let out = wrap("You hear voices echoing from the beheaded wizard...\n\\c[7]\"See. This is what you get.\"\\c[0]", 100.0);
+    assert_eq!(out, "You hear voices echoing from the beheaded wizard...\n\\c[7]\"See. This is what you get.\"\\c[0]");
+}
+
+#[test]
+fn an_ordinary_line_break_inside_a_sentence_is_still_just_a_wrap() {
+    // розрив без кінця речення й без репліки далі: склеюється й переноситься заново
+    let out = wrap("Це довге речення, яке\nпереніс хтось уручну і ще трохи тексту", 80.0);
+    assert_eq!(out, "Це довге речення, яке переніс хтось уручну і ще трохи тексту");
+    // колір слова на початку рядка — не репліка
+    let out = wrap("Він узяв\n\\c[2]меч\\c[0] і пішов.", 80.0);
+    assert_eq!(out, "Він узяв \\c[2]меч\\c[0] і пішов.");
+    // крапка, але далі не репліка
+    let out = wrap("Вітаю.\nТи прийшов.", 80.0);
+    assert_eq!(out, "Вітаю. Ти прийшов.");
+}

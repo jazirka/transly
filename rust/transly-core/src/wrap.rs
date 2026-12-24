@@ -149,7 +149,7 @@ fn split_caption(text: &str) -> Option<(&str, &str)> {
 pub fn plan_wrap(text: &str, o: &WrapOptions) -> WrapResult {
     if let Some((head, rest)) = split_caption(text) {
         if o.width > 0.0 {
-            let inner = plan_wrap_flow(rest, o);
+            let inner = plan_wrap_segments(rest, o);
             let out = format!("{head}\n{}", inner.text);
             let lines = inner.lines + 1;
             let head_wide = o.measure.as_ref().map_or_else(|| disp(head), |m| m(head)) > o.width;
@@ -158,7 +158,67 @@ pub fn plan_wrap(text: &str, o: &WrapOptions) -> WrapResult {
             return WrapResult { changed: out != text, too_many: o.max_lines > 0 && lines > o.max_lines, lines, over, hyphenated: inner.hyphenated, text: out };
         }
     }
-    plan_wrap_flow(text, o)
+    plan_wrap_segments(text, o)
+}
+
+/// Кінець речення (з урахуванням закриваючих лапок і кодів кольору/паузи наприкінці рядка).
+fn ends_sentence(line: &str) -> bool {
+    static TAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:\\[A-Za-z]+\[\d*\]|\\[.|!^<>{}$]|\s)+$"#).unwrap());
+    let t = TAIL.replace(line, "");
+    t.chars().last().is_some_and(|c| matches!(c, '.' | '…' | '!' | '?' | ':' | '»' | '”' | '“' | '"' | '\u{2019}'))
+}
+
+/// Початок репліки (з урахуванням кодів кольору на початку рядка): лапки чи тире.
+fn starts_speech(line: &str) -> bool {
+    static HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^(?:\s|\\[A-Za-z]+\[\d*\])+"#).unwrap());
+    let t = HEAD.replace(line, "");
+    let mut it = t.chars();
+    match it.next() {
+        Some('«' | '"' | '„' | '“' | '‘' | '—' | '–') => true,
+        Some('-') => it.next() == Some(' '),
+        _ => false,
+    }
+}
+
+/// Розриви рядка, які перекладач зробив навмисно: розповідь закінчилась (крапка, три крапки, лапки), а наступний рядок починається
+/// з репліки (лапки чи тире, можливо після коду кольору `\c[7]`). Їх не склеюємо в один потік: репліка починається з нового рядка,
+/// як в оригіналі, а не доточується сірим чи іншим кольором до кінця білого рядка. Усі інші розриви — звичайний перенос під вікно.
+fn hard_break_segments(text: &str) -> Vec<&str> {
+    let (mut out, mut start) = (Vec::new(), 0usize);
+    let mut prev_start = 0usize;
+    for (i, ch) in text.char_indices() {
+        if ch != '\n' {
+            continue;
+        }
+        let prev = &text[prev_start..i];
+        let next_end = text[i + 1..].find('\n').map_or(text.len(), |k| i + 1 + k);
+        let next = &text[i + 1..next_end];
+        if ends_sentence(prev) && starts_speech(next) {
+            out.push(&text[start..i]);
+            start = i + 1;
+        }
+        prev_start = i + 1;
+    }
+    out.push(&text[start..]);
+    out
+}
+
+/// Переносить кожен абзац окремо: абзаци розділяють навмисні розриви (`hard_break_segments`), решта розривів — лише перенос під вікно.
+fn plan_wrap_segments(text: &str, o: &WrapOptions) -> WrapResult {
+    let segs = hard_break_segments(text);
+    if segs.len() < 2 || o.width <= 0.0 {
+        return plan_wrap_flow(text, o);
+    }
+    let (mut texts, mut lines, mut over, mut hyphenated) = (Vec::new(), 0usize, Vec::new(), 0usize);
+    for seg in segs {
+        let r = plan_wrap_flow(seg, o);
+        over.extend(r.over.iter().map(|i| i + lines));
+        lines += r.lines;
+        hyphenated += r.hyphenated;
+        texts.push(r.text);
+    }
+    let out = texts.join("\n");
+    WrapResult { changed: out != text, too_many: o.max_lines > 0 && lines > o.max_lines, lines, over, hyphenated, text: out }
 }
 
 /// Заміна пробілу всередині `\SEX[…|…]` на час переносу: блок із формами не розривається між рядками (плагін гри читає його цілим).

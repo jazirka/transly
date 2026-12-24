@@ -267,6 +267,10 @@ struct App {
     copy_win: Option<(egui::Pos2, usize, Vec<usize>)>,
     /// Нитка, що тягнеться: (файл, рядок, поле: 0 оригінал / 1 переклад, початок і кінець слова в символах).
     thread_drag: Option<(usize, usize, u8, usize, usize)>,
+    /// Вибрані файли в списку зліва (Ctrl/Shift-клік, Ctrl+A), якір для діапазону й прохання «вибрати всі» на наступному кадрі.
+    files_sel: std::collections::BTreeSet<usize>,
+    files_anchor: Option<usize>,
+    files_all: bool,
     /// Виділене слово в оригіналі «Редагування»: (файл, рядок, початок, кінець у символах).
     src_sel: Option<(usize, usize, usize, usize)>,
     /// Виділене в полі перекладу: (файл, рядок, текст).
@@ -519,7 +523,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, find_count: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), find_win: None, settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1919,7 +1923,15 @@ impl App {
             }
             if let Some(f) = self.st.file.filter(|_| !self.any_dialog() && self.st.is_open()) {
                 if ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::A))) {
-                    self.checked = (f, self.st.visible_all(f).into_iter().collect());
+                    if self.pane == Pane::Files {
+                        // у списку файлів Ctrl+A вибирає файли (їх порядок знає лише список: вибір добудовується на наступному кадрі)
+                        self.files_all = true;
+                    } else {
+                        self.checked = (f, self.st.visible_all(f).into_iter().collect());
+                    }
+                }
+                if self.pane == Pane::Files && !self.files_sel.is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                    self.files_sel.clear();
                 }
                 if !self.checked.1.is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                     self.checked.1.clear();
@@ -11574,6 +11586,99 @@ mod ui_tests {
             h.run_steps(3);
             h.render().unwrap().save(out.join(format!("run-{name}.png"))).unwrap();
         }
+    }
+
+    /// Вибір кількох файлів у списку зліва: Ctrl-клік додає, Shift-клік бере діапазон, Ctrl+A вибирає всі, Esc знімає, правий клік діє на всі вибрані.
+    #[test]
+    fn several_files_can_be_selected_with_ctrl_shift_and_select_all() {
+        let base = std::env::temp_dir().join(format!("transly-ui-filesel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        for n in 1..=5 {
+            let list = serde_json::json!([{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":[format!("Line {n}")]},{"code":0,"indent":0,"parameters":[]}]);
+            let map = serde_json::json!({"displayName":format!("Мапа{n}"),"events":[null,{"id":1,"name":"e","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+            std::fs::write(data.join(format!("Map{n:03}.json")), map.to_string()).unwrap();
+        }
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let total = app.st.file_names().len();
+        let mut h = harness(app);
+        h.run_steps(4);
+        let click = |h: &mut Harness<'static, App>, label: &str, mods: egui::Modifiers| {
+            let p = center_of(h, label);
+            h.input_mut().modifiers = mods;
+            h.input_mut().events.push(egui::Event::PointerMoved(p));
+            h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: true, modifiers: mods });
+            h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: mods });
+            h.run_steps(2);
+            h.input_mut().modifiers = egui::Modifiers::NONE;
+        };
+        let idx = |h: &Harness<'static, App>, name: &str| h.state().st.file_names().iter().position(|n| n == name).unwrap();
+        let (m1, m2, m3, m4) = (idx(&h, "Map001.json"), idx(&h, "Map002.json"), idx(&h, "Map003.json"), idx(&h, "Map004.json"));
+        click(&mut h, "Map001.json", egui::Modifiers::NONE);
+        assert!(h.state().files_sel.is_empty() && h.state().st.file == Some(m1), "звичайний клік відкриває файл і не вибирає");
+        click(&mut h, "Map003.json", egui::Modifiers::COMMAND);
+        let got: Vec<usize> = h.state().files_sel.iter().copied().collect();
+        assert_eq!(got, vec![m1, m3], "Ctrl-клік додає файл до відкритого");
+        click(&mut h, "Map003.json", egui::Modifiers::COMMAND);
+        assert_eq!(h.state().files_sel.iter().copied().collect::<Vec<_>>(), vec![m1], "повторний Ctrl-клік знімає");
+        click(&mut h, "Map004.json", egui::Modifiers::SHIFT);
+        assert_eq!(h.state().files_sel.iter().copied().collect::<Vec<_>>(), vec![m3, m4], "якір — останній файл, на якому був Ctrl-клік");
+        click(&mut h, "Map001.json", egui::Modifiers::NONE);
+        click(&mut h, "Map004.json", egui::Modifiers::SHIFT);
+        assert_eq!(h.state().files_sel.iter().copied().collect::<Vec<_>>(), vec![m1, m2, m3, m4], "Shift-клік бере діапазон від якоря");
+        // Esc знімає вибір, Ctrl+A вибирає всі файли
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+        h.run_steps(2);
+        assert!(h.state().files_sel.is_empty(), "Esc знімає вибір файлів");
+        press(&mut h, egui::Modifiers::COMMAND, egui::Key::A);
+        h.run_steps(3);
+        assert_eq!(h.state().files_sel.len(), total, "Ctrl+A вибирає всі файли");
+        assert!(h.state().checked.1.is_empty(), "у списку файлів Ctrl+A не вибирає рядки");
+        // правий клік по вибраному файлу — меню для всіх вибраних
+        let p = center_of(&h, "Map002.json");
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+        h.run();
+        h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+        h.run_steps(3);
+        h.get_by_label(&format!("Вибрано файлів: {total}"));
+        assert!(h.query_by_label("Показати в провіднику").is_none(), "для групи пунктів одного файлу нема");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("files-selected.png")).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Знімок списку файлів зі багатьма файлами (тло для мокапа виділення файлів): `TRANSLY_SHOTS=<тека> cargo test -p transly-app files_many_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn files_many_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-filesmany-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        for (file, names) in [("Actors.json", ["Hero", "Marina"]), ("Items.json", ["Torch", "Potion"]), ("Skills.json", ["Slash", "Heal"]), ("Enemies.json", ["Rat", "Bat"])] {
+            let list: Vec<String> = names.iter().enumerate().map(|(i, n)| format!(r#"{{"id":{},"name":"{n}","description":"","note":""}}"#, i + 1)).collect();
+            std::fs::write(data.join(file), format!("[null,{}]", list.join(","))).unwrap();
+        }
+        for (n, title) in [(1, "Склад"), (2, "Ринок"), (3, "Кузня"), (4, "Корчма"), (5, "Брама"), (6, "Лабораторія")] {
+            let list = serde_json::json!([{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":[format!("Line {n}")]},{"code":0,"indent":0,"parameters":[]}]);
+            let map = serde_json::json!({"displayName":title,"events":[null,{"id":1,"name":"e","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+            std::fs::write(data.join(format!("Map{n:03}.json")), map.to_string()).unwrap();
+        }
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.file = None;
+        let mut h = harness(app);
+        h.run_steps(8);
+        h.render().unwrap().save(out.join("files-many.png")).unwrap();
     }
 
     /// Знімки способів позначити межу вікна гри: `TRANSLY_SHOTS=<тека> cargo test -p transly-app guide_style_shots -- --ignored`.

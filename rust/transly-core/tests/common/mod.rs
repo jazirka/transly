@@ -42,3 +42,10 @@ fn norm(v: &Value) -> Value {
         other => other.clone(),
     }
 }
+
+/// Чи є в тексті слово, розірване дефісом наприкінці рядка перед малою літерою («нічогі-↵сінько»). Навмисна розбіжність зі старим застосунком:
+/// в режимі «лишати рядки перекладача» новий склеює такий уламок старого переносу, а старий лишав.
+pub fn has_stranded_hyphen(text: &str) -> bool {
+    let lines: Vec<&str> = text.split('\n').collect();
+    lines.windows(2).any(|w| w[0].ends_with(['-', '\u{2010}', '\u{2011}', '\u{ad}']) && w[1].chars().next().is_some_and(char::is_lowercase))
+}

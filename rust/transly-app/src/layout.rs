@@ -1257,6 +1257,18 @@ impl App {
             empty_note(ui, "Нічого не знайдено");
             return;
         }
+        // порядок файлів, як їх видно зверху вниз (для діапазону Shift-кліком і «вибрати всі»)
+        let order: Vec<usize> = folders
+            .iter()
+            .filter(|(_, k)| !self.tree_closed.contains(k) || !fq.is_empty())
+            .flat_map(|(_, k)| (0..names.len()).filter(|i| kind(&names[*i]) == *k && hit[*i]).collect::<Vec<_>>())
+            .collect();
+        if self.files_all {
+            self.files_all = false;
+            self.files_sel = order.iter().copied().collect();
+            self.files_anchor = order.first().copied();
+        }
+        self.files_sel.retain(|i| *i < names.len());
         let mut active_seen: Option<bool> = None;
         let want_locate = self.locate == Some(2);
         let fade_out = egui::ScrollArea::vertical().id_salt("treescroll").auto_shrink([false; 2]).show(ui, |ui| {
@@ -1311,8 +1323,9 @@ impl App {
                     }
                     let rect = rect.shrink2(vec2(inset, 0.0));
                     let cur = self.st.file == Some(i);
-                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, cur, name.clone()));
-                    if cur {
+                    let picked = self.files_sel.contains(&i);
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, cur || picked, name.clone()));
+                    if cur || picked {
                         let (fill, ring) = self.chosen(Pane::Files);
                         ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
                         ui.painter().rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0_f32, ring), StrokeKind::Inside);
@@ -1353,15 +1366,87 @@ impl App {
                     }
                     let resp = if shown_full { resp } else { resp.on_hover_text(full_name) };
                     if resp.clicked() {
-                        self.st.switch_file(i);
-                        self.draft_for = None;
-                        self.cell_edit = None;
+                        let mods = ui.input(|i| i.modifiers);
+                        if mods.command {
+                            // Ctrl-клік додає чи знімає файл; відкритий зараз файл теж стає частиною вибору
+                            if self.files_sel.is_empty() {
+                                if let Some(c) = self.st.file {
+                                    self.files_sel.insert(c);
+                                }
+                            }
+                            if !self.files_sel.remove(&i) {
+                                self.files_sel.insert(i);
+                            }
+                            self.files_anchor = Some(i);
+                        } else if mods.shift {
+                            let a = self.files_anchor.or(self.st.file).unwrap_or(i);
+                            if let (Some(pa), Some(pb)) = (order.iter().position(|x| *x == a), order.iter().position(|x| *x == i)) {
+                                self.files_sel = order[pa.min(pb)..=pa.max(pb)].iter().copied().collect();
+                            }
+                            self.files_anchor = Some(a);
+                        } else {
+                            self.files_sel.clear();
+                            self.files_anchor = Some(i);
+                            self.st.switch_file(i);
+                            self.draft_for = None;
+                            self.cell_edit = None;
+                        }
+                        self.pane = Pane::Files;
+                    }
+                    // правий клік по невибраному файлу скидає вибір: меню стосується лише його
+                    if resp.secondary_clicked() && !self.files_sel.contains(&i) {
+                        self.files_sel.clear();
                     }
                     // правий клік: відкрити, показати в провіднику, скопіювати назву чи шлях
                     let mut open_it = false;
                     let mut hints_for: Option<usize> = None;
+                    let group: Vec<usize> = if self.files_sel.len() > 1 && self.files_sel.contains(&i) { self.files_sel.iter().copied().collect() } else { Vec::new() };
                     resp.context_menu(|ui| {
                         crate::menu_style(ui);
+                        if !group.is_empty() {
+                            // кілька вибраних файлів: ті самі дії, що й для одного, разом для всіх
+                            let n_terms: usize = group.iter().map(|f| self.st.file_term_pairs(*f).len()).sum();
+                            let rows_of = |st: &state::AppState, f: usize, want: RowStatus| -> std::collections::HashSet<usize> { (0..st.row_count(f)).filter(|r| st.status_of(f, *r) == want).collect() };
+                            let drafts: usize = group.iter().map(|f| rows_of(&self.st, *f, RowStatus::Draft).len()).sum();
+                            let sent: usize = group.iter().map(|f| rows_of(&self.st, *f, RowStatus::Sent).len()).sum();
+                            ui.label(RichText::new(format!("Вибрано файлів: {}", group.len())).size(crate::theme::snap(12.0)).color(MUTE));
+                            crate::menu_sep(ui);
+                            if crate::mi(ui, format!("Затвердити терміни  ({n_terms})"), n_terms > 0).clicked() {
+                                let n: usize = group.iter().map(|f| self.st.approve_file_terms(*f)).sum();
+                                self.message = format!("Додано термінів у глосарій: {n} (файлів: {})", group.len());
+                                ui.close_menu();
+                            }
+                            if crate::mi(ui, format!("Надіслати всі чернетки  ({drafts})"), drafts > 0).clicked() {
+                                for f in &group {
+                                    let d = rows_of(&self.st, *f, RowStatus::Draft);
+                                    if !d.is_empty() {
+                                        self.st.bulk_rows(*f, &d, false);
+                                    }
+                                }
+                                self.message = format!("Надіслано чернеток: {drafts} (файлів: {})", group.len());
+                                ui.close_menu();
+                            }
+                            if crate::mi(ui, format!("Вичитати надіслані  ({sent})"), sent > 0).clicked() {
+                                for f in &group {
+                                    let d = rows_of(&self.st, *f, RowStatus::Sent);
+                                    if !d.is_empty() {
+                                        self.st.bulk_rows(*f, &d, true);
+                                    }
+                                }
+                                self.message = format!("Вичитано: {sent} (файлів: {})", group.len());
+                                ui.close_menu();
+                            }
+                            crate::menu_sep(ui);
+                            if crate::mi(ui, "Виділити всі файли   Ctrl+A", true).clicked() {
+                                self.files_all = true;
+                                ui.close_menu();
+                            }
+                            if crate::mi(ui, "Зняти виділення", true).clicked() {
+                                self.files_sel.clear();
+                                ui.close_menu();
+                            }
+                            return;
+                        }
                         if crate::mi(ui, "Відкрити", true).clicked() {
                             open_it = true;
                             ui.close_menu();
@@ -1404,6 +1489,11 @@ impl App {
                         }
                         if crate::mi(ui, "Прийняти підказки…", true).clicked() {
                             hints_for = Some(i);
+                            ui.close_menu();
+                        }
+                        crate::menu_sep(ui);
+                        if crate::mi(ui, "Виділити всі файли   Ctrl+A", true).clicked() {
+                            self.files_all = true;
                             ui.close_menu();
                         }
                     });

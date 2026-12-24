@@ -322,6 +322,36 @@ fn plan_wrap_flow(text: &str, o: &WrapOptions) -> WrapResult {
     r
 }
 
+/// Склеює слова, розірвані дефісом наприкінці КОРОТКОГО рядка («нічогі-↵сінько» → «нічогісінько»): залишений уламок старого переносу, а не навмисний
+/// розрив перекладача. Повний рядок із дефісом наприкінці не чіпається: там може бути справжнє складне слово («будь-↵який»).
+/// М'який дефіс і знак переносу, відмінний від звичайного дефіса, склеюються завжди.
+fn heal_wrap_hyphens(text: &str, hyphen_char: &str, short: &dyn Fn(&str) -> bool) -> String {
+    if !text.contains('\n') {
+        return text.to_string();
+    }
+    let is_mark = |c: char| matches!(c, '-' | '\u{2010}' | '\u{2011}' | '\u{ad}') || hyphen_char.contains(c);
+    let always = |c: char| c == '\u{ad}' || (hyphen_char.contains(c) && c != '-');
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let mut cur = lines[i].to_string();
+        while i + 1 < lines.len() && lines[i + 1].chars().next().is_some_and(char::is_lowercase) {
+            let mut rev = cur.chars().rev();
+            let (Some(last), Some(prev)) = (rev.next(), rev.next()) else { break };
+            if !is_mark(last) || !(prev.is_alphabetic() || matches!(prev, '\'' | '’' | 'ʼ')) || !(always(last) || short(&cur)) {
+                break;
+            }
+            cur.pop();
+            cur.push_str(lines[i + 1]);
+            i += 1;
+        }
+        out.push(cur);
+        i += 1;
+    }
+    out.join("\n")
+}
+
 fn plan_wrap_flow_inner(text: &str, o: &WrapOptions) -> WrapResult {
     let measure = |s: &str| -> f64 {
         let s = restore_forms(s);
@@ -333,9 +363,12 @@ fn plan_wrap_flow_inner(text: &str, o: &WrapOptions) -> WrapResult {
         return WrapResult { text: text.into(), lines: count(text), over: vec![], hyphenated: 0, changed: false, too_many: too_many(count(text)) };
     }
     if o.keep == WrapKeep::Long {
-        let ls: Vec<&str> = text.split('\n').collect();
+        // слово, розірване дефісом наприкінці рядка («нічогі-↵сінько»), — слід старого переносу, а не навмисний розрив перекладача: склеюємо його,
+        // інакше лишився б короткий рядок із «нічогі-» навіть там, де слово давно влізло б у рядок
+        let healed = heal_wrap_hyphens(text, &o.hyphen_char, &|l: &str| measure(l) < 0.6 * width);
+        let ls: Vec<&str> = healed.split('\n').collect();
         if ls.iter().all(|l| measure(l) <= width) {
-            return WrapResult { text: text.into(), lines: ls.len(), over: vec![], hyphenated: 0, changed: false, too_many: too_many(ls.len()) };
+            return WrapResult { text: healed.clone(), lines: ls.len(), over: vec![], hyphenated: 0, changed: false, too_many: too_many(ls.len()) };
         }
     }
     let (hyphen, hc) = (o.hyphen, o.hyphen_char.as_str());

@@ -1,6 +1,6 @@
 mod common;
 
-use common::{assert_same, cases, get, to_value};
+use common::{assert_same, cases, get, has_stranded_hyphen, to_value};
 use serde_json::{json, Value};
 use std::rc::Rc;
 use transly_core::controlcodes::*;
@@ -92,6 +92,9 @@ fn wrapping_matches() {
         if (has_caps_word || has_edge_punct_word(s(&c.input, "text"))) && o["hyphen"].as_str() != Some("off") {
             continue;
         }
+        if has_stranded_hyphen(s(&c.input, "text")) {
+            continue;
+        }
         assert_same("planWrap", i, &c.input, &result_json(&plan_wrap(s(&c.input, "text"), &opts)), &c.output);
     }
     for (i, c) in cases("wrap", "wrapLines").iter().enumerate() {
@@ -127,6 +130,9 @@ fn plans_match() {
         let text = s(&c.input, "text");
         // навмисна розбіжність: слово зі знаком на краю («сьогодні!») тепер теж переноситься по складах
         if has_edge_punct_word(text) && plan.settings.hyphen != HyphenMode::Off {
+            continue;
+        }
+        if has_stranded_hyphen(text) {
             continue;
         }
         let w = wrap_message(&plan, &unit, text);

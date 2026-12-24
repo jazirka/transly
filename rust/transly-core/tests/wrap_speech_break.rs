@@ -54,3 +54,16 @@ fn the_break_between_narration_and_reply_is_taken_from_the_original() {
     // в перекладі нема де поставити розрив (немає репліки): без змін
     assert_eq!(mirror_speech_breaks(src, "Ви чуєте голоси чародія і все."), "Ви чуєте голоси чародія і все.");
 }
+
+#[test]
+fn a_word_split_by_an_old_wrap_hyphen_is_healed_even_when_manual_breaks_are_kept() {
+    use transly_core::wrapconfig::WrapKeep;
+    let manual = "Ґуль роззирається довкола з роззявленим ротом, як завжди,\nнічогі-\nсінько не второпаючи.";
+    for hyphen in [HyphenMode::Off, HyphenMode::Needed, HyphenMode::Fill] {
+        let r = plan_wrap(manual, &WrapOptions { width: 60.0, hyphen, keep: WrapKeep::Long, ..Default::default() });
+        assert_eq!(r.text, "Ґуль роззирається довкола з роззявленим ротом, як завжди,\nнічогісінько не второпаючи.", "{hyphen:?}");
+    }
+    // навмисні розриви перекладача, де слова не розірвано, лишаються
+    let kept = "Перший рядок.\nДругий рядок.";
+    assert_eq!(plan_wrap(kept, &WrapOptions { width: 60.0, keep: WrapKeep::Long, ..Default::default() }).text, kept);
+}

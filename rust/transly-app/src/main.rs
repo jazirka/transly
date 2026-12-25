@@ -11714,6 +11714,55 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Фон для мокапів вкладок і пошуку: багато файлів, рядки в різних станах; `TRANSLY_SHOTS=<тека> cargo test -p transly-app tabs_base_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn tabs_base_shot() {
+        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&out).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-tabsbase-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        for (file, names) in [("Actors.json", ["Hero", "Marina"]), ("Items.json", ["Torch", "Potion"]), ("Skills.json", ["Slash", "Heal"])] {
+            let list: Vec<String> = names.iter().enumerate().map(|(i, n)| format!(r#"{{"id":{},"name":"{n}","description":"","note":""}}"#, i + 1)).collect();
+            std::fs::write(data.join(file), format!("[null,{}]", list.join(","))).unwrap();
+        }
+        let lines: [&str; 14] = ["The villager greets you at the gate.", "The villager sells fresh bread.", "The villager looks very tired today.", "The villager guards the old well.", "A villager lost a silver ring.", "Ask the villager about the harvest.", "The villager speaks of the festival.", "The villager hums an old song.", "The villager nods and smiles.", "The blacksmith hammers the red iron.", "The blacksmith needs more coal.", "Ask the blacksmith to mend your sword.", "The blacksmith wipes his brow.", "A blacksmith forged this blade."];
+        for (n, title) in [(12, "Склад"), (13, "Ринок"), (14, "Кузня"), (15, "Корчма")] {
+            let mut list: Vec<serde_json::Value> = Vec::new();
+            for t in lines {
+                list.push(serde_json::json!({"code":101,"indent":0,"parameters":["",0,0,2,""]}));
+                list.push(serde_json::json!({"code":401,"indent":0,"parameters":[t]}));
+            }
+            list.push(serde_json::json!({"code":0,"indent":0,"parameters":[]}));
+            let map = serde_json::json!({"displayName":title,"events":[null,{"id":1,"name":"e","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+            std::fs::write(data.join(format!("Map{n:03}.json")), map.to_string()).unwrap();
+        }
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Map012.json").unwrap();
+        let tr = ["Селянин вітає вас біля брами.", "Селянин продає свіжий хліб.", "Селянин сьогодні дуже втомлений.", "Селянин пильнує стару криницю.", "Селянин загубив срібний перстень.", "Спитайте селянина про врожай.", "Житель розповідає про свято.", "Житель наспівує стару пісню.", "Житель киває й усміхається."];
+        let rows: Vec<usize> = (0..app.st.row_count(f)).filter(|r| app.st.source_of(f, *r).contains(' ')).collect();
+        for (i, r) in rows.iter().enumerate() {
+            if i < tr.len() {
+                match i % 4 {
+                    0 => { let _ = app.st.submit(f, *r, tr[i]); let _ = app.st.approve_row(f, *r); }
+                    1 => { let _ = app.st.submit(f, *r, tr[i]); }
+                    _ => app.st.edit(f, *r, tr[i]),
+                }
+            }
+        }
+        app.st.file = Some(f);
+        let mut h = harness(app);
+        h.run_steps(8);
+        h.render().unwrap().save(out.join("tabs-base.png")).unwrap();
+        h.state_mut().st.file = None;
+        h.run_steps(4);
+        h.render().unwrap().save(out.join("tabs-nofile.png")).unwrap();
+    }
+
     /// Знімок списку файлів зі багатьма файлами (тло для мокапа виділення файлів): `TRANSLY_SHOTS=<тека> cargo test -p transly-app files_many_shot -- --ignored`.
     #[test]
     #[ignore]

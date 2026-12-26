@@ -72,6 +72,24 @@ pub fn set_ignored(e: &Entry, key: &str, on: bool, now: i64) -> Entry {
     Entry { ign: Some(ign), ign_at: Some(now), ..e.clone() }
 }
 
+/// Позначає рядок системним: переклад порожній (гра бере оригінал і нічого не копіюється), стан «вичитано», ключ у `ign`.
+pub fn mark_system(prev: Option<&Entry>, unit: &Unit, now: i64) -> Entry {
+    let base = prev.cloned().unwrap_or_else(Entry::blank);
+    let mut e = set_ignored(&base, crate::progress::SYSTEM_KEY, true, now);
+    e.target = String::new();
+    e.status = Status::Appr;
+    e.src = Some(unit.source.clone());
+    e.returned = Some(false);
+    e.orig = None;
+    e.mt = next_mt(prev.map(|p| p.mt), now);
+    e
+}
+
+/// Знімає позначку «системний»: рядок знову без перекладу, у роботі (ключ у `ign` лишається: без стану «вичитано» він нічого не означає).
+pub fn unmark_system(prev: &Entry, now: i64) -> Entry {
+    Entry { status: Status::New, mt: next_mt(Some(prev.mt), now), ..prev.clone() }
+}
+
 /// Застосовує правку тексту й повертає новий запис.
 pub fn edit(prev: Option<&Entry>, unit: &Unit, text: &str, stage: Stage, now: i64) -> Entry {
     let mut e = prev.cloned().unwrap_or_else(Entry::blank);

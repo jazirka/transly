@@ -177,7 +177,7 @@ pub fn link_view(saved: &SavedProject, idx: &LinkIndex, file: &str, key: &str) -
         .iter()
         .map(|r| {
             let entry = saved.files.get(&r.file).and_then(|f| f.get(&r.key)).cloned();
-            let unlinked = live(item(links, &unlink_id(&r.r#ref)), &hash_text(&r.source));
+            let unlinked = live(item(links, &unlink_id(&r.r#ref)), &hash_text(&r.source)) || crate::progress::is_system(entry.as_ref());
             LinkRowView { file: r.file.clone(), key: r.key.clone(), r#ref: r.r#ref.clone(), source: r.source.clone(), target: entry.as_ref().map_or(String::new(), |e| e.target.clone()), status: entry.as_ref().map_or(Status::New, |e| e.status), entry, state: if unlinked { LinkState::Unlinked } else { LinkState::Draft } }
         })
         .collect();

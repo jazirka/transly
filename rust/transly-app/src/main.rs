@@ -1065,6 +1065,14 @@ impl App {
                         act = Some(10 + i as u8);
                     }
                 }
+                // системний рядок: гра бере його як є, він «затверджений» без перекладу й не заповнюється повторами та пам'яттю
+                let (sys_n, plain_n) = rows.iter().fold((0usize, 0usize), |(s, p), r| if self.st.is_system_row(f, *r) { (s + 1, p) } else { (s, p + 1) });
+                if mi(ui, format!("Системний: лишити як в оригіналі  ({plain_n})"), plain_n > 0).on_hover_text("Рядок затверджується без перекладу: гра використовує його як є, він не рахується недоробленим, не заповнюється повторами чи пам'яттю. Рядки, де вже є переклад, пропускаються").clicked() {
+                    act = Some(14);
+                }
+                if sys_n > 0 && mi(ui, format!("Повернути системні в роботу  ({sys_n})"), true).clicked() {
+                    act = Some(15);
+                }
                 // підказки для порожніх рядків усього файлу (повтори, пам'ять, знайомі слова): вікно з порогом довіри
                 let has_empty = self.st.file_progress().get(f).is_some_and(|(total, done)| total > done);
                 if mi(ui, "Прийняти підказки…", has_empty).on_hover_text("Переклад для порожніх рядків файлу з повторів, пам'яті й знайомих слів: оберіть, від скількох відсотків довіри приймати").clicked() {
@@ -1117,6 +1125,12 @@ impl App {
                 self.checked.1.clear();
             }
             Some(13) => self.hints_open = true,
+            Some(14) | Some(15) => {
+                let set: std::collections::HashSet<usize> = rows.iter().copied().collect();
+                self.message = self.st.set_system(f, &set, act == Some(14));
+                self.checked.1.clear();
+                self.draft_for = None;
+            }
             Some(20) => self.checked.1.clear(),
             Some(21) => self.checked = (f, self.st.visible_all(f).into_iter().collect()),
             Some(40) => {
@@ -6223,7 +6237,8 @@ mod ui_tests {
         let mut app = App::default();
         let ctx = egui::Context::default();
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            assert!(app.game_field_job(ctx, "Просто текст", 15.0).is_none());
+            assert!(app.game_field_job(ctx, "Просто текст", 15.0).is_some(), "шрифт гри й обмежувачі — у кожного рядка з текстом");
+            assert!(app.game_field_job(ctx, "  ", 15.0).is_none(), "порожній рядок без макета");
             assert!(app.game_field_job(ctx, r"\C[2]Колір\C[0]", 15.0).is_some());
             assert!(app.game_field_job(ctx, "пішов|пішла", 15.0).is_some());
             assert!(app.game_field_job(ctx, r"Стій\| ось", 15.0).is_some(), "будь-який керівний код");
@@ -7895,12 +7910,14 @@ mod ui_tests {
         h.state_mut().draft = "Зніми каблучку".into();
         h.state_mut().draft_for = Some((0, ring));
         h.run();
-        let b = h.get_by_label_contains("Вивчено: take").bounding_box();
-        let _ = b;
         h.render().unwrap().save(dir.join("27-threads-ok.png")).unwrap();
         h.state_mut().draft = "Бери каблучку".into();
         h.run();
         h.render().unwrap().save(dir.join("27-threads-guard.png")).unwrap();
+        // рядок із кодом кольору й перенесенням: у виді «як у грі» нитки теж на місці
+        h.state_mut().draft = "\\C[2]Зніми\\C[0]\nкаблучку".into();
+        h.run_steps(3);
+        h.render().unwrap().save(dir.join("27-threads-codes.png")).unwrap();
     }
 
     /// Знімок примарних рядків у таблиці й редагуванні: `TRANSLY_SHOTS=<тека> cargo test -p transly-app ghost_shot -- --ignored`.
@@ -8819,6 +8836,39 @@ mod ui_tests {
                 shot(&mut h, "s8-bell");
             }
         }
+    }
+
+    /// Зіставлення літер між текстом і тим, що показано «як у грі» (перенесення, дефіс, сховані коди): за ним нитки ставляться й у таких рядках.
+    #[test]
+    fn term_threads_find_their_words_in_the_game_view_too() {
+        let m = layout::align_chars("Він \\C[2]узяв\\C[0] меч і пішов", "Він узяв меч\nі пі-\nшов").unwrap();
+        let at = |s: &str, from: usize| s.chars().skip(from).position(|c| c == 'м').map(|p| p + from).unwrap();
+        let draft = "Він \\C[2]узяв\\C[0] меч і пішов";
+        let shown = "Він узяв меч\nі пі-\nшов";
+        assert_eq!(m[at(draft, 0)], Some(at(shown, 0)), "слово «меч» знайдено після прибраних кодів");
+        // обидві форми роду показано однією: літери не збігаються, місць слів не знаємо
+        assert!(layout::align_chars("пішов|пішла далі", "пішов далі").is_none());
+        // однаковий текст зіставляється один до одного
+        assert_eq!(layout::align_chars("а б", "а б").unwrap(), vec![Some(0), None, Some(2)]);
+    }
+
+    /// У меню правого кліка на рядках є «Системний: лишити як в оригіналі», він позначає вибрані рядки, а «Повернути системні в роботу» їх знімає.
+    #[test]
+    fn the_row_menu_marks_rows_as_system_and_returns_them() {
+        let data = game("sysmenu");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.row_menu = Some((egui::pos2(300.0, 200.0), 0, vec![0]));
+        let mut h = harness(app);
+        h.run_steps(3);
+        h.get_by_label_contains("Системний: лишити як в оригіналі").click();
+        h.run_steps(2);
+        assert!(h.state().st.is_system_row(0, 0), "{}", h.state().message);
+        h.state_mut().row_menu = Some((egui::pos2(300.0, 200.0), 0, vec![0]));
+        h.run_steps(3);
+        h.get_by_label_contains("Повернути системні в роботу").click();
+        h.run_steps(2);
+        assert!(!h.state().st.is_system_row(0, 0), "{}", h.state().message);
     }
 
     /// Вибір знака апострофа в «Правилах QA» одразу змінює його в усіх рядках однією дією, яку можна скасувати.

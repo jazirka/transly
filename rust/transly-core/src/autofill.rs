@@ -229,7 +229,7 @@ pub fn proposals(views: &[FileView], saved: &SavedProject, dict: Option<&WordDic
     for v in views {
         let ents = saved.files.get(&v.name).unwrap_or(&empty);
         for u in &v.units {
-            if ents.get(&u.key).is_some_and(|e| !js::trim(&e.target).is_empty()) {
+            if ents.get(&u.key).is_some_and(|e| !js::trim(&e.target).is_empty()) || crate::progress::is_system(ents.get(&u.key)) {
                 continue;
             }
             let same = whole.get(&lower(js::trim(&u.source)));
@@ -291,7 +291,7 @@ pub fn almost(views: &[FileView], saved: &SavedProject, learned: Option<&Learned
     for v in views {
         let ents = saved.files.get(&v.name).unwrap_or(&empty);
         for u in &v.units {
-            if ents.get(&u.key).is_some_and(|e| !js::trim(&e.target).is_empty()) {
+            if ents.get(&u.key).is_some_and(|e| !js::trim(&e.target).is_empty()) || crate::progress::is_system(ents.get(&u.key)) {
                 continue;
             }
             let words: Vec<Tok> = tokenize(&u.source).into_iter().filter(|t| t.word).collect();
@@ -625,7 +625,7 @@ pub fn sibling_proposals(views: &[FileView], saved: &SavedProject, brackets: &In
     for v in views {
         let ents = saved.files.get(&v.name).unwrap_or(&empty);
         for u in &v.units {
-            if ents.get(&u.key).is_some_and(|e| !js::trim(&e.target).is_empty()) {
+            if ents.get(&u.key).is_some_and(|e| !js::trim(&e.target).is_empty()) || crate::progress::is_system(ents.get(&u.key)) {
                 continue;
             }
             let gs = bracket_groups(&u.source);

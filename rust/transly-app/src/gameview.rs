@@ -33,11 +33,6 @@ pub(crate) fn set_guide_style(v: u8) {
 /// Через скільки секунд форма за родом змінюється на другу в режимі чергування.
 const FLIP_SECS: f64 = 2.5;
 
-/// Чи є що показувати «як у грі»: керівні коди чи форми за родом.
-pub(crate) fn needs_view(text: &str) -> bool {
-    text.contains('\\') || gender::has_forms(text)
-}
-
 impl App {
     /// Макет тексту гри: кольори, імена, місця під піктограми. Повертає розклад і де малювати піктограми (номер символа місця).
     pub(crate) fn game_layout(&mut self, ctx: &egui::Context, text: &str, female: bool, font: &FontId, space_w: f32, wrap: f32) -> (egui::text::LayoutJob, Vec<(usize, egui::TextureHandle)>) {
@@ -176,7 +171,8 @@ impl App {
     /// Те саме для поля рядка `row` (файл, рядок): повідомлення показується розбитим так, як його розіб'є перенос для гри, з виділеним дефісом.
     pub(crate) fn game_field_job_for(&mut self, ctx: &egui::Context, text: &str, size: f32, row: Option<(usize, usize)>) -> Option<(egui::text::LayoutJob, Vec<(usize, egui::TextureHandle)>)> {
         let planned = row.and_then(|(f, r)| self.st.wrap_view_text(f, r, text));
-        if planned.is_none() && !needs_view(text) {
+        // шрифт гри, кольори, обмежувачі й контур — у кожного рядка з текстом, чи є в ньому коди, форми або перенесення чи ні
+        if planned.is_none() && text.trim().is_empty() {
             return None;
         }
         let text = planned.as_deref().unwrap_or(text);

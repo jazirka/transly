@@ -128,7 +128,9 @@ fn analyze(layers: &[(String, Vec<Item>)], screen: Rect, state: &str, found: &mu
                 match (&a.kind, &b.kind) {
                     (Kind::Text(x), Kind::Text(y)) => {
                         // напис, намальований двічі в тому самому місці (тінь, жирність), не рахуємо
-                        let same = (a.full.min - b.full.min).length() < 1.5;
+                        // (контур літер гри — вісім копій того самого тексту зі зсувом до ≈2 px — теж не зіткнення)
+                        let gap = (a.full.min - b.full.min).length();
+                        let same = gap < 1.5 || (x == y && gap < 3.0);
                         // напис, цілком закритий непрозорою заливкою зверху, не видно: це не зіткнення
                         if covered_frac(items, i) >= 0.9 {
                             continue;

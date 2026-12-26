@@ -501,6 +501,61 @@ fn word_rects(text: &str, galley: &egui::Galley, origin: egui::Pos2, range: (usi
     galley_spans(galley, a, b).into_iter().map(|(x0, x1, t, bt)| Rect::from_min_max(origin + vec2(x0, t), origin + vec2(x1, bt))).collect()
 }
 
+/// Де кожна літера `text` стоїть у показаному тексті `shown`: у виді «як у грі» додаються перенесення рядків і дефіси, зникають коди гри (`\C[2]`),
+/// форми роду стають одним словом, а піктограми — місцями. Збігаються літери й цифри, решта (пробіли, розділові знаки, переноси) пропускається.
+/// `None`, коли показаний текст не складається з тих самих літер (наприклад, обидві форми «пішов|пішла»): тоді місць слів не знаємо.
+pub(crate) fn align_chars(text: &str, shown: &str) -> Option<Vec<Option<usize>>> {
+    let t: Vec<char> = text.chars().collect();
+    let s: Vec<char> = shown.chars().collect();
+    let mut map: Vec<Option<usize>> = vec![None; t.len()];
+    let (mut i, mut j) = (0usize, 0usize);
+    while i < t.len() {
+        if t[i] == '\\' {
+            // код гри: `\C[2]`, `\I[5]`, `\.`: у показаному його нема
+            i += 1;
+            if i < t.len() && t[i].is_ascii_alphabetic() {
+                while i < t.len() && t[i].is_ascii_alphabetic() {
+                    i += 1;
+                }
+                if i < t.len() && t[i] == '[' {
+                    while i < t.len() && t[i] != ']' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            } else {
+                i += 1;
+            }
+            continue;
+        }
+        if t[i].is_alphanumeric() {
+            while j < s.len() && !s[j].is_alphanumeric() {
+                j += 1;
+            }
+            if j >= s.len() || s[j].to_lowercase().ne(t[i].to_lowercase()) {
+                return None;
+            }
+            map[i] = Some(j);
+            j += 1;
+        }
+        i += 1;
+    }
+    Some(map)
+}
+
+/// Те саме, що `word_rects`, але галерея може показувати інший текст, ніж `text` (вид «як у грі»): слово шукається за літерами.
+fn word_rects_shown(text: &str, galley: &egui::Galley, origin: egui::Pos2, range: (usize, usize)) -> Vec<Rect> {
+    if galley.text() == text {
+        return word_rects(text, galley, origin, range);
+    }
+    let (a, b) = (char_of_u16(text, range.0), char_of_u16(text, range.1));
+    let Some(map) = align_chars(text, galley.text()) else { return Vec::new() };
+    let first = (a..b).find_map(|i| map.get(i).copied().flatten());
+    let last = (a..b).rev().find_map(|i| map.get(i).copied().flatten());
+    let (Some(x), Some(y)) = (first, last) else { return Vec::new() };
+    galley_spans(galley, x, y + 1).into_iter().map(|(x0, x1, t, bt)| Rect::from_min_max(origin + vec2(x0, t), origin + vec2(x1, bt))).collect()
+}
+
 /// Крапкова тонка лінія під словом (нитка вивченої пари: варіант «тонка крапкова, світліша»).
 fn dotted_under(painter: &egui::Painter, rects: &[Rect], color: Color32) {
     for r in rects {
@@ -4298,6 +4353,8 @@ impl App {
                 let (src_before, tr_before) = (self.src_sel, self.tr_sel.clone());
                 let learned = self.st.learned_threads(f, r, &self.draft);
                 let mut src_at: Option<(egui::Pos2, std::sync::Arc<egui::Galley>)> = None;
+                // для малювання ниток: галерея оригіналу в будь-якому вигляді (з піктограмами теж); для перетягування лишається `src_at`
+                let mut src_show: Option<(egui::Pos2, std::sync::Arc<egui::Galley>)> = None;
                 egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let src_text = self.st.source_of(f, r);
@@ -4328,8 +4385,9 @@ impl App {
                                 }
                             }
                         }
-                        src_at = Some((gpos, galley));
+                        src_at = Some((gpos, galley.clone()));
                     }
+                    src_show = Some((gpos, galley));
                     // продовження опису з примітки: гра дописує його до опису, тому воно в тій самій рамці під чітким пунктиром;
                     // переклад продовження правиться в полі перекладу, так само під пунктиром
                     if let Some((_, cont, _)) = self.st.note_continuation(f, r) {
@@ -4425,6 +4483,7 @@ impl App {
                 let ghost = if self.draft.trim().is_empty() { self.st.ghost_of(f, r) } else { None };
                 // поле перекладу: рамка 12, нижня панель 49
                 let mut dst_at: Option<(egui::Pos2, std::sync::Arc<egui::Galley>)> = None;
+                let mut dst_show: Option<(egui::Pos2, std::sync::Arc<egui::Galley>)> = None;
                 let mut tr_te_id: Option<egui::Id> = None;
                 // примара: поле стає пунктирною «пропозицією» (рамку малюємо штрихами після поля)
                 // головний рядок копій: поле з рамкою кольору теми й куточком «★ ГОЛОВНИЙ» (видно, що це зразок для копій)
@@ -4434,8 +4493,8 @@ impl App {
                 let frame = egui::Frame::new().fill(BG).stroke(field_stroke).corner_radius(CornerRadius::same(CARD_R));
                 // коди `\i[N]` у перекладі показуються піктограмами, поки поле не в фокусі й над ним немає вказівника (тоді видно код)
                 let tr_id = ui.id().with(("tr-field", r));
-                if self.thread_drag.is_some() {
-                    // поки тягнеться нитка, поле перекладу має позиції слів (у виді «як у грі» їх нема)
+                if self.thread_drag.is_some() || ui.input(|i| i.modifiers.command) {
+                    // поки тягнеться нитка (чи затиснуто Ctrl, яким її починають), поле перекладу має позиції слів (у виді «як у грі» їх нема)
                     ui.ctx().memory_mut(|m| m.data.insert_temp(tr_id, true));
                 }
                 let tr_raw = ui.ctx().memory(|m| m.data.get_temp::<bool>(tr_id)).unwrap_or(false);
@@ -4469,6 +4528,7 @@ impl App {
                     if let Some(d) = &decor {
                         crate::gameview::finish_decor(ui.painter(), d, &teo.galley, teo.galley_pos, 15.0, game_w15, Some(game_lines));
                     }
+                    dst_show = Some((teo.galley_pos, teo.galley.clone()));
                     if let Some((_, slots)) = &game_tr {
                         crate::pictures::paint_icon_slots(ui.painter(), &teo.galley, teo.galley_pos, slots);
                     } else if !tr_view.is_empty() {
@@ -4647,13 +4707,13 @@ impl App {
                 self.repeats_apply(f, r, rep_fill, rep_act, rep_show);
                 // терміни глосарія в оригіналі (зелене підкреслення): наведення показує переклад із глосарія
                 let mut hot_term: Option<String> = None;
-                if let Some((sp, sg)) = &src_at {
+                if let Some((sp, sg)) = &src_show {
                     let src_text = self.st.source_of(f, r);
                     let terms = self.st.terms();
                     let mut hovered_term: Option<(String, Rect)> = None;
                     for (k, (a, b, ti)) in self.st.source_marks(f, r).into_iter().enumerate() {
                         let Some(t) = terms.get(ti) else { continue };
-                        for (j, rc) in word_rects(&src_text, sg, *sp, (a, b)).iter().enumerate() {
+                        for (j, rc) in word_rects_shown(&src_text, sg, *sp, (a, b)).iter().enumerate() {
                             if ui.interact(*rc, ui.id().with(("termtip", k, j)), Sense::hover()).hovered() {
                                 hovered_term = Some((t.en.clone(), *rc));
                             }
@@ -4667,15 +4727,15 @@ impl App {
                 // термін у перекладі: лінія НАД словом того самого кольору, що й в оригіналі (колір акценту), нитка йде до неї; наведення на слово будь-де малює нитку.
                 // Термін є в оригіналі, а в перекладі його нема: бурштинова розбіжність (рядок дій під полем)
                 let mut term_conflicts: Vec<(String, String)> = Vec::new();
-                if let (Some((sp, sg)), Some((dp, dg))) = (&src_at, &dst_at) {
+                if let (Some((sp, sg)), Some((dp, dg))) = (&src_show, &dst_show) {
                     let src_text = self.st.source_of(f, r);
                     let terms = self.st.terms();
                     for (k, (a, b, ti)) in self.st.source_marks(f, r).into_iter().enumerate() {
                         let Some(t) = terms.get(ti) else { continue };
                         let alt = t.alt.clone().unwrap_or_default();
                         let color = crate::term_color(ti);
-                        let src_rects = word_rects(&src_text, sg, *sp, (a, b));
-                        let dst_rects: Vec<Rect> = transly_core::termmatch::term_ranges_in_target(&self.draft, &t.uk, &alt).into_iter().flat_map(|rg| word_rects(&self.draft, dg, *dp, rg)).collect();
+                        let src_rects = word_rects_shown(&src_text, sg, *sp, (a, b));
+                        let dst_rects: Vec<Rect> = transly_core::termmatch::term_ranges_in_target(&self.draft, &t.uk, &alt).into_iter().flat_map(|rg| word_rects_shown(&self.draft, dg, *dp, rg)).collect();
                         if dst_rects.is_empty() && !self.draft.trim().is_empty() {
                             // розбіжність: підкреслення слова в оригіналі стає бурштиновим
                             for rc in &src_rects {
@@ -4797,12 +4857,12 @@ impl App {
                     self.thread_drag = None;
                 }
                 // вивчені пари (з автословника): тонка крапкова лінія під словом в оригіналі й під його відповідником у перекладі; наведення показує нитку між ними
-                if let (Some((sp, sg)), Some((dp, dg))) = (&src_at, &dst_at) {
+                if let (Some((sp, sg)), Some((dp, dg))) = (&src_show, &dst_show) {
                     let thin = accent_text().gamma_multiply(0.85);
                     let src_text = self.st.source_of(f, r);
                     for (i, l) in learned.iter().enumerate() {
-                        let srects = word_rects(&src_text, sg, *sp, l.src);
-                        let drects = l.dst.map(|d| word_rects(&self.draft, dg, *dp, d)).unwrap_or_default();
+                        let srects = word_rects_shown(&src_text, sg, *sp, l.src);
+                        let drects = l.dst.map(|d| word_rects_shown(&self.draft, dg, *dp, d)).unwrap_or_default();
                         dotted_under(ui.painter(), &srects, if l.dst.is_some() { thin } else { MUTE.gamma_multiply(0.7) });
                         dotted_over(ui.painter(), &drects, thin);
                         let tip = format!("{} → {} · вивчено з {} з {} рядків ({} %){}", l.en, l.uk, l.rows, l.of, (l.share * 100.0).round() as i64, if l.dst.is_none() { " · у перекладі цього слова нема" } else { "" });

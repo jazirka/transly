@@ -13,9 +13,21 @@ pub enum RowState {
     Approved,
 }
 
+/// Ключ у `Entry.ign`, що робить рядок системним: гра використовує його як є, він затверджений, але без перекладу й копій.
+/// Ключ лежить у списку ігнорованих порад, який зливається об'єднанням, а старий застосунок невідоме правило просто не помічає.
+pub const SYSTEM_KEY: &str = "sys";
+
+/// Системний рядок: позначений ключем `SYSTEM_KEY`, з порожнім перекладом і станом «вичитано». Скасування дії повертає лише переклад і стан
+/// (не список ігнорування), тож саме стан робить рядок знову звичайним, а ключ у списку нічого не означає без нього.
+pub fn is_system(e: Option<&Entry>) -> bool {
+    e.is_some_and(|e| e.target.is_empty() && e.status == Status::Appr && e.ign.as_ref().is_some_and(|i| i.iter().any(|k| k == SYSTEM_KEY)))
+}
+
 pub fn row_state(e: Option<&Entry>) -> RowState {
     match e {
         None => RowState::Untranslated,
+        // системний рядок «затверджений» без тексту: у прогресі він зроблений, а гра лишає оригінал
+        Some(e) if is_system(Some(e)) => RowState::Approved,
         Some(e) if e.target.is_empty() || crate::js::trim(&e.target).is_empty() => RowState::Untranslated,
         Some(e) => match e.status {
             Status::Appr => RowState::Approved,

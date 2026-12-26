@@ -2931,6 +2931,62 @@ impl AppState {
         self.bulk_in(Some(f), Some(rows), approve)
     }
 
+    /// Чи рядок позначено системним (гра бере його як є: переклад порожній, стан «вичитано»).
+    pub fn is_system_row(&self, f: usize, r: usize) -> bool {
+        transly_core::progress::is_system(self.entry(f, r))
+    }
+
+    /// Позначає вибрані рядки системними (`on`) чи повертає їх у роботу. Рядок із готовим перекладом не чіпається, щоб не втратити переклад.
+    /// Одна дія журналу, її можна скасувати.
+    pub fn set_system(&mut self, f: usize, rows: &std::collections::HashSet<usize>, on: bool) -> String {
+        let now = now_ms();
+        let (mut changes, mut has_text, mut same) = (Vec::new(), 0usize, 0usize);
+        {
+            let Some(p) = self.project.as_ref() else { return "Проєкт не відкрито".into() };
+            let Some(v) = self.views.get(f) else { return "Немає файлу".into() };
+            let ents = p.files.get(&v.name);
+            let mut sorted: Vec<usize> = rows.iter().copied().collect();
+            sorted.sort_unstable();
+            for r in sorted {
+                let Some(u) = v.units.get(r) else { continue };
+                let prev = ents.and_then(|m| m.get(&u.key));
+                let system = transly_core::progress::is_system(prev);
+                if system == on {
+                    same += 1;
+                    continue;
+                }
+                if on {
+                    if prev.is_some_and(|e| !e.target.is_empty()) {
+                        has_text += 1;
+                        continue;
+                    }
+                    let next = transly_core::workflow::mark_system(prev, u, now);
+                    changes.push(transly_core::journal::RowChange { file: v.name.clone(), key: u.key.clone(), text: String::new(), next, what: Some("позначено системним: лишається як в оригіналі".into()) });
+                } else if let Some(prev) = prev {
+                    let next = transly_core::workflow::unmark_system(prev, now);
+                    changes.push(transly_core::journal::RowChange { file: v.name.clone(), key: u.key.clone(), text: String::new(), next, what: Some("системний рядок повернуто в роботу".into()) });
+                }
+            }
+        }
+        if changes.is_empty() {
+            return match (has_text, same) {
+                (n, _) if n > 0 => format!("Не позначено: у цих рядках ({n}) уже є переклад. Очистіть переклад, якщо рядок справді системний"),
+                (_, n) if n > 0 => if on { "Ці рядки вже системні".into() } else { "Серед вибраних системних рядків нема".into() },
+                _ => "Нічого не змінено".into(),
+            };
+        }
+        let n = changes.len();
+        let who = self.who();
+        let mut rand = Self::seeded_rand();
+        let Some(p) = self.project.as_mut() else { return "Проєкт не відкрито".into() };
+        let id = commit_rows(&mut p.files, &changes, "system", &who, now, None, &mut rand);
+        self.note_undo(&id);
+        self.rev += 1;
+        self.dirty = true;
+        let skipped = if has_text > 0 { format!(", пропущено з перекладом: {has_text}") } else { String::new() };
+        if on { format!("Позначено системними: {n}{skipped}. Можна скасувати («Скасувати»)") } else { format!("Повернуто в роботу: {n}. Можна скасувати («Скасувати»)") }
+    }
+
     /// «З пам'яті» на вибраних рядках: у порожні підставляється найближчий збіг із пам'яті перекладів від 70 % (одна дія журналу, її можна скасувати).
     pub fn bulk_memory(&mut self, f: usize, rows: &std::collections::HashSet<usize>) -> String {
         self.ensure_tm();
@@ -2947,7 +3003,7 @@ impl AppState {
             for r in sorted {
                 let Some(u) = v.units.get(r) else { continue };
                 let prev = ents.and_then(|m| m.get(&u.key));
-                if prev.is_some_and(|e| !e.target.is_empty()) {
+                if prev.is_some_and(|e| !e.target.is_empty()) || transly_core::progress::is_system(prev) {
                     continue;
                 }
                 let Some(m) = idx.find(&u.source, &FindOpts { min: Some(70.0), limit: Some(1), exclude: None }).into_iter().next() else { continue };
@@ -6957,6 +7013,48 @@ menu.quit=Quit game
         assert!(s.source_of(f, 0).starts_with("A list of all"), "оригінал, а не переклад: {}", s.source_of(f, 0));
         assert!(s.restore_originals().is_ok());
         assert_eq!(std::fs::read_to_string(game_dir.join("js").join("plugins.js")).unwrap(), original, "оригінал повернуто");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Системний рядок: «вичитаний» без перекладу (у прогресі зроблений, гра бере оригінал), не заповнюється пам'яттю, вписаний переклад робить його звичайним,
+    /// готовий переклад не стирається, а дію можна скасувати.
+    #[test]
+    fn a_system_row_counts_as_done_keeps_the_original_and_never_loses_a_translation() {
+        let base = std::env::temp_dir().join(format!("transly-app-system-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let f = s.file_names().iter().position(|n| n == "Actors.json").unwrap();
+        let rows: std::collections::HashSet<usize> = (0..s.row_count(f)).collect();
+        let (done0, total0) = { let (t, d) = s.file_progress()[f]; (d, t) };
+        let msg = s.set_system(f, &rows, true);
+        assert!(msg.starts_with("Позначено системними: "), "{msg}");
+        assert!(s.is_system_row(f, 0));
+        assert_eq!(s.target_of(f, 0), "", "переклад порожній: у грі лишається оригінал");
+        assert_eq!(s.status_of(f, 0), RowStatus::Approved, "затверджений");
+        let (t1, d1) = s.file_progress()[f];
+        assert_eq!((t1, d1), (total0, total0), "усі рядки зроблені (було {done0} із {total0})");
+        // пам'ять не заповнює системні рядки
+        assert!(s.bulk_memory(f, &rows).starts_with("Збігів"), "нічого не підставлено");
+        assert_eq!(s.target_of(f, 0), "");
+        // скасування повертає рядки в роботу
+        let r = s.undo_last();
+        assert!(!s.is_system_row(f, 0), "{r}");
+        assert_eq!(s.status_of(f, 0), RowStatus::Untranslated);
+        // рядок із готовим перекладом не чіпається
+        s.submit(f, 0, "Герой").unwrap();
+        let msg = s.set_system(f, &rows, true);
+        assert!(msg.contains("пропущено з перекладом: 1"), "{msg}");
+        assert_eq!(s.target_of(f, 0), "Герой", "переклад не втрачено");
+        assert!(!s.is_system_row(f, 0));
+        // переклад, вписаний у системний рядок, знімає позначку
+        s.edit(f, 0, "");
+        s.set_system(f, &rows, true);
+        assert!(s.is_system_row(f, 0));
+        s.edit(f, 0, "Новий переклад");
+        assert!(!s.is_system_row(f, 0), "після вписаного тексту рядок звичайний");
+        assert_eq!(s.target_of(f, 0), "Новий переклад");
         let _ = std::fs::remove_dir_all(&base);
     }
 

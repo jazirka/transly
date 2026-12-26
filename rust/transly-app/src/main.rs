@@ -3573,7 +3573,7 @@ impl App {
                         choice_row(ui, "Апостроф", &mut qa_apo, &[("any", "будь-який правильний"), ("’", "лише ’"), ("ʼ", "лише ʼ"), ("'", "лише '")]);
                         choice_row(ui, "Лапки", &mut qa_typo.quotes, &[("«»", "«ялинки»"), ("„“", "„українські“"), ("\"\"", "\"прямі\"")]);
                         choice_row(ui, "Три крапки", &mut qa_typo.ellipsis, &[("…", "один знак (…)"), ("...", "три крапки (...)")]);
-                        stshell::hint(ui, "Вибір працює, коли ввімкнено відповідне правило нижче («Лапки», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
+                        stshell::hint(ui, "Інший знак апострофа одразу ставиться в усіх рядках (можна скасувати). Лапки й три крапки працюють, коли ввімкнено відповідне правило нижче («Лапки», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
                         ui.label(RichText::new("Латинські слова, які дозволено лишати в українському тексті (по слову в рядку):").size(crate::theme::snap(11.0)).color(MUTE));
                         stshell::textarea(ui, &mut qa_words, 2);
                     });
@@ -3863,6 +3863,11 @@ impl App {
         }
         if (qa_apo.clone(), qa_words.clone()) != qa_before {
             self.st.set_qa_keep(&qa_apo, &qa_words);
+            // обрали інший знак апострофа: він одразу ставиться в усіх рядках (однією дією, її можна скасувати)
+            if qa_apo != qa_before.0 && qa_apo != "any" {
+                let n = self.st.fix_qa_rule("uk-apostrophe");
+                self.message = if n == 0 { format!("Апостроф {qa_apo}: у рядках усе вже так") } else { format!("Апостроф {qa_apo} поставлено в рядках: {n}. Можна скасувати («Скасувати»)") };
+            }
         }
         if qa_typo != qa_typo_before {
             self.st.set_qa_typo(&qa_typo);
@@ -8807,6 +8812,29 @@ mod ui_tests {
                 shot(&mut h, "s8-bell");
             }
         }
+    }
+
+    /// Вибір знака апострофа в «Правилах QA» одразу змінює його в усіх рядках однією дією, яку можна скасувати.
+    #[test]
+    fn choosing_an_apostrophe_changes_it_in_every_row_and_can_be_undone() {
+        let data = game("apochoice");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Actors.json").unwrap();
+        app.st.submit(f, 0, "Хоробрий м'який герой").unwrap();
+        app.act_qa_rules();
+        let mut h = harness(app);
+        h.run_steps(3);
+        h.get_by_label("лише ʼ").click();
+        h.run_steps(2);
+        assert_eq!(h.state().st.target_of(f, 0), "Хоробрий мʼякий герой");
+        assert!(h.state().message.starts_with("Апостроф ʼ поставлено в рядках: 1"), "{}", h.state().message);
+        h.state_mut().st.undo_last();
+        assert_eq!(h.state().st.target_of(f, 0), "Хоробрий м'який герой", "скасування повертає знак");
+        // «будь-який правильний» нічого не міняє
+        h.get_by_label("будь-який правильний").click();
+        h.run_steps(2);
+        assert_eq!(h.state().st.target_of(f, 0), "Хоробрий м'який герой");
     }
 
     /// Вибір лапок і крапок у «Правилах QA» зберігається в налаштуваннях проєкту, а правило виправляє рядок під нього.

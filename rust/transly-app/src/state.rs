@@ -5978,6 +5978,88 @@ mod tests {
         data
     }
 
+    fn quoted_game(base: &Path) -> PathBuf {
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        for n in 1..=3 {
+            std::fs::write(
+                data.join(format!("Map00{n}.json")),
+                r#"{"displayName":"Hall","events":[null,{"id":1,"name":"EV","x":1,"y":1,"pages":[{"conditions":{},"list":[{"code":102,"indent":0,"parameters":[["Yes","\"...\"","...","No"],-1,0,2,0]},{"code":0,"indent":0,"parameters":[]}]}]}]}"#,
+            )
+            .unwrap();
+        }
+        data
+    }
+
+    fn quoted_rows(s: &AppState) -> Vec<(usize, usize)> {
+        s.views.iter().enumerate().flat_map(|(f, v)| v.units.iter().enumerate().filter(|(_, u)| u.source == "\"...\"").map(move |(r, _)| (f, r))).collect()
+    }
+
+    /// Варіант вибору `"..."` (рядок без літер, але в лапках) потрапляє в список; голі `...` лишаються схованими.
+    /// Один переклад копіюється на всіх двійників однією дією, правило «Лапки» робить із них «...», а «Скасувати» повертає все.
+    #[test]
+    fn quoted_punctuation_choices_are_listed_and_filled_for_all_copies_at_once() {
+        let base = std::env::temp_dir().join(format!("transly-quoted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let mut s = AppState::default();
+        s.open_game(&quoted_game(&base)).unwrap();
+        let rows = quoted_rows(&s);
+        assert_eq!(rows.len(), 3, "по одному в кожній мапі: {rows:?}");
+        assert!(s.views.iter().all(|v| v.units.iter().all(|u| u.source != "...")), "голі крапки лишаються схованими");
+        let total = s.progress().total;
+        let (f, r) = rows[0];
+        s.submit(f, r, "\"...\"").unwrap();
+        assert_eq!(s.apply_links(f, r, false), 2, "два двійники отримали переклад");
+        for (f, r) in &rows {
+            assert_eq!(s.target_of(*f, *r), "\"...\"");
+        }
+        // прямі лапки з крапками не дають жодного зауваження за типовими правилами QA
+        assert!(s.issues(f, r, "\"...\"").is_empty(), "{:?}", s.issues(f, r, "\"...\"").iter().map(|i| i.key.clone()).collect::<Vec<_>>());
+        let n = s.fix_qa_rule_forced("uk-quotes");
+        assert_eq!(n, 3, "лапки виправлено в усіх трьох рядках одразу");
+        for (f, r) in &rows {
+            assert_eq!(s.target_of(*f, *r), "«...»");
+        }
+        s.undo_last();
+        for (f, r) in &rows {
+            assert_eq!(s.target_of(*f, *r), "\"...\"", "«Скасувати» повертає прямі лапки");
+        }
+        assert_eq!(s.progress().total, total);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Проєкт, відкритий до цієї зміни (без рядків `"..."`), після повторного читання отримує їх, а наявні переклади й лічильники не губляться.
+    #[test]
+    fn a_project_saved_before_gets_the_quoted_rows_without_losing_translations() {
+        let base = std::env::temp_dir().join(format!("transly-quoted-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let mut s = AppState::default();
+        s.open_game(&quoted_game(&base)).unwrap();
+        let rows = quoted_rows(&s);
+        let yes = (0..s.views[0].units.len()).find(|r| s.views[0].units[*r].source == "Yes").unwrap();
+        s.edit(0, yes, "Так");
+        // імітація старого проєкту: рядків `"..."` у збереженому файлі й списку немає
+        for v in &mut s.views {
+            v.units.retain(|u| u.source != "\"...\"");
+        }
+        if let Some(p) = s.project.as_mut() {
+            for ents in p.files.values_mut() {
+                ents.retain(|k, _| !k.contains("choice[1]"));
+            }
+        }
+        let before = s.progress().total;
+        assert!(quoted_rows(&s).is_empty());
+        let msg = s.set_plugin_commands(&[]);
+        let after = s.progress().total;
+        assert_eq!(quoted_rows(&s).len(), rows.len(), "{msg}");
+        assert_eq!(after, before + rows.len(), "лічильник «усього» зріс рівно на нові рядки");
+        let yes = (0..s.views[0].units.len()).find(|r| s.views[0].units[*r].source == "Yes").unwrap();
+        assert_eq!(s.target_of(0, yes), "Так", "наявний переклад не втрачено");
+        let p = s.progress();
+        assert!(p.draft + p.sent + p.approved >= 1);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// Недописаний еталон групи (без кодів оригіналу чи в рази коротший) не стає підказкою з довірою 100 %; повноцінний — стає.
     #[test]
     fn a_broken_group_reference_is_not_offered_as_a_hint() {

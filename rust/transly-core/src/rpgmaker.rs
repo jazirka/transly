@@ -102,6 +102,24 @@ pub fn has_text(source: &str) -> bool {
     LETTER.is_match(&CODE.replace_all(source, ""))
 }
 
+const QUOTES: [char; 4] = ['"', '“', '”', '„'];
+
+/// Рядок без літер, але в лапках (`"..."`, `"......"`, `"?!"`): його лапки в перекладі пишуться за правилами мови («...»), тож такий рядок має бути у списку.
+/// Голі `...`, `---`, `\p[1]`, числа й порожні лапки лишаються прихованими як шум.
+pub fn is_quoted_punctuation(source: &str) -> bool {
+    let s = CODE.replace_all(source, "");
+    if !s.chars().any(|c| QUOTES.contains(&c)) {
+        return false;
+    }
+    let inner: Vec<char> = s.chars().filter(|c| !QUOTES.contains(c) && !c.is_whitespace()).collect();
+    !inner.is_empty() && inner.iter().any(|c| !c.is_ascii_digit())
+}
+
+/// Чи потрібен рядок у списку для перекладу: має літери або це пунктуація в лапках. Лише для витягування рядків подій і баз даних RPG Maker.
+fn keep_unit(source: &str) -> bool {
+    has_text(source) || is_quoted_punctuation(source)
+}
+
 fn unit(key: String, source: String, kind: UnitKind, context: String) -> Unit {
     Unit { key, source, speaker: String::new(), face: None, event: None, note: None, db_note: None, page: None, kind, context }
 }
@@ -116,7 +134,7 @@ pub fn extract_rpgmaker(file: &GameFile, opts: &ExtractOptions) -> Vec<Unit> {
     let mut carried_list = String::new();
     for mut u in extract_all(file, opts) {
         let list = LIST_PREFIX.captures(&u.key).map(|m| m[1].to_string()).unwrap_or_default();
-        if !has_text(&u.source) {
+        if !keep_unit(&u.source) {
             if let Some(p) = &u.page {
                 carried = Some(p.clone());
                 carried_list = list;

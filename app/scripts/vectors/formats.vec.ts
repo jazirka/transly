@@ -2,7 +2,7 @@ import { test } from 'vitest';
 import type { Entry, GameFile, Translations, Unit } from '../../src/core/model';
 import { apply, extract, formatOf, isTextFormat } from '../../src/core/engine';
 import { build } from '../../src/core/build';
-import { canonicalRpgMakerName, hasText, isRpgMakerFile, splitPluginCommand } from '../../src/core/rpgmaker';
+import { canonicalRpgMakerName, hasText, isQuotedPunctuation, isRpgMakerFile, splitPluginCommand } from '../../src/core/rpgmaker';
 import { safeKey } from '../../src/core/keys';
 import { edgesOf, withEdges } from '../../src/core/edges';
 import { branchOf } from '../../src/core/branches';
@@ -116,6 +116,10 @@ test('export formats vectors', () => {
 
   for (const n of ['Map001.json', 'map001.json', 'Map001 (1).json', 'Items.json.txt', 'items.json', 'dir/Map12.json', 'C:\\x\\System.json', 'Mapx.json', 'foo.json', 'MapInfos.json.bak', 'ACTORS.JSON', 'Map001(2).json', 'Map001 (a).json', 'CommonEvents (3).json.txt']) add('canon', n, { canon: canonicalRpgMakerName(n), is: isRpgMakerFile(n.split(/[\\/]/).pop()!) });
   for (const s of ['abc', '\\p[1]', '...', 'a', '\\C[2]', '12', 'Привіт', '---\\{']) add('hasText', s, hasText(s));
+  for (const s of ['"..."', '"......"', '"?!"', '...', '---', '""', '"', '"12"', '\u201C...\u201D', "'...'", '\\C[2]"..."', '"\\p[1]"', '\u00AB...\u00BB', '"a"', '  "..."  ', '"-"', '\u201E...\u201C', '12']) add('quotedPunct', s, isQuotedPunctuation(s));
+  // варіанти вибору без літер: у списку лишаються лише ті, що в лапках
+  const quotedFile: GameFile = { name: 'Map008.json', json: { displayName: 'Hall', events: [null, { id: 1, name: 'EV', x: 1, y: 1, pages: [{ conditions: {}, list: [{ code: 102, indent: 0, parameters: [['Yes', '"..."', '...', '"12"', '"......"', '---', 'No'], -1, 0, 2, 0] }, { code: 0, indent: 0, parameters: [] }] }] }] } };
+  add('rpgQuoted', quotedFile, extract(quotedFile, {}));
   for (const c of ['GabText 1 2 hello world', 'Name', 'Name  ', 'Name 5 six', '', ' x', 'N 1  2  3 text\nmore']) add('splitCmd', c, splitPluginCommand(c));
   for (const k of ['a', 'constructor', '__proto__', 'toString', 'x.y', '']) add('safeKey', k, safeKey(k));
   for (const [s, t] of [[' Continue', 'Далі'], ['Go ', ' Йти'], ['A', 'Б'], ['  x  ', 'y'], ['x', '  '], ['  ', 'y'], ['\u00A0x\n', 'z'], ['x', '\n z \n']]) add('edges', { s, t }, { with: withEdges(s!, t!), s: edgesOf(s!), t: edgesOf(t!) });

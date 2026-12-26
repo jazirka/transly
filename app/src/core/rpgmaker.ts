@@ -61,6 +61,18 @@ const SYSTEM_TERMS = ['basic', 'commands', 'params'] as const;
 /** Strings with no letters (`\p[1]`, `...`, `---`) need no translation and only add noise. */
 export const hasText = (source: string): boolean => /\p{L}/u.test(source.replace(/\\[A-Za-z]+\[\d+\]|\\[{}.|!><^$]/g, ''));
 
+const QUOTES = '"\u201C\u201D\u201E';
+/** A string with no letters but inside quotes (`"..."`, `"......"`, `"?!"`): its quotes get localised («...»), so it must be listed. Bare `...`, `---`, `\p[1]`, numbers and empty quotes stay hidden as noise. */
+export const isQuotedPunctuation = (source: string): boolean => {
+  const s = source.replace(/\\[A-Za-z]+\[\d+\]|\\[{}.|!><^$]/g, '');
+  const chars = [...s];
+  if (!chars.some(c => QUOTES.includes(c))) return false;
+  const inner = chars.filter(c => !QUOTES.includes(c) && !/\s/u.test(c));
+  return inner.length > 0 && inner.some(c => !/[0-9]/.test(c));
+};
+/** Whether a unit belongs in the translation list: it has letters, or it is punctuation in quotes. Only for RPG Maker event/database extraction. */
+const keepUnit = (source: string): boolean => hasText(source) || isQuotedPunctuation(source);
+
 /** Extract every translatable unit from one game file. Unknown files yield no units. */
 export function extractRpgMaker(file: GameFile, opts: ExtractOptions = {}): Unit[] {
   const out: Unit[] = [];
@@ -68,7 +80,7 @@ export function extractRpgMaker(file: GameFile, opts: ExtractOptions = {}): Unit
   let carried: PageInfo | undefined, carriedList = '';
   for (const u of extractAll(file, opts)) {
     const list = /^(.*\.list)\[/.exec(u.key)?.[1] ?? '';
-    if (!hasText(u.source)) { if (u.page) { carried = u.page; carriedList = list; } continue; }
+    if (!keepUnit(u.source)) { if (u.page) { carried = u.page; carriedList = list; } continue; }
     if (carried && !u.page && list === carriedList) u.page = carried;
     if (u.page || list !== carriedList) { carried = undefined; carriedList = ''; }
     out.push(u);

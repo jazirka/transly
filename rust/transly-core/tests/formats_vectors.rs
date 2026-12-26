@@ -38,6 +38,13 @@ fn small_pieces_match() {
     for (i, c) in cases("formats", "hasText").iter().enumerate() {
         assert_same("hasText", i, &c.input, &json!(has_text(c.input.as_str().unwrap())), &c.output);
     }
+    for (i, c) in cases("formats", "quotedPunct").iter().enumerate() {
+        assert_same("quotedPunct", i, &c.input, &json!(is_quoted_punctuation(c.input.as_str().unwrap())), &c.output);
+    }
+    for (i, c) in cases("formats", "rpgQuoted").iter().enumerate() {
+        let units = extract(&game(&c.input), &ExtractOptions::default());
+        assert_same("rpgQuoted", i, &c.input, &to_value(&units), &c.output);
+    }
     for (i, c) in cases("formats", "splitCmd").iter().enumerate() {
         let (name, prefix, text) = split_plugin_command(c.input.as_str().unwrap());
         assert_same("splitCmd", i, &c.input, &json!({ "name": name, "prefix": prefix, "text": text }), &c.output);

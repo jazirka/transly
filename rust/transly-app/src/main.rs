@@ -4574,7 +4574,15 @@ impl App {
                 }
                 Some(Ok(r)) => {
                     let files: std::collections::BTreeSet<&str> = r.hits.iter().map(|h| h.file.as_str()).collect();
-                    ui.label(RichText::new(format!("Знайдено: {} у файлах: {} (переглянуто {}){}. Клік по рядку копіює «файл:рядок».", r.hits.len(), files.len(), r.scanned, if r.truncated { ", показано перші збіги" } else { "" })).size(crate::theme::snap(12.0)).color(MUTE));
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("Знайдено: {} у файлах: {} (переглянуто {}){}.", r.hits.len(), files.len(), r.scanned, if r.truncated { ", показано перші збіги" } else { "" })).size(crate::theme::snap(12.0)).color(MUTE));
+                        if plain_button(ui, "Копіювати все").on_hover_text("Усі збіги з рядками коду навколо — одним текстом, щоб вставити в повідомлення").clicked() {
+                            let all: String = r.hits.iter().map(|h| format!("=== {}:{}\n{}\n", h.file, h.line, h.context)).collect::<Vec<_>>().join("\n");
+                            ui.ctx().copy_text(all);
+                            self.message = format!("Скопійовано збігів: {}", r.hits.len());
+                        }
+                    });
+                    ui.label(RichText::new("Клік по збігу копіює його з трьома рядками коду до й після.").size(crate::theme::snap(11.0)).color(DIM));
                     ui.add_space(4.0);
                     egui::ScrollArea::vertical().id_salt("js-hits").auto_shrink([false, true]).max_height(380.0).show(ui, |ui| {
                         for h in &r.hits {
@@ -4589,8 +4597,8 @@ impl App {
                             job.append(post.trim_end(), 0.0, egui::TextFormat::simple(f, MUTE));
                             job.wrap.max_width = ui.available_width();
                             let resp = ui.add(egui::Label::new(job).sense(Sense::click()).wrap());
-                            if resp.on_hover_text(h.path.clone()).clicked() {
-                                ui.ctx().copy_text(format!("{}:{}", h.file, h.line));
+                            if resp.on_hover_text(format!("{}\n\nКлік — копіювати цей збіг із рядками навколо", h.path)).clicked() {
+                                ui.ctx().copy_text(format!("=== {}:{}\n{}\n", h.file, h.line, h.context));
                                 self.message = format!("Скопійовано: {}:{}", h.file, h.line);
                             }
                             ui.add_space(3.0);
@@ -10749,6 +10757,7 @@ mod ui_tests {
         let mut h = harness(app);
         h.run_steps(3);
         h.get_by_label_contains("plugins/Title.js:2");
+        h.get_by_label("Копіювати все");
         if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&dir).unwrap();
             h.render().unwrap().save(dir.join("js-search.png")).unwrap();

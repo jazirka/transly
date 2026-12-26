@@ -335,10 +335,19 @@ pub fn apply_files(dir: &Path, files: &[OutFile]) -> Result<usize, String> {
     Ok(done)
 }
 
+const NO_BACKUP: &str = "Резервної копії оригіналів немає";
+
+/// Пояснення, коли відновлювати нема з чого: де шукали, чому копії може не бути, де ще може лежати попередній оригінал і що робити.
+fn no_backup_message(dir: &Path) -> String {
+    let prev = previous_dir(dir);
+    let spare = if prev.is_dir() { format!(" Є копія попереднього оригіналу в «{}»: файли звідти можна повернути вручну.", prev.display()) } else { String::new() };
+    format!("{NO_BACKUP} (шукав у «{}»). Її створює перший запис збірки в гру; вона зникає, якщо теку гри перевстановили чи підмінили інший інструмент.{spare} Чисті файли можна взяти з перевірки цілісності гри (Steam: «Перевірити цілісність файлів») або перевстановлення.", backup_dir(dir).display())
+}
+
 pub fn restore_files(dir: &Path) -> Result<usize, String> {
     let backup = backup_dir(dir);
     if !backup.is_dir() {
-        return Err("Резервної копії оригіналів немає".into());
+        return Err(no_backup_message(dir));
     }
     let mut n = 0;
     let mut written = read_written(dir);
@@ -760,6 +769,8 @@ pub struct JsHit {
     pub text: String,
     /// Де в `text` збіг: (початок, кінець) у символах.
     pub at: (usize, usize),
+    /// Рядки навколо збігу (по три з кожного боку) з номерами: для копіювання й показу, як плагін використовує слово.
+    pub context: String,
 }
 
 /// Результат пошуку: збіги, скільки файлів переглянуто, чи обрізано за ліміт.
@@ -804,14 +815,18 @@ pub fn search_game_js(roots: &Roots, data_dir: &str, needle: &str, case_sensitiv
         out.scanned += 1;
         let text = String::from_utf8_lossy(&bytes);
         let rel = f.strip_prefix(&js).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| f.to_string_lossy().to_string());
-        for (i, line) in text.lines().enumerate() {
+        let all: Vec<&str> = text.lines().collect();
+        for (i, line) in all.iter().copied().enumerate() {
             let chars: Vec<char> = if case_sensitive { line.chars().collect() } else { line.chars().flat_map(|c| c.to_lowercase()).collect() };
             // порівняння без урахування регістру могло змінити довжину рядка (рідкісні літери): тоді позиції беруться з нижнього регістру
             let Some(pos) = chars.windows(want.len()).position(|w| w == want.as_slice()) else { continue };
             let shown: Vec<char> = if case_sensitive || chars.len() != line.chars().count() { chars.clone() } else { line.chars().collect() };
             let (a, b) = (pos.saturating_sub(90), (pos + want.len() + 90).min(shown.len()));
             let snippet: String = shown[a..b].iter().collect();
-            out.hits.push(JsHit { file: rel.clone(), path: f.to_string_lossy().to_string(), line: i + 1, text: snippet, at: (pos - a, pos - a + want.len()) });
+            // рядки навколо: довгі (мінімізовані) обрізаємо, на самому збігу — навколо збігу
+            let cut = |l: &str| -> String { if l.chars().count() > 220 { format!("{}…", l.chars().take(220).collect::<String>()) } else { l.to_string() } };
+            let context = (i.saturating_sub(3)..(i + 4).min(all.len())).map(|k| if k == i { format!("{:>6} ▶ {}", k + 1, snippet.trim()) } else { format!("{:>6}   {}", k + 1, cut(all[k])) }).collect::<Vec<_>>().join("\n");
+            out.hits.push(JsHit { file: rel.clone(), path: f.to_string_lossy().to_string(), line: i + 1, text: snippet, at: (pos - a, pos - a + want.len()), context });
             if out.hits.len() >= limit {
                 out.truncated = true;
                 break 'files;
@@ -839,7 +854,7 @@ pub fn restore_data(roots: &Roots, data_dir: &str) -> Result<usize, String> {
     let dir = roots.check(data_dir)?;
     let mut n = match restore_files(&dir) {
         Ok(n) => n,
-        Err(e) if e == "Резервної копії оригіналів немає" => 0,
+        Err(e) if e.starts_with(NO_BACKUP) => 0,
         Err(e) => return Err(e),
     };
     // параметри плагінів: повертаємо оригінальний `plugins.js`, коли ми його підміняли
@@ -849,7 +864,7 @@ pub fn restore_data(roots: &Roots, data_dir: &str) -> Result<usize, String> {
         }
     }
     if n == 0 {
-        return Err("Резервної копії оригіналів немає".into());
+        return Err(no_backup_message(&dir));
     }
     Ok(n)
 }
@@ -1285,6 +1300,21 @@ mod tests {
     /// Після збірки тестовий плагін старту зі сцени змінює той самий `plugins.js`: це наша зміна, а не «оновлення гри» — оригіналом лишається резервна копія,
     /// а не перекладений файл (інакше оригінал у таблиці стає українським).
     #[test]
+    fn restoring_without_a_backup_says_where_it_looked_and_what_to_do() {
+        let base = std::env::temp_dir().join(format!("transly-nobackup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let game = base.join("game");
+        fs::create_dir_all(game.join("data")).unwrap();
+        fs::write(game.join("data").join("System.json"), "{}").unwrap();
+        let roots = Roots::default();
+        roots.allow(&game);
+        let data = game.join("data").to_string_lossy().to_string();
+        let e = restore_data(&roots, &data).unwrap_err();
+        assert!(e.starts_with("Резервної копії оригіналів немає") && e.contains("data.transly-orig") && e.contains("Steam"), "{e}");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn a_jump_plugin_patch_after_a_build_does_not_make_the_translation_the_new_original() {
         let base = std::env::temp_dir().join(format!("transly-jumporig-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
@@ -1333,6 +1363,7 @@ mod tests {
         let hit = r.hits.iter().find(|h| h.file == "plugins/Title.js").unwrap();
         assert_eq!(hit.text.chars().skip(hit.at.0).take(hit.at.1 - hit.at.0).collect::<String>(), "Options");
         assert_eq!(r.scanned, 2);
+        assert!(hit.context.contains("     1   var a = 1;") && hit.context.contains("     2 ▶ if (name === 'Options')") && hit.context.contains("     3   // OPTIONS in comment"), "{}", hit.context);
         let r = search_game_js(&roots, &data, "options", false, 50).unwrap();
         assert_eq!(r.hits.len(), 3, "без урахування регістру знайдено й коментар");
         let r = search_game_js(&roots, &data, "options", false, 1).unwrap();

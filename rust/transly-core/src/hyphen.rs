@@ -90,10 +90,19 @@ pub fn hyphen_points(word: &str, min_left: usize, min_right: usize) -> Vec<usize
         if is_apos(c1.1 - 1) {
             out.insert(c1.1);
         } else if first(c1) == first(c2) && c1.1 - c1.0 == 1 {
-            out.insert(c1.0);
+            // подвоєні приголосні: одну літеру лишаємо, другу переносимо (закон-ний, розріс-ся); в іменниках із подовженим
+            // приголосним (знан-ня й зна-ння, жит-тя й жи-ття) можливий і подвійний перенос — перед парою; «-сся» в кінці слова — це «-ся» дієслова
             out.insert(c1.1);
+            let lengthened_noun = "яюєї".contains(at(b)) && !(first(c1) == 'с' && at(b) == 'я' && b == n as isize - 1);
+            if lengthened_noun {
+                out.insert(c1.0);
+            }
         } else if (last(c1) == 'ь' && "сзц".contains(first(c1)) && first(c2) == 'к') || (first(c1) == 'т' && last(c1) == 'ь' && first(c2) == 'с' && c2.1 == n as isize - 1 && w.ends_with(&['с', 'я'])) {
             out.insert(c1.0);
+            // суфікс -зьк-/-ськ-/-цьк-: ни-зько й низь-ко (§ 63, 3); «-ться» лишається цілим
+            if first(c2) == 'к' {
+                out.insert(c1.1);
+            }
         } else if last(c1) == 'ь' || SONORANT.contains(first(c1)) {
             out.insert(c1.1);
         } else {

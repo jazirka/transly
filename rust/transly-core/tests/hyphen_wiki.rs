@@ -25,7 +25,7 @@ fn the_apostrophe_and_the_soft_sign_stay_with_the_previous_letter() {
     assert_eq!(dashed("бур’ян"), "бур’-ян");
     assert_eq!(dashed("кільце"), "кіль-це");
     assert_eq!(dashed("Лук’ян"), "Лук’-ян");
-    assert!(["низь-ко", "ни-зько"].contains(&dashed("низько").as_str()), "суфікс -ськ-/-зьк-: обидва переноси допустимі");
+    assert_eq!(dashed("низько"), "ни-зь-ко", "суфікс -ськ-/-зьк-: допустимі обидва переноси («ни-зько» і «низь-ко»), не допустимо лише «низ-ько»");
 }
 
 #[test]

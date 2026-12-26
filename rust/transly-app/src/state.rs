@@ -5185,8 +5185,22 @@ impl AppState {
 
     /// Виправляє правило в усіх файлах однією дією журналу.
     pub fn fix_qa_rule(&mut self, id: &str) -> usize {
+        self.fix_qa_rule_as(id, false)
+    }
+
+    /// Те саме, але правило типографіки (типово вимкнене) вмикається лише на час виправлення: в налаштуваннях проєкту воно не вмикається.
+    pub fn fix_qa_rule_forced(&mut self, id: &str) -> usize {
+        self.fix_qa_rule_as(id, true)
+    }
+
+    fn fix_qa_rule_as(&mut self, id: &str, force: bool) -> usize {
         let Some(p) = self.project.as_ref() else { return 0 };
-        let opts = self.qa_options();
+        let mut opts = self.qa_options();
+        if force {
+            if let Some(r) = opts.rules.as_mut() {
+                r.sev.insert(id.to_string(), transly_core::qarules::RuleSeverity::Warn);
+            }
+        }
         let changes = transly_core::qaadvice::fix_rule(&self.views, &p.files, id, &opts, now_ms());
         let n = changes.len();
         if n == 0 {

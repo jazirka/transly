@@ -3573,7 +3573,7 @@ impl App {
                         choice_row(ui, "Апостроф", &mut qa_apo, &[("any", "будь-який правильний"), ("’", "лише ’"), ("ʼ", "лише ʼ"), ("'", "лише '")]);
                         choice_row(ui, "Лапки", &mut qa_typo.quotes, &[("«»", "«ялинки»"), ("„“", "„українські“"), ("\"\"", "\"прямі\"")]);
                         choice_row(ui, "Три крапки", &mut qa_typo.ellipsis, &[("…", "один знак (…)"), ("...", "три крапки (...)")]);
-                        stshell::hint(ui, "Інший знак апострофа одразу ставиться в усіх рядках (можна скасувати). Лапки й три крапки працюють, коли ввімкнено відповідне правило нижче («Лапки», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
+                        stshell::hint(ui, "Інший знак апострофа, лапок чи трьох крапок одразу ставиться в усіх рядках (можна скасувати). Щоб застосунок ще й радив це в QA, ввімкніть відповідне правило нижче («Лапки», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
                         ui.label(RichText::new("Латинські слова, які дозволено лишати в українському тексті (по слову в рядку):").size(crate::theme::snap(11.0)).color(MUTE));
                         stshell::textarea(ui, &mut qa_words, 2);
                     });
@@ -3871,6 +3871,13 @@ impl App {
         }
         if qa_typo != qa_typo_before {
             self.st.set_qa_typo(&qa_typo);
+            // як з апострофом: обрана пара лапок чи вид трьох крапок одразу ставиться в усіх рядках (одна дія, можна скасувати)
+            for (id, what, chosen, was) in [("uk-quotes", "Лапки", &qa_typo.quotes, &qa_typo_before.quotes), ("uk-ellipsis", "Три крапки", &qa_typo.ellipsis, &qa_typo_before.ellipsis)] {
+                if chosen != was {
+                    let n = self.st.fix_qa_rule_forced(id);
+                    self.message = if n == 0 { format!("{what} {chosen}: у рядках усе вже так") } else { format!("{what} {chosen} поставлено в рядках: {n}. Можна скасувати («Скасувати»)") };
+                }
+            }
         }
         if wr_w != wr_before {
             self.st.set_wrap_settings(&wr_w);
@@ -8835,6 +8842,32 @@ mod ui_tests {
         h.get_by_label("будь-який правильний").click();
         h.run_steps(2);
         assert_eq!(h.state().st.target_of(f, 0), "Хоробрий м'який герой");
+    }
+
+    /// Вибір пари лапок чи трьох крапок одразу змінює їх в усіх рядках однією дією, правило QA при цьому не вмикається.
+    #[test]
+    fn choosing_quotes_or_ellipsis_changes_every_row_and_can_be_undone() {
+        let data = game("quoteschoice");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Actors.json").unwrap();
+        app.st.submit(f, 0, "Він сказав «так» і замовк…").unwrap();
+        app.act_qa_rules();
+        let mut h = harness(app);
+        h.run_steps(3);
+        h.get_by_label("„українські“").click();
+        h.run_steps(2);
+        assert_eq!(h.state().st.target_of(f, 0), "Він сказав „так“ і замовк…");
+        assert!(h.state().message.starts_with("Лапки „“ поставлено в рядках: 1"), "{}", h.state().message);
+        assert!(h.state().st.project.as_ref().unwrap().settings.get("qa").and_then(|q| q.get("rules")).is_none(), "правило QA не вмикається");
+        let r = h.state_mut().st.undo_last();
+        assert_eq!(h.state().st.target_of(f, 0), "Він сказав «так» і замовк…", "{r}");
+        // три крапки: так само окремою дією
+        h.get_by_label("три крапки (...)").click();
+        h.run_steps(2);
+        assert_eq!(h.state().st.target_of(f, 0), "Він сказав «так» і замовк...");
+        let r = h.state_mut().st.undo_last();
+        assert_eq!(h.state().st.target_of(f, 0), "Він сказав «так» і замовк…", "{r}");
     }
 
     /// Вибір лапок і крапок у «Правилах QA» зберігається в налаштуваннях проєкту, а правило виправляє рядок під нього.

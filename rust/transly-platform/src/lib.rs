@@ -404,11 +404,31 @@ fn jump_paths(dir: &Path) -> Result<(PathBuf, PathBuf), String> {
     Ok((js.join("plugins.js"), js.join("plugins").join(format!("{JUMP_PLUGIN}.js"))))
 }
 
+/// Пише `plugins.js` (чи інший файл гри, який ми вже записували) і, якщо до того файл був саме нашим записом, оновлює його відбиток: наша ж подальша зміна
+/// (тестовий плагін старту зі сцени дописується й прибирається) не має виглядати як «оновлення гри», бо тоді перекладений файл став би новим оригіналом.
+fn write_tracked(path: &Path, content: &str) -> std::io::Result<()> {
+    let (dir, name) = (path.parent(), path.file_name().map(|n| n.to_string_lossy().to_string()));
+    let ours = match (dir, &name) {
+        (Some(d), Some(n)) => {
+            let written = read_written(d);
+            fs::read(path).ok().is_some_and(|live| written.contains_key(n) && !changed_outside(&written, n, &live))
+        }
+        _ => false,
+    };
+    fs::write(path, content)?;
+    if let (true, Some(d), Some(n)) = (ours, dir, name) {
+        let mut written = read_written(d);
+        written.insert(n, fingerprint(content.as_bytes()));
+        save_written(d, &written);
+    }
+    Ok(())
+}
+
 pub fn apply_jump_files(data: &Path, source: &str) -> Result<(), String> {
     let (list, plugin) = jump_paths(data)?;
     let src = fs::read_to_string(&list).map_err(|e| e.to_string())?;
     if let Some(patched) = patch_plugins_js(&src)? {
-        fs::write(&list, patched).map_err(|e| e.to_string())?;
+        write_tracked(&list, &patched).map_err(|e| e.to_string())?;
     }
     fs::create_dir_all(plugin.parent().ok_or("Некоректний шлях")?).map_err(|e| e.to_string())?;
     fs::write(&plugin, source).map_err(|e| e.to_string())
@@ -473,7 +493,7 @@ pub fn restore_jump_files(data: &Path) -> Result<bool, String> {
     let mut changed = false;
     let src = fs::read_to_string(&list).map_err(|e| e.to_string())?;
     if src.contains(JUMP_PLUGIN) {
-        fs::write(&list, unpatch_plugins_js(&src)).map_err(|e| e.to_string())?;
+        write_tracked(&list, &unpatch_plugins_js(&src)).map_err(|e| e.to_string())?;
         changed = true;
     }
     if plugin.is_file() {
@@ -1262,6 +1282,37 @@ mod tests {
     }
 
     /// Перевірка «плагін увімкнено»: є в списку й не вимкнений; нема списку — `None`.
+    /// Після збірки тестовий плагін старту зі сцени змінює той самий `plugins.js`: це наша зміна, а не «оновлення гри» — оригіналом лишається резервна копія,
+    /// а не перекладений файл (інакше оригінал у таблиці стає українським).
+    #[test]
+    fn a_jump_plugin_patch_after_a_build_does_not_make_the_translation_the_new_original() {
+        let base = std::env::temp_dir().join(format!("transly-jumporig-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let game = base.join("game");
+        fs::create_dir_all(game.join("data")).unwrap();
+        fs::create_dir_all(game.join("js")).unwrap();
+        fs::write(game.join("data").join("System.json"), "{}").unwrap();
+        let original = "var $plugins =\n[\n{\"name\":\"Options\",\"status\":true,\"description\":\"\",\"parameters\":{\"Help\":\"Hello world\"}}\n];\n";
+        fs::write(game.join("js").join("plugins.js"), original).unwrap();
+        let roots = Roots::default();
+        roots.allow(&game);
+        let data = game.join("data").to_string_lossy().to_string();
+        apply_data(&roots, &data, &[OutFile { name: "plugins.js".into(), content: original.replace("Hello world", "Привіт, світе") }]).unwrap();
+        assert!(plugins_js_file(&roots, &data).unwrap().orig.is_some(), "після збірки оригінал — резервна копія");
+        // запуск зі сцени: тестовий плагін дописується до plugins.js
+        apply_jump(&roots, &data, "// test plugin").unwrap();
+        let f = plugins_js_file(&roots, &data).unwrap();
+        let orig = f.orig.expect("після патча плагіна старту оригінал усе ще береться з резервної копії");
+        assert_eq!(fs::read_to_string(orig).unwrap(), original);
+        // а звичайний запуск прибирає плагін з файлу: те саме
+        assert!(restore_jump(&roots, &data).unwrap());
+        assert!(plugins_js_file(&roots, &data).unwrap().orig.is_some(), "і після прибирання плагіна");
+        // справжнє оновлення гри (файл замінила сама гра) за-старому вважається новим оригіналом
+        fs::write(game.join("js").join("plugins.js"), "var $plugins =\n[\n{\"name\":\"Options\",\"status\":true,\"description\":\"\",\"parameters\":{\"Help\":\"New original\"}}\n];\n").unwrap();
+        assert!(plugins_js_file(&roots, &data).unwrap().orig.is_none(), "оновлення гри — новий оригінал, а не наш файл");
+        let _ = fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn game_js_is_searched_read_only_with_file_and_line() {
         let base = std::env::temp_dir().join(format!("transly-jssearch-{}", std::process::id()));

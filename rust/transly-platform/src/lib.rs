@@ -729,6 +729,78 @@ pub fn plugins_js_file(roots: &Roots, dir: &str) -> Option<JsonFile> {
     Some(JsonFile { name: PLUGINS_JS.into(), path: list.to_string_lossy().to_string(), orig })
 }
 
+/// Місце, де в файлах `js` гри знайдено шуканий текст.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JsHit {
+    /// Шлях відносно теки `js` (`plugins/YEP_X.js`, `plugins.js`).
+    pub file: String,
+    pub path: String,
+    pub line: usize,
+    /// Фрагмент рядка навколо збігу (довгі рядки мінімізованих файлів обрізаються).
+    pub text: String,
+    /// Де в `text` збіг: (початок, кінець) у символах.
+    pub at: (usize, usize),
+}
+
+/// Результат пошуку: збіги, скільки файлів переглянуто, чи обрізано за ліміт.
+#[derive(Clone, Debug, Default)]
+pub struct JsSearch {
+    pub hits: Vec<JsHit>,
+    pub scanned: usize,
+    pub truncated: bool,
+}
+
+fn js_files(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let mut items: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+    items.sort();
+    for p in items {
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if p.is_dir() {
+            if depth < 4 && !name.starts_with('.') && !name.ends_with(".transly-orig") && name != "node_modules" {
+                js_files(&p, depth + 1, out);
+            }
+        } else if name.to_lowercase().ends_with(".js") && p.metadata().map(|m| m.len() <= 8_000_000).unwrap_or(false) {
+            out.push(p);
+        }
+    }
+}
+
+/// Шукає текст у файлах `js` гри (плагіни й `plugins.js`): лише читання. Корисно, коли переклад не діє в грі, бо плагін перевіряє саме оригінальний текст.
+pub fn search_game_js(roots: &Roots, data_dir: &str, needle: &str, case_sensitive: bool, limit: usize) -> Result<JsSearch, String> {
+    let needle = needle.trim();
+    if needle.chars().count() < 2 {
+        return Err("Введіть хоча б два символи".into());
+    }
+    let d = roots.check_read(data_dir)?;
+    let (list, _) = jump_paths(&d)?;
+    let js = list.parent().ok_or("Не знайдено теки js гри")?.to_path_buf();
+    let mut files = Vec::new();
+    js_files(&js, 0, &mut files);
+    let want: Vec<char> = if case_sensitive { needle.chars().collect() } else { needle.to_lowercase().chars().collect() };
+    let mut out = JsSearch::default();
+    'files: for f in files {
+        let Ok(bytes) = fs::read(&f) else { continue };
+        out.scanned += 1;
+        let text = String::from_utf8_lossy(&bytes);
+        let rel = f.strip_prefix(&js).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| f.to_string_lossy().to_string());
+        for (i, line) in text.lines().enumerate() {
+            let chars: Vec<char> = if case_sensitive { line.chars().collect() } else { line.chars().flat_map(|c| c.to_lowercase()).collect() };
+            // порівняння без урахування регістру могло змінити довжину рядка (рідкісні літери): тоді позиції беруться з нижнього регістру
+            let Some(pos) = chars.windows(want.len()).position(|w| w == want.as_slice()) else { continue };
+            let shown: Vec<char> = if case_sensitive || chars.len() != line.chars().count() { chars.clone() } else { line.chars().collect() };
+            let (a, b) = (pos.saturating_sub(90), (pos + want.len() + 90).min(shown.len()));
+            let snippet: String = shown[a..b].iter().collect();
+            out.hits.push(JsHit { file: rel.clone(), path: f.to_string_lossy().to_string(), line: i + 1, text: snippet, at: (pos - a, pos - a + want.len()) });
+            if out.hits.len() >= limit {
+                out.truncated = true;
+                break 'files;
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub fn apply_data(roots: &Roots, data_dir: &str, files: &[OutFile]) -> Result<usize, String> {
     let dir = roots.check(data_dir)?;
     // `plugins.js` лежить в `js`: його пише окремий виклик, з власною резервною копією оригіналу
@@ -1190,6 +1262,35 @@ mod tests {
     }
 
     /// Перевірка «плагін увімкнено»: є в списку й не вимкнений; нема списку — `None`.
+    #[test]
+    fn game_js_is_searched_read_only_with_file_and_line() {
+        let base = std::env::temp_dir().join(format!("transly-jssearch-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let game = base.join("game");
+        fs::create_dir_all(game.join("data")).unwrap();
+        fs::create_dir_all(game.join("js").join("plugins")).unwrap();
+        fs::write(game.join("data").join("System.json"), "{}").unwrap();
+        fs::write(game.join("js").join("plugins.js"), "var $plugins =\n[\n{\"name\":\"Title\",\"status\":true,\"description\":\"\",\"parameters\":{\"Cmd\":\"Options\"}}\n];\n").unwrap();
+        fs::write(game.join("js").join("plugins").join("Title.js"), "var a = 1;\nif (name === 'Options') { drawIcon(5); }\n// OPTIONS in comment\n").unwrap();
+        fs::write(game.join("js").join("plugins").join("notes.txt"), "Options").unwrap();
+        let roots = Roots::default();
+        roots.allow(&game);
+        let data = game.join("data").to_string_lossy().to_string();
+        let r = search_game_js(&roots, &data, "Options", true, 50).unwrap();
+        let found: Vec<(String, usize)> = r.hits.iter().map(|h| (h.file.clone(), h.line)).collect();
+        assert_eq!(found, vec![("plugins/Title.js".to_string(), 2), ("plugins.js".to_string(), 3)], "регістр враховано, лише .js");
+        let hit = r.hits.iter().find(|h| h.file == "plugins/Title.js").unwrap();
+        assert_eq!(hit.text.chars().skip(hit.at.0).take(hit.at.1 - hit.at.0).collect::<String>(), "Options");
+        assert_eq!(r.scanned, 2);
+        let r = search_game_js(&roots, &data, "options", false, 50).unwrap();
+        assert_eq!(r.hits.len(), 3, "без урахування регістру знайдено й коментар");
+        let r = search_game_js(&roots, &data, "options", false, 1).unwrap();
+        assert!(r.truncated && r.hits.len() == 1, "обрізано за ліміт");
+        assert!(search_game_js(&roots, &data, "x", true, 5).is_err(), "замало символів");
+        assert_eq!(fs::read_to_string(game.join("js").join("plugins").join("Title.js")).unwrap().lines().count(), 3, "файли не змінено");
+        let _ = fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn plugin_parameters_are_written_to_js_with_their_own_backup_and_restored() {
         let base = std::env::temp_dir().join(format!("transly-pluginsjs-{}", std::process::id()));

@@ -5637,6 +5637,12 @@ impl AppState {
         Some(if p.exists() { p } else { data })
     }
 
+    /// Пошук тексту у файлах `js` гри (плагіни й `plugins.js`), лише читання: показує, де плагін використовує слово (наприклад, перевіряє оригінальний текст пункту меню).
+    pub fn search_game_js(&self, needle: &str, case_sensitive: bool) -> Result<transly_platform::JsSearch, String> {
+        let dir = self.data_target()?;
+        transly_platform::search_game_js(&self.roots, &dir.to_string_lossy(), needle, case_sensitive, 300)
+    }
+
     fn data_target(&self) -> Result<PathBuf, String> {
         let dir = self.dir.as_ref().ok_or("Проєкт не відкрито")?;
         if let Some(d) = self.data_dir.borrow().as_ref().filter(|d| d.is_dir()) {

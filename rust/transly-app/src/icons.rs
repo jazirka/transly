@@ -61,6 +61,9 @@ fn body(name: &str) -> (&'static str, bool) {
         "wrap" => ("<path d='M3 4h10M3 8h7.5a2.2 2.2 0 0 1 0 4.4H8M9.6 10.6L8 12.4l1.6 1.8M3 12.5h2'/>", false),
         "db" => ("<ellipse cx='8' cy='4' rx='5' ry='1.8'/><path d='M3 4v8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8V4M3 8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8'/>", false),
         "cloud" => ("<path d='M4.5 12.5a3 3 0 0 1-.4-5.9A4 4 0 0 1 11.7 6a3.3 3.3 0 0 1-.2 6.5z'/>", false),
+        "eye" => ("<path d='M1.5 8S4 3.8 8 3.8 14.5 8 14.5 8 12 12.2 8 12.2 1.5 8 1.5 8z'/><circle cx='8' cy='8' r='2'/>", false),
+        "swap" => ("<path d='M10.5 2.5l3 3-3 3M13.5 5.5h-11M5.5 13.5l-3-3 3-3M2.5 10.5h11'/>", false),
+        "filter-lines" => ("<path d='M2 4h12M4.5 8h7M6.8 12h2.4'/>", false),
         "check-sq" => ("<rect x='2.5' y='2.5' width='11' height='11' rx='2'/><path d='M5.5 8.2l1.8 1.8 3.2-3.6'/>", false),
         _ => ("", false),
     }

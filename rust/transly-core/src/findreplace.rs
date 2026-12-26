@@ -52,6 +52,32 @@ pub fn literal_pattern(find: &str, whole_word: bool, case_sensitive: bool) -> Re
     Regex::new(&format!("{}{core}", if case_sensitive { "" } else { "(?i)" })).expect("візерунок із літерального тексту")
 }
 
+/// Візерунок пошуку з необов'язковими «усіма формами слова». Без `forms` — як `literal_pattern`. З `forms` кожне слово запиту (від 4 літер)
+/// шукається за коренем із закінченням до трьох літер: «опція» знайде «опції», «опцію», «опцією», але не «опціональний». Це наближення за закінченнями,
+/// а не повний розбір відмінків: слова з чергуванням літер у корені («рука» — «руці») так не знаходяться.
+pub fn search_pattern(find: &str, whole_word: bool, case_sensitive: bool, forms: bool) -> Regex {
+    if !forms {
+        return literal_pattern(find, whole_word, case_sensitive);
+    }
+    let apos = |s: &str| -> String { esc(s).chars().map(|c| if "'’ʼ`".contains(c) { "['’ʼ`]".to_string() } else { c.to_string() }).collect() };
+    let parts: Vec<String> = find
+        .split_whitespace()
+        .map(|w| {
+            let chars: Vec<char> = w.chars().collect();
+            if chars.len() < 4 || !chars.iter().all(|c| c.is_alphabetic()) {
+                return format!(r"{}(?![\p{{L}}\p{{N}}])", apos(w));
+            }
+            let mut stem = chars.len();
+            while stem > 3 && chars.len() - stem < 2 && "аеєиіїоуюяьй".contains(chars[stem - 1].to_lowercase().next().unwrap_or(' ')) {
+                stem -= 1;
+            }
+            format!(r"{}\p{{L}}{{0,3}}(?![\p{{L}}\p{{N}}])", apos(&chars[..stem].iter().collect::<String>()))
+        })
+        .collect();
+    let core = format!(r"(?<![\p{{L}}\p{{N}}]){}", parts.join(r"\s+"));
+    Regex::new(&format!("{}{core}", if case_sensitive { "" } else { "(?i)" })).expect("візерунок із літерального тексту")
+}
+
 /// Кожен переклад із цим текстом і те, чим він стане. Тут нічого не змінюється.
 pub fn find_replace(views: &[FileView], saved: &SavedProject, o: &FindOptions, limit: usize) -> Vec<FindMatch> {
     let mut out = Vec::new();
@@ -86,4 +112,28 @@ pub fn find_replace(views: &[FileView], saved: &SavedProject, o: &FindOptions, l
         }
     }
     out
+}
+
+#[cfg(test)]
+mod search_pattern_tests {
+    use super::*;
+    fn hits(find: &str, text: &str, forms: bool) -> usize {
+        search_pattern(find, false, false, forms).find_iter(text).flatten().count()
+    }
+    #[test]
+    fn all_forms_follow_the_stem_but_not_other_words() {
+        assert_eq!(hits("опція", "Опція, опції, опцію, опцією й опціях", true), 5);
+        assert_eq!(hits("опція", "опціональний вибір", true), 0);
+        assert_eq!(hits("опція", "опції", false), 0, "без форм — точне слово");
+    }
+    #[test]
+    fn short_words_and_phrases_stay_literal() {
+        assert_eq!(hits("так", "так, таки", true), 1);
+        assert_eq!(hits("відкрий опції", "Відкрий опцію", true), 1);
+    }
+    #[test]
+    fn without_forms_it_is_the_literal_pattern() {
+        assert_eq!(hits("m'яч", "м'яч мʼяч", false), 0);
+        assert_eq!(hits("м'яч", "м'яч мʼяч", false), 2);
+    }
 }

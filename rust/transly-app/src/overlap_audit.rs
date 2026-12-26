@@ -409,9 +409,9 @@ fn audit(sizes: &[(f32, f32, &str)], extended: bool) -> (BTreeSet<String>, usize
             }
             h.state_mut().panel_w = (306.0, 396.0);
             // вікна
-            h.state_mut().search_win = Some((String::new(), 0));
+            h.state_mut().search_win = Some(crate::usearch::SearchUi::new(""));
             snap(&mut h, "палітра Ctrl+K", &mut found, &mut states);
-            h.state_mut().search_win = Some(("elder".into(), 0));
+            h.state_mut().search_win = Some(crate::usearch::SearchUi::new("elder"));
             snap(&mut h, "палітра з запитом", &mut found, &mut states);
             h.state_mut().search_win = None;
             h.state_mut().br_win = Some(String::new());
@@ -454,9 +454,9 @@ fn audit(sizes: &[(f32, f32, &str)], extended: bool) -> (BTreeSet<String>, usize
         h.state_mut().build_win = Some(h.state().st.build_defaults());
         snap(&mut h, "діалог збірки", &mut found, &mut states);
         h.state_mut().build_win = None;
-        h.state_mut().find_win = Some(Default::default());
+        h.state_mut().open_replace();
         snap(&mut h, "діалог пошуку", &mut found, &mut states);
-        h.state_mut().find_win = None;
+        h.state_mut().search_win = None;
         h.state_mut().activity_win = true;
         snap(&mut h, "діалог активності", &mut found, &mut states);
         h.state_mut().activity_win = false;

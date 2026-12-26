@@ -41,6 +41,8 @@ pub const ST_DRAFT: Color32 = WARN;
 pub const TRACK: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 70);
 pub const FILTERS_BG: Color32 = Color32::from_rgb(0x22, 0x24, 0x27);
 pub const TREE_HOVER: Color32 = Color32::from_rgb(0x34, 0x36, 0x3a);
+/// Підвал єдиного вікна пошуку: світліший за підвал налаштувань (за вибором власника).
+pub const SEARCH_FOOT: Color32 = Color32::from_rgb(0x34, 0x36, 0x3c);
 pub const INPUT_BG: Color32 = Color32::from_rgb(0x17, 0x18, 0x1a);
 
 /// Колір акценту береться з теми проєкту (відтінок від назви гри, `transly_core::theme`): як у старому застосунку.

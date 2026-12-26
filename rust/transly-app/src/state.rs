@@ -19,6 +19,9 @@ use transly_core::termedit::{ban_translation, save_term, SaveResult, TermForm};
 use transly_core::readgame::read_game;
 use transly_core::rpgmaker::ExtractOptions;
 use transly_core::workflow::{edit, reconcile, submit, Stage, SubmitOptions, SubmitResult};
+mod search;
+#[allow(unused_imports)]
+pub use search::*;
 use crate::plugins::PluginHost;
 use transly_core::filesync::{FilesReport, FilesState};
 use transly_platform::github::{github_project_at, github_sync, github_versions, GithubSettings, GithubVersion, HttpApi};
@@ -134,23 +137,6 @@ pub enum Pic {
     Enemy { name: String, label: String },
     /// Тег `<Picture: назва>` у примітці: `img/pictures/назва.png`.
     Picture { name: String, label: String },
-}
-
-/// Результати «Пошуку скрізь».
-#[derive(Default)]
-pub struct SearchHits {
-    pub files: Vec<(usize, String)>,
-    pub rows: Vec<SearchRow>,
-    pub rows_total: usize,
-    pub terms: Vec<(String, String)>,
-}
-
-pub struct SearchRow {
-    pub file: usize,
-    pub row: usize,
-    pub source: String,
-    pub target: String,
-    pub status: RowStatus,
 }
 
 #[derive(Clone, Debug)]
@@ -4401,38 +4387,6 @@ impl AppState {
         self.inbox.pending = false;
         self.inbox_rebuild();
         None
-    }
-
-    /// «Пошук скрізь»: файли, рядки (за оригіналом, перекладом і ключем) і терміни. Групи мають власні ліміти;
-    /// для рядків повертається ще й повне число збігів (до 999).
-    pub fn search_all(&self, q: &str, cap_rows: usize) -> SearchHits {
-        let q = q.trim().to_lowercase();
-        let mut hits = SearchHits::default();
-        if q.is_empty() {
-            hits.files = self.views.iter().enumerate().take(8).map(|(i, v)| (i, v.name.clone())).collect();
-            return hits;
-        }
-        for (i, v) in self.views.iter().enumerate() {
-            if v.name.to_lowercase().contains(&q) && hits.files.len() < 8 {
-                hits.files.push((i, v.name.clone()));
-            }
-        }
-        'outer: for (fi, v) in self.views.iter().enumerate() {
-            for (ri, u) in v.units.iter().enumerate() {
-                let tgt = self.target_of(fi, ri);
-                if !(u.source.to_lowercase().contains(&q) || tgt.to_lowercase().contains(&q) || u.key.to_lowercase().contains(&q)) {
-                    continue;
-                }
-                hits.rows_total += 1;
-                if hits.rows.len() < cap_rows {
-                    hits.rows.push(SearchRow { file: fi, row: ri, source: u.source.clone(), target: tgt, status: self.status_of(fi, ri) });
-                } else if hits.rows_total >= 999 {
-                    break 'outer;
-                }
-            }
-        }
-        hits.terms = self.terms().into_iter().filter(|t| format!("{} {}", t.en, t.uk).to_lowercase().contains(&q)).take(4).map(|t| (t.en, t.uk)).collect();
-        hits
     }
 
     fn note_undo(&mut self, id: &str) {

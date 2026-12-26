@@ -353,7 +353,7 @@ impl App {
         };
         if !only_cmds {
             group(&mut lines, "Рядки гри", h.rows_total.min(h.rows.len()), Scope::Rows, &Item::Row);
-            group(&mut lines, "Код гри (лише читання)", h.code.len(), Scope::Code, &Item::Code);
+            group(&mut lines, "Код і дані гри (лише читання)", h.code.len(), Scope::Code, &Item::Code);
             group(&mut lines, "Терміни", h.terms.len(), Scope::Terms, &Item::Term);
             group(&mut lines, "Пам’ять перекладів", h.memory.len(), Scope::Memory, &Item::Mem);
         }
@@ -430,7 +430,7 @@ impl App {
             }
         }
         let frame = egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(R3)).shadow(ctx.style().visuals.popup_shadow);
-        let win = egui::Window::new("Пошук").title_bar(false).anchor(Align2::CENTER_TOP, vec2(0.0, 44.0)).fixed_size(vec2(w_win, h_win)).frame(frame).order(egui::Order::Tooltip).show(ctx, |ui| {
+        let win = egui::Window::new("Пошук").title_bar(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).fixed_size(vec2(w_win, h_win)).frame(frame).order(egui::Order::Tooltip).show(ctx, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             ui.set_min_size(vec2(w_win, h_win));
             ui.set_max_size(vec2(w_win, h_win));
@@ -730,7 +730,7 @@ impl App {
                 let st = if r.system { "системний" } else { status_label(r.status) };
                 (format!("{} › {} · {}", r.file_name, r.key, st), "Відкрити в редагуванні", selected)
             }
-            Some(Item::Code(i)) => (format!("{}:{} · лише читання", h.code[i].file, h.code[i].line), "Копіювати з контекстом", selected),
+            Some(Item::Code(i)) => (format!("{} · лише читання", code_place(&h.code[i])), "Копіювати з контекстом", selected),
             Some(Item::Term(_)) => ("Запис глосарія".into(), "Відкрити в глосарії", selected),
             Some(Item::Mem(i)) => (format!("Пам’ять перекладів · збіг {}%", h.memory[i].score), "Підставити в рядок", selected),
             Some(Item::File(i)) => (names.get(self.file_index_of(h, i)).cloned().unwrap_or_default(), "Відкрити файл", selected),
@@ -759,8 +759,8 @@ impl App {
             }
             Item::Code(i) => {
                 if let Some(c) = h.code.get(i) {
-                    out.copy = Some(format!("=== {}:{}\n{}\n", c.file, c.line, c.context));
-                    out.message = Some(format!("Скопійовано: {}:{}", c.file, c.line));
+                    out.copy = Some(format!("=== {}\n{}\n", code_place(c), c.context));
+                    out.message = Some(format!("Скопійовано: {}", code_place(c)));
                 }
             }
             Item::Term(i) => {
@@ -879,7 +879,7 @@ impl App {
         match it {
             Item::File(i) => names.get(self.file_index_of(h, i)).cloned().unwrap_or_default(),
             Item::Row(i) => format!("{} {}", h.rows[i].source, h.rows[i].file_name),
-            Item::Code(i) => format!("{}:{}", h.code[i].file, h.code[i].line),
+            Item::Code(i) => code_place(&h.code[i]),
             Item::Term(i) => format!("{} {}", h.terms[i].0, h.terms[i].1),
             Item::Mem(i) => h.memory[i].source.clone(),
             Item::Cmd(i) => PALETTE_COMMANDS[cmds[i]].0.to_string(),
@@ -959,7 +959,7 @@ impl App {
                 let line = c.text.trim().to_string();
                 let g = hl_galley(ui, &line, re, mp(12.0), TEXT, false, avail * 0.66);
                 ui.painter().galley(pos2(body_x, cy - g.size().y / 2.0), g.clone(), TEXT);
-                let place = format!("{}:{}", c.file, c.line);
+                let place = code_place(c);
                 let pg = plain_galley(ui, &place, ip(12.0), dim, avail - g.size().x - 16.0);
                 ui.painter().galley(pos2(body_x + g.size().x + 10.0, cy - pg.size().y / 2.0), pg, dim);
             }
@@ -1128,7 +1128,7 @@ impl App {
             Some(Item::Code(i)) => {
                 let c = &h.code[i];
                 crumb(ui, "JS", VIOLET, &c.file, "");
-                ui.label(RichText::new(format!("рядок {}", c.line)).font(mp(12.0)).color(DIM));
+                ui.label(RichText::new(if c.line == 0 { c.path.clone() } else { format!("рядок {}", c.line) }).font(mp(12.0)).color(DIM));
                 ui.add_space(8.0);
                 egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(R2)).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
                     ui.set_width(w - 22.0);
@@ -1156,8 +1156,8 @@ impl App {
                 });
                 ui.add_space(12.0);
                 if wide_button(ui, "Копіювати з контекстом", true).clicked() {
-                    out.copy = Some(format!("=== {}:{}\n{}\n", c.file, c.line, c.context));
-                    out.message = Some(format!("Скопійовано: {}:{}", c.file, c.line));
+                    out.copy = Some(format!("=== {}\n{}\n", code_place(c), c.context));
+                    out.message = Some(format!("Скопійовано: {}", code_place(c)));
                 }
                 ui.add_space(8.0);
                 if wide_button(ui, &format!("Рядки гри з цим словом ({})", h.rows_total), false).clicked() {
@@ -1312,6 +1312,15 @@ impl App {
     }
 }
 
+/// Де саме знайдено збіг у файлі гри: `файл:рядок` для js або `файл › шлях у JSON` для службових даних.
+fn code_place(c: &transly_platform::JsHit) -> String {
+    if c.line == 0 {
+        format!("{} › {}", c.file, c.path)
+    } else {
+        format!("{}:{}", c.file, c.line)
+    }
+}
+
 fn status_label(s: RowStatus) -> &'static str {
     match s {
         RowStatus::Untranslated => "без перекладу",
@@ -1334,7 +1343,7 @@ fn copy_all_text(h: &UnifiedHits) -> String {
         out.push_str(&format!("=== {} › {}\n{}\n{}\n\n", r.file_name, r.key, r.source, r.target));
     }
     for c in &h.code {
-        out.push_str(&format!("=== {}:{}\n{}\n\n", c.file, c.line, c.context));
+        out.push_str(&format!("=== {}\n{}\n\n", code_place(c), c.context));
     }
     out
 }

@@ -169,6 +169,8 @@ impl AppState {
                 hits.code_truncated = res.truncated;
                 hits.code = res.hits.into_iter().filter(|h| re.is_match(&h.text).unwrap_or(false)).collect();
             }
+            let skip_pre = q.forms || text.chars().any(|c| "'’ʼ`".contains(c));
+            hits.code.extend(self.search_game_data(&re, text, skip_pre));
         }
         hits.terms = self.terms().into_iter().filter(|t| re.is_match(&t.en).unwrap_or(false) || re.is_match(&t.uk).unwrap_or(false)).take(50).map(|t| (t.en, t.uk)).collect();
         self.ensure_tm();
@@ -176,6 +178,46 @@ impl AppState {
             hits.memory = idx.find(text, &FindOpts { min: Some(70.0), limit: Some(30), exclude: None }).into_iter().map(|m| MemHit { source: m.s, target: m.t, score: m.score }).collect();
         }
         hits
+    }
+
+    /// Службові тексти файлів даних гри, яких застосунок не витягує в рядки: скрипти (команди 355/655), команди плагінів (356/357), коментарі й решта.
+    /// Допомагає знайти, звідки в грі береться текст, якого нема серед рядків. Лише читання: файли гри не змінюються.
+    fn search_game_data(&self, re: &fancy_regex::Regex, needle: &str, skip_pre: bool) -> Vec<JsHit> {
+        let esc = serde_json::to_string(needle).map(|t| t[1..t.len() - 1].to_lowercase()).unwrap_or_default();
+        let mut out = Vec::new();
+        for (name, text) in &self.game_raw {
+            if !skip_pre && !text.to_lowercase().contains(&esc) {
+                continue;
+            }
+            let Ok(root) = serde_json::from_str::<serde_json::Value>(text) else { continue };
+            // що з цього файлу вже є серед рядків (оригінали й їхні окремі рядки): це знаходиться в «Рядках гри»
+            let mut known: std::collections::HashSet<&str> = std::collections::HashSet::new();
+            for v in self.views.iter().filter(|v| &v.name == name) {
+                for u in &v.units {
+                    known.insert(u.source.as_str());
+                    known.extend(u.source.split('\n'));
+                }
+            }
+            let short = name.rsplit('/').next().unwrap_or(name).to_string();
+            let mut found: Vec<(String, Option<i64>, String)> = Vec::new();
+            walk_strings(&root, String::new(), None, &mut |path, code, leaf| {
+                if leaf.len() <= 4000 && !known.contains(leaf) && re.is_match(leaf).unwrap_or(false) {
+                    found.push((path.to_string(), code, leaf.to_string()));
+                }
+            });
+            for (path, code, leaf) in found {
+                let m = re.find(&leaf).ok().flatten();
+                let (a, b) = m.map_or((0, 0), |m| (leaf[..m.start()].chars().count(), leaf[..m.end()].chars().count()));
+                // фрагмент навколо збігу: довгі тексти обрізаються
+                let from = a.saturating_sub(50);
+                let snippet: String = leaf.chars().skip(from).take(160).collect();
+                out.push(JsHit { file: short.clone(), path: path.clone(), line: 0, text: snippet, at: (a - from, (b - from).min(160)), context: format!("{} · {path}\n{leaf}", command_kind(code)) });
+                if out.len() >= 300 {
+                    return out;
+                }
+            }
+        }
+        out
     }
 
     /// Рядки, де заміна щось змінить (лише переклад). `skip_approved` — вичитані рядки пропускаються (вони лишаються в списку з позначкою).
@@ -284,6 +326,39 @@ impl AppState {
     }
 }
 
+/// Обходить усі рядкові значення JSON: шлях (`events[3].pages[0].list[12].parameters[0]`), код команди події (якщо є) і сам рядок.
+fn walk_strings(v: &serde_json::Value, path: String, code: Option<i64>, f: &mut dyn FnMut(&str, Option<i64>, &str)) {
+    match v {
+        serde_json::Value::String(s) => f(&path, code, s),
+        serde_json::Value::Array(a) => {
+            for (i, x) in a.iter().enumerate() {
+                walk_strings(x, format!("{path}[{i}]"), code, f);
+            }
+        }
+        serde_json::Value::Object(o) => {
+            let here = o.get("code").and_then(|c| c.as_i64()).filter(|_| o.contains_key("parameters")).or(code);
+            for (k, x) in o {
+                walk_strings(x, if path.is_empty() { k.clone() } else { format!("{path}.{k}") }, here, f);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Що це за команда події за її кодом (для підписів у результатах пошуку).
+pub fn command_kind(code: Option<i64>) -> String {
+    match code {
+        Some(355) | Some(655) => "Скрипт (команда події 355)".into(),
+        Some(356) => "Команда плагіна (356)".into(),
+        Some(357) => "Команда плагіна MZ (357)".into(),
+        Some(108) | Some(408) => "Коментар у події (108)".into(),
+        Some(101) | Some(401) => "Показати текст (401)".into(),
+        Some(102) => "Вибір варіанта (102)".into(),
+        Some(n) => format!("Команда події {n}"),
+        None => "Поле даних".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,6 +426,27 @@ mod tests {
         let only: std::collections::HashSet<(usize, usize)> = [(f, rows[1])].into_iter().collect();
         assert_eq!(s.apply_replace(&q, "налаштування", Some(&only), false).unwrap(), 1);
         assert_eq!(s.target_of(f, rows[0]), "Опції гри");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn text_in_scripts_and_plugin_commands_is_found_in_the_raw_game_data() {
+        let base = std::env::temp_dir().join(format!("transly-usearch-raw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        std::fs::write(data.join("Map001.json"), r#"{"displayName":"Hall","events":[null,{"id":1,"name":"EV","x":1,"y":1,"pages":[{"conditions":{},"list":[{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":["What is this?"]},{"code":355,"indent":0,"parameters":["$gameMessage.add('\"...\"');"]},{"code":356,"indent":0,"parameters":["ShowBubble \"...\" 3"]},{"code":0,"indent":0,"parameters":[]}]}]}]}"#).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let q = SearchQuery { text: "\"...\"".into(), ..Default::default() };
+        let h = s.search_unified(&q, true);
+        assert!(h.rows.is_empty(), "у рядках гри цього тексту нема");
+        let kinds: Vec<&str> = h.code.iter().filter(|c| c.line == 0).map(|c| c.context.lines().next().unwrap_or("")).collect();
+        assert!(kinds.iter().any(|k| k.starts_with("Скрипт (команда події 355)")), "{kinds:?}");
+        assert!(kinds.iter().any(|k| k.starts_with("Команда плагіна (356)")), "{kinds:?}");
+        // витягнутий діалог не дублюється серед службових даних
+        let d = s.search_unified(&SearchQuery { text: "What is this".into(), ..Default::default() }, true);
+        assert_eq!(d.rows.len(), 1);
+        assert!(d.code.iter().all(|c| c.line != 0), "діалог не потрапляє в службові дані");
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -209,6 +209,93 @@ impl RemoteFiles for GithubRemote<'_> {
     }
 }
 
+/// Версія проєкту в історії репозиторію (один коміт).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GithubVersion {
+    pub sha: String,
+    /// Дата коміту, як її віддає GitHub (`2026-12-24T10:05:28Z`).
+    pub date: String,
+    /// Перший рядок опису коміту.
+    pub message: String,
+    pub author: String,
+}
+
+fn url_enc(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Останні коміти гілки (за потреби лише ті, що торкались теки з перекладом): це й є попередні версії, до яких можна повернутись.
+pub fn github_versions(api: &mut dyn GithubApi, cfg: &GithubSettings, limit: usize) -> Result<Vec<GithubVersion>, String> {
+    let repo = transly_core::js::trim(&cfg.repo).to_string();
+    if !valid_repo(&repo) {
+        return Err("Репозиторій вкажіть як «власник/назва», наприклад ivan/my-translation".into());
+    }
+    let base = format!("/repos/{repo}");
+    let call = |api: &mut dyn GithubApi, path: &str, what: &str| -> Result<Value, String> {
+        let (status, json) = api.request("GET", path, None).map_err(|_| explain(0, what))?;
+        if status == 200 { Ok(json) } else { Err(explain(status, what)) }
+    };
+    let info = call(api, &base, "відкриття репозиторію")?;
+    let default = info.get("default_branch").and_then(Value::as_str).unwrap_or("main").to_string();
+    let branch = if transly_core::js::trim(&cfg.branch).is_empty() { default } else { transly_core::js::trim(&cfg.branch).to_string() };
+    let dir = transly_core::filesync::norm_dir(&cfg.dir);
+    let mut path = format!("{base}/commits?sha={}&per_page={}", url_enc(&branch), limit.clamp(1, 100));
+    if !dir.is_empty() {
+        path.push_str(&format!("&path={}", url_enc(dir.trim_end_matches('/'))));
+    }
+    let list = call(api, &path, "читання історії")?;
+    Ok(list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| {
+            let commit = c.get("commit").cloned().unwrap_or(Value::Null);
+            let author = commit.get("author").cloned().unwrap_or(Value::Null);
+            GithubVersion {
+                sha: str_of(c, "sha").to_string(),
+                date: str_of(&author, "date").to_string(),
+                message: str_of(&commit, "message").lines().next().unwrap_or("").to_string(),
+                author: str_of(&author, "name").to_string(),
+            }
+        })
+        .filter(|v| !v.sha.is_empty())
+        .collect())
+}
+
+/// Проєкт у стані на коміті `sha`: `project.json` і файли перекладів тієї версії (лише читання, нічого не пишеться).
+pub fn github_project_at(api: &mut dyn GithubApi, cfg: &GithubSettings, sha: &str, now: i64) -> Result<transly_core::project::SavedProject, String> {
+    if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit() || c.is_ascii_alphanumeric()) {
+        return Err("Некоректний номер версії".into());
+    }
+    let mut remote = GithubRemote::new(api, cfg)?;
+    let base = remote.base.clone();
+    let commit = remote.call("GET", &format!("{base}/git/commits/{sha}"), "читання версії", None)?;
+    let tree_sha = commit.get("tree").map_or("", |t| str_of(t, "sha")).to_string();
+    let tree = remote.call("GET", &format!("{base}/git/trees/{tree_sha}?recursive=1"), "читання списку файлів версії", None)?;
+    if tree.get("truncated") == Some(&Value::Bool(true)) {
+        return Err("GitHub: у репозиторії забагато файлів. Вкажіть окрему папку або новий репозиторій".into());
+    }
+    let dir = transly_core::filesync::norm_dir(&cfg.dir);
+    let (pj, prefix) = (format!("{dir}project.json"), format!("{dir}translations/"));
+    let mut manifest: Option<Vec<u8>> = None;
+    let mut files: IndexMap<String, Vec<u8>> = IndexMap::new();
+    for t in tree.get("tree").and_then(Value::as_array).into_iter().flatten() {
+        if str_of(t, "type") != "blob" {
+            continue;
+        }
+        let (path, blob) = (str_of(t, "path").to_string(), str_of(t, "sha").to_string());
+        if path == pj {
+            manifest = Some(remote.read(&path, &blob)?);
+        } else if let Some(rest) = path.strip_prefix(&prefix) {
+            if let Some(name) = rest.strip_suffix(".tr.json") {
+                files.insert(name.to_string(), remote.read(&path, &blob)?);
+            }
+        }
+    }
+    let manifest = manifest.ok_or("У цій версії немає project.json: вона зроблена не цим застосунком або в іншій папці репозиторію")?;
+    transly_core::filesync::project_from_files(&manifest, &files, now)
+}
+
 /// Одна синхронізація проєкту через репозиторій.
 pub fn github_sync(
     api: &mut dyn GithubApi,
@@ -277,6 +364,17 @@ mod tests {
                     let b = body.unwrap();
                     self.refs.insert(str_of(b, "ref").trim_start_matches("refs/heads/").to_string(), str_of(b, "sha").to_string());
                     (201, json!({}))
+                }
+                ("GET", [q]) if q.starts_with("commits?") => {
+                    // історія гілки від вершини назад за батьківськими комітами
+                    let branch = q.split(['?', '&']).find_map(|kv| kv.strip_prefix("sha=")).unwrap_or("main").to_string();
+                    let mut out = Vec::new();
+                    let mut cur = self.refs.get(&branch).cloned().unwrap_or_default();
+                    while let Some((_, parent)) = self.commits.get(&cur).cloned() {
+                        out.push(json!({ "sha": cur, "commit": { "message": "Transly: синхронізація\n\nдеталі", "author": { "name": "Ви", "date": "2026-12-24T10:05:28Z" } } }));
+                        cur = parent;
+                    }
+                    (200, Value::Array(out))
                 }
                 ("GET", ["git", "commits", sha]) => (200, json!({ "tree": { "sha": self.commits[*sha].0 } })),
                 ("GET", ["git", "trees", rest]) => {
@@ -352,6 +450,27 @@ mod tests {
         let again = github_sync(&mut api, &cfg(), &a2.state, &a2.project, 0, 1).unwrap();
         assert_eq!(again.pushed, 0);
         assert!(api.trees.values().any(|t| t.contains_key("tr/project.json")));
+    }
+
+    #[test]
+    fn earlier_versions_are_listed_and_read_without_writing_anything() {
+        let mut api = Fake::new();
+        let a = github_sync(&mut api, &cfg(), &FilesState::default(), &project("Перша версія", 10), 0, 1).unwrap();
+        let first_head = api.refs["main"].clone();
+        github_sync(&mut api, &cfg(), &a.state, &project("Друга версія", 20), 0, 1).unwrap();
+        let versions = github_versions(&mut api, &cfg(), 30).unwrap();
+        assert!(versions.len() >= 3, "початковий коміт і дві синхронізації: {versions:?}");
+        assert_eq!((versions[0].message.as_str(), versions[0].author.as_str()), ("Transly: синхронізація", "Ви"));
+        assert_ne!(versions[0].sha, api.refs["main"].clone() + "x");
+        // версія на першому коміті має старий переклад, поточна — новий; гілка не змінилась
+        let head_before = api.refs["main"].clone();
+        let old = github_project_at(&mut api, &cfg(), &first_head, 5).unwrap();
+        assert_eq!(old.files["a.json"]["k"].target, "Перша версія");
+        let now = github_project_at(&mut api, &cfg(), &head_before, 5).unwrap();
+        assert_eq!(now.files["a.json"]["k"].target, "Друга версія");
+        assert_eq!(api.refs["main"], head_before, "читання версії нічого не пише");
+        assert!(github_project_at(&mut api, &cfg(), "../x", 5).is_err());
+        assert!(github_versions(&mut api, &GithubSettings { repo: "../x".into(), ..cfg() }, 5).is_err());
     }
 
     #[test]

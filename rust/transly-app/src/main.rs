@@ -751,6 +751,28 @@ fn run_split(ui: &mut egui::Ui, name: &str, state: RunState) -> (bool, egui::Res
     (main.clicked(), caret)
 }
 
+/// Що показує блок «Відновити з попередньої версії» на сторінці GitHub (знімок стану, щоб малювати без позичання `self`).
+struct GhRestoreView {
+    /// (дата, автор, перший рядок опису) кожної версії; `None` — список ще не завантажено.
+    versions: Option<Vec<(String, String, String)>>,
+    picked: Option<usize>,
+    summary: Option<transly_core::restore::RestoreSummary>,
+    with_glossary: bool,
+    armed: bool,
+    error: String,
+    busy: bool,
+    loaded: bool,
+}
+
+/// Дія, яку натиснули в блоці відновлення.
+enum GhAct {
+    List,
+    Pick(usize),
+    Glossary(bool),
+    Arm,
+    Apply,
+}
+
 /// Стан вікна «Пошук у файлах гри (js)».
 #[derive(Default)]
 pub(crate) struct JsSearchUi {
@@ -1635,6 +1657,10 @@ impl App {
         // рядок, з якого пішли, чи режим, який покинули: недіслане набране лишається чернеткою (поле нижче перезавантажиться зі збереженого)
         if let Some(msg) = self.st.poll_build() {
             self.message = msg;
+        }
+        self.st.poll_gh_restore();
+        if self.st.gh_restore_busy() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(if cfg!(test) { 200 } else { 150 }));
         }
         if self.st.game_running() {
             // гру можуть закрити поза застосунком: кнопка має це помітити
@@ -3156,6 +3182,21 @@ impl App {
         let syncing = self.st.syncing();
         let mut token = std::mem::take(&mut self.token);
         let mut nav = std::mem::replace(&mut self.nav_proj, stshell::StNav::new("look"));
+        // відновлення з попередньої версії на GitHub: що показати (готуємо до замикання) і яку дію натиснули (виконуємо після)
+        let gh_view: Option<GhRestoreView> = (nav.cur == "github").then(|| {
+            let g = &self.st.gh_restore;
+            GhRestoreView {
+                versions: g.versions.as_ref().map(|v| v.iter().map(|x| (x.date.clone(), x.author.clone(), x.message.clone())).collect()),
+                picked: g.picked,
+                summary: g.summary.clone(),
+                with_glossary: g.with_glossary,
+                armed: g.armed,
+                error: g.error.clone(),
+                busy: self.st.gh_restore_busy(),
+                loaded: g.old.is_some(),
+            }
+        });
+        let mut gh_act: Option<GhAct> = None;
         // «Правила QA» розкриваються прямо на сторінці (раніше — кнопка «Налаштувати…» й окреме вікно): дані готуємо до замикання, дії застосовуємо після
         let qa_f = self.st.file.unwrap_or(0);
         let qa_rules = if nav.cur == "qa" { self.st.qa_rules_view(qa_f) } else { Vec::new() };
@@ -3531,9 +3572,8 @@ impl App {
                         };
                         choice_row(ui, "Апостроф", &mut qa_apo, &[("any", "будь-який правильний"), ("’", "лише ’"), ("ʼ", "лише ʼ"), ("'", "лише '")]);
                         choice_row(ui, "Лапки", &mut qa_typo.quotes, &[("«»", "«ялинки»"), ("„“", "„українські“"), ("\"\"", "\"прямі\"")]);
-                        choice_row(ui, "Тире", &mut qa_typo.dash, &[("—", "довге —"), ("–", "середнє –")]);
                         choice_row(ui, "Три крапки", &mut qa_typo.ellipsis, &[("…", "один знак (…)"), ("...", "три крапки (...)")]);
-                        stshell::hint(ui, "Вибір працює, коли ввімкнено відповідне правило нижче («Лапки», «Тире», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
+                        stshell::hint(ui, "Вибір працює, коли ввімкнено відповідне правило нижче («Лапки», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
                         ui.label(RichText::new("Латинські слова, які дозволено лишати в українському тексті (по слову в рядку):").size(crate::theme::snap(11.0)).color(MUTE));
                         stshell::textarea(ui, &mut qa_words, 2);
                     });
@@ -3692,6 +3732,66 @@ impl App {
                         }
                     });
                     stshell::hint(ui, if syncing { "Синхронізація триває…" } else { "Зміни полів застосуються перед синхронізацією." });
+                    if let Some(g) = &gh_view {
+                        stshell::sub(ui, "Відновити з попередньої версії", false, |ui| {
+                            stshell::hint(ui, "Повертає переклади (і, за бажанням, глосарій та пам’ять) до стану на обраному коміті. Перед змінами застосунок зберігає копію проєкту, а рядки можна скасувати кнопкою «Скасувати». Потрібні репозиторій і токен вище.");
+                            stshell::acts(ui, |ui| {
+                                if ui.add_enabled(!g.busy, egui::Button::new("Показати версії").min_size(vec2(0.0, 28.0))).clicked() {
+                                    gh_act = Some(GhAct::List);
+                                }
+                                if g.busy {
+                                    ui.label(RichText::new("Завантажую з GitHub…").color(MUTE));
+                                }
+                            });
+                            if !g.error.is_empty() {
+                                ui.label(RichText::new(&g.error).size(crate::theme::snap(12.0)).color(WARN));
+                            }
+                            if let Some(versions) = &g.versions {
+                                if versions.is_empty() {
+                                    ui.label(RichText::new("У цій гілці й папці комітів нема.").color(MUTE));
+                                }
+                                egui::ScrollArea::vertical().id_salt("gh-versions").auto_shrink([false, true]).max_height(220.0).show(ui, |ui| {
+                                    for (i, (date, author, msg)) in versions.iter().enumerate() {
+                                        let when = date.replace('T', " ").trim_end_matches('Z').chars().take(16).collect::<String>();
+                                        let line = format!("{when}   {}{}", msg, if author.is_empty() { String::new() } else { format!("   · {author}") });
+                                        let r = ui.add(egui::SelectableLabel::new(g.picked == Some(i), RichText::new(line).size(crate::theme::snap(12.5))));
+                                        r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, g.picked == Some(i), format!("Версія {when}")));
+                                        if r.clicked() && !g.busy {
+                                            gh_act = Some(GhAct::Pick(i));
+                                        }
+                                    }
+                                });
+                            }
+                            if g.picked.is_some() {
+                                if let Some(s) = &g.summary {
+                                    ui.add_space(6.0);
+                                    if s.rows == 0 {
+                                        ui.label(RichText::new("Переклади в цій версії такі самі, як зараз: рядків для відновлення нема.").color(MUTE));
+                                    } else {
+                                        ui.label(RichText::new(format!("Буде змінено рядків: {} у файлах: {}. Повернеться інший переклад: {}, з’явиться переклад: {}, буде очищено: {}, лише статус: {}.", s.rows, s.files, s.restored, s.filled, s.cleared, s.status_only)).size(crate::theme::snap(12.5)).color(TEXT));
+                                    }
+                                    ui.label(RichText::new(format!("Глосарій: зараз термінів {}, у тій версії {}. Пам’ять перекладів: зараз {}, тоді {}.", s.terms_now, s.terms_then, s.memory_now, s.memory_then)).size(crate::theme::snap(12.0)).color(MUTE));
+                                    let mut wg = g.with_glossary;
+                                    stshell::check(ui, &mut wg, "Повернути й глосарій та пам’ять перекладів (їх не можна скасувати кнопкою; лишиться лише копія проєкту)");
+                                    if wg != g.with_glossary {
+                                        gh_act = Some(GhAct::Glossary(wg));
+                                    }
+                                    stshell::acts(ui, |ui| {
+                                        let label = if g.armed { "Так, відновити цю версію" } else { "Відновити цю версію…" };
+                                        let b = ui.add_enabled(!g.busy && (s.rows > 0 || g.with_glossary), egui::Button::new(RichText::new(label).color(Color32::WHITE)).fill(if g.armed { BAD.gamma_multiply(0.8) } else { accent_solid() }).stroke(Stroke::NONE).min_size(vec2(0.0, 28.0)));
+                                        if b.clicked() {
+                                            gh_act = Some(if g.armed { GhAct::Apply } else { GhAct::Arm });
+                                        }
+                                        if g.armed {
+                                            ui.label(RichText::new("Буде збережено копію проєкту; рядки можна скасувати.").color(MUTE));
+                                        }
+                                    });
+                                } else if g.loaded || g.busy {
+                                    ui.label(RichText::new("Читаю цю версію з GitHub…").color(MUTE));
+                                }
+                            }
+                        });
+                    }
                 }
                 _ => {
                     if danger_page(ui, armed) {
@@ -3796,6 +3896,29 @@ impl App {
         }
         if new_branch {
             self.br_win = Some(String::new());
+        }
+        // відновлення з GitHub: також не закриває вікно
+        if let Some(a) = gh_act.take() {
+            match a {
+                GhAct::List => {
+                    self.apply_project(&v);
+                    if let Err(e) = self.st.start_gh_versions(self.token.clone()) {
+                        self.st.gh_restore.error = e;
+                    }
+                }
+                GhAct::Pick(i) => {
+                    if let Err(e) = self.st.pick_gh_version(i, self.token.clone()) {
+                        self.st.gh_restore.error = e;
+                    }
+                }
+                GhAct::Glossary(b) => self.st.gh_restore.with_glossary = b,
+                GhAct::Arm => self.st.gh_restore.armed = true,
+                GhAct::Apply => {
+                    let with = self.st.gh_restore.with_glossary;
+                    self.message = self.st.apply_gh_restore(with);
+                    self.draft_for = None;
+                }
+            }
         }
         // синхронізація з GitHub не закриває вікно: зміни полів застосовуються, і синхронізація починається
         if go == Some("gh-sync") {
@@ -8686,9 +8809,9 @@ mod ui_tests {
         }
     }
 
-    /// Вибір лапок, тире й крапок у «Правилах QA» зберігається в налаштуваннях проєкту, а правило виправляє рядок під нього.
+    /// Вибір лапок і крапок у «Правилах QA» зберігається в налаштуваннях проєкту, а правило виправляє рядок під нього.
     #[test]
-    fn the_qa_dialog_chooses_quotes_dashes_and_ellipsis() {
+    fn the_qa_dialog_chooses_quotes_and_ellipsis() {
         let data = game("typochoice");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
@@ -8699,12 +8822,10 @@ mod ui_tests {
         assert_eq!(h.state().st.qa_typo(), transly_core::qarules::Typo::default());
         h.get_by_label("„українські“").click();
         h.run();
-        h.get_by_label("середнє –").click();
-        h.run();
         h.get_by_label("три крапки (...)").click();
         h.run();
         let t = h.state().st.qa_typo();
-        assert_eq!((t.quotes.as_str(), t.dash.as_str(), t.ellipsis.as_str()), ("„“", "–", "..."));
+        assert_eq!((t.quotes.as_str(), t.ellipsis.as_str()), ("„“", "..."));
         let q = h.state().st.project.as_ref().unwrap().settings.get("qa").cloned().unwrap();
         assert_eq!(q["quotes"], "„“");
         // повернення до типового прибирає ключ з файлу проєкту
@@ -10731,6 +10852,49 @@ mod ui_tests {
         h.run();
         h.run();
         assert!(!h.state().menu_row && h.query_by_label("Головне меню").is_some(), "після вибору пункту стрічка повернулась до бургера");
+    }
+
+    /// Сторінка GitHub: блок «Відновити з попередньої версії» показує версії, підсумок змін і просить підтвердження двома кроками.
+    #[test]
+    fn the_github_page_restores_an_earlier_version_with_a_two_step_confirmation() {
+        let base = std::env::temp_dir().join(format!("transly-ui-ghrestore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Hero","nickname":"","profile":"Brave","note":""}]"#).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Actors.json").unwrap();
+        app.st.submit(f, 0, "Старий герой").unwrap();
+        let old = app.st.project.clone().unwrap();
+        app.st.submit(f, 0, "Новий герой").unwrap();
+        app.st.gh_restore.versions = Some(vec![
+            transly_platform::github::GithubVersion { sha: "a".repeat(40), date: "2026-12-24T10:05:28Z".into(), message: "Transly: синхронізація (2 файли)".into(), author: "Ви".into() },
+            transly_platform::github::GithubVersion { sha: "b".repeat(40), date: "2026-12-20T09:00:00Z".into(), message: "Transly: синхронізація (1 файл)".into(), author: "Ви".into() },
+        ]);
+        app.st.gh_restore.picked = Some(1);
+        app.st.gh_restore.summary = Some(transly_core::restore::plan_restore(app.st.project.as_ref().unwrap(), &old, 1).1);
+        app.st.gh_restore.old = Some(Box::new(old));
+        app.settings = app.st.settings_view();
+        app.nav_proj.cur = "github";
+        let mut h = harness(app);
+        h.run_steps(3);
+        h.get_by_label("Показати версії");
+        h.get_by_label_contains("Буде змінено рядків: 1");
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("github-restore.png")).unwrap();
+        }
+        // перший клік лише озброює, дані не чіпає
+        h.get_by_label("Відновити цю версію…").click();
+        h.run_steps(2);
+        assert_eq!(h.state().st.target_of(f, 0), "Новий герой", "перший клік нічого не змінює");
+        assert!(h.state().st.gh_restore.armed);
+        h.get_by_label("Так, відновити цю версію").click();
+        h.run_steps(2);
+        assert_eq!(h.state().st.target_of(f, 0), "Старий герой", "другий клік відновлює");
+        assert!(h.state().message.starts_with("Відновлено з попередньої версії"), "{}", h.state().message);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Пошук у файлах гри (js): вікно відкривається з оригіналом поточного рядка й показує «файл:рядок», де плагін його використовує; нічого не змінюється.

@@ -3,7 +3,7 @@
 //! згадано, а невідоме значення ігнорується. Кеш по об'єкту налаштувань (`WeakMap`) не переноситься.
 
 use crate::js;
-use crate::qarules::{all_rules, qa_rules_revision, QaRules, RuleSeverity, Typo, DASHES, ELLIPSES, QUOTES};
+use crate::qarules::{all_rules, qa_rules_revision, QaRules, RuleSeverity, Typo, ELLIPSES, QUOTES};
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -28,12 +28,12 @@ fn build(q: Option<&Value>) -> QaRules {
     let apostrophe = q.and_then(|q| q.get("apostrophe")).and_then(|a| a.as_str()).filter(|a| APOSTROPHES.contains(a)).unwrap_or("any").to_string();
     let pick = |key: &str, list: &[&str], def: &str| -> String { q.and_then(|q| q.get(key)).and_then(|a| a.as_str()).filter(|a| list.contains(a)).unwrap_or(def).to_string() };
     let d = Typo::default();
-    let typo = Typo { quotes: pick("quotes", &QUOTES, &d.quotes), dash: pick("dash", &DASHES, &d.dash), ellipsis: pick("ellipsis", &ELLIPSES, &d.ellipsis) };
+    let typo = Typo { quotes: pick("quotes", &QUOTES, &d.quotes), ellipsis: pick("ellipsis", &ELLIPSES, &d.ellipsis) };
     let mut sorted: Vec<&String> = keep.iter().collect();
     sorted.sort_by(|a, b| js::cmp(a, b));
     // правила типографіки в підпис входять, лише коли їх вимкнено не всі чи вибір не типовий: підпис старих проєктів лишається тим самим
     let extra = all_rules().skip(crate::qarules::QA_RULES.len()).filter(|r| sev[r.id] != r.def).map(|r| format!("{}={}", r.id, sev[r.id].as_str())).collect::<Vec<_>>();
-    let tail = if extra.is_empty() && typo == d { String::new() } else { format!("|t{},{}{}{}", extra.join(","), typo.quotes, typo.dash, typo.ellipsis) };
+    let tail = if extra.is_empty() && typo == d { String::new() } else { format!("|t{},{}{}", extra.join(","), typo.quotes, typo.ellipsis) };
     let sig = format!(
         "{}|{}|{apostrophe}|r{}{tail}",
         crate::qarules::QA_RULES.iter().map(|r| format!("{}={}", r.id, sev[r.id].as_str())).collect::<Vec<_>>().join(","),

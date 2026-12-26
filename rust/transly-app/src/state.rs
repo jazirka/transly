@@ -21,7 +21,7 @@ use transly_core::rpgmaker::ExtractOptions;
 use transly_core::workflow::{edit, reconcile, submit, Stage, SubmitOptions, SubmitResult};
 use crate::plugins::PluginHost;
 use transly_core::filesync::{FilesReport, FilesState};
-use transly_platform::github::{github_sync, GithubSettings, HttpApi};
+use transly_platform::github::{github_project_at, github_sync, github_versions, GithubSettings, GithubVersion, HttpApi};
 use transly_platform::{apply_data, apply_jump, close_game_process, launch_child, register_picked_exe, restore_jump, plugin_listed, list_json, read_text, register_picked, restore_data, OutFile, Picked, Roots};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,6 +257,23 @@ type PreviewJob = (u64, [bool; 3], std::sync::mpsc::Receiver<Result<(usize, usiz
 /// Рядок правила QA для діалогу «Правила QA»: (id, назва, пояснення, рівень, рядків, виправних).
 pub type QaRuleRow = (String, String, String, String, usize, usize);
 
+/// Стан блоку «Відновити з попередньої версії» на сторінці GitHub.
+#[derive(Default)]
+pub struct GhRestore {
+    /// Версії (коміти) гілки, найновіші першими; `None` — ще не завантажено.
+    pub versions: Option<Vec<GithubVersion>>,
+    /// Обрана версія (номер у `versions`) і її проєкт, коли вже прочитаний.
+    pub picked: Option<usize>,
+    pub old: Option<Box<SavedProject>>,
+    /// Що змінить відновлення обраної версії (рахується, коли проєкт версії прочитано).
+    pub summary: Option<transly_core::restore::RestoreSummary>,
+    /// Повертати разом із глосарієм і пам'яттю перекладів.
+    pub with_glossary: bool,
+    /// Крок підтвердження натиснуто один раз.
+    pub armed: bool,
+    pub error: String,
+}
+
 /// Герої бази й перемикачі роду для ревізії `rev` (див. `AppState::actors`).
 #[derive(Default)]
 struct HeroCache {
@@ -342,6 +359,10 @@ pub struct AppState {
     pub host: PluginHost,
     pub sync_state: FilesState,
     sync_rx: Option<std::sync::mpsc::Receiver<Result<FilesReport, String>>>,
+    /// Відновлення з попередньої версії на GitHub: список версій, обрана, її проєкт і підсумок змін (див. `GhRestore`).
+    pub gh_restore: GhRestore,
+    gh_versions_rx: Option<std::sync::mpsc::Receiver<Result<Vec<GithubVersion>, String>>>,
+    gh_old_rx: Option<std::sync::mpsc::Receiver<(String, Result<SavedProject, String>)>>,
     /// Підсумок перенесення перекладів після оновлення гри (порожній, коли гра не змінилась).
     pub last_note: String,
     qa_cache: std::cell::RefCell<QaCache>,
@@ -388,7 +409,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, gh_restore: GhRestore { with_glossary: true, ..Default::default() }, gh_versions_rx: None, gh_old_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -2702,6 +2723,125 @@ impl AppState {
 
 
     /// Забирає результат синхронізації, коли він готовий: зливає з проєктом, яким він став за час запиту.
+    /// Завантажує в окремому потоці список версій (комітів) гілки з перекладом. Результат забирає `poll_gh_restore`.
+    pub fn start_gh_versions(&mut self, token: String) -> Result<(), String> {
+        if self.gh_versions_rx.is_some() {
+            return Err("Список версій уже завантажується".into());
+        }
+        self.project.as_ref().ok_or("Проєкт не відкрито")?;
+        let cfg = self.github_settings();
+        if cfg.repo.trim().is_empty() {
+            return Err("Вкажіть репозиторій у налаштуваннях синхронізації".into());
+        }
+        if token.trim().is_empty() {
+            return Err("Вкажіть токен GitHub".into());
+        }
+        self.gh_restore = GhRestore { with_glossary: self.gh_restore.with_glossary, ..Default::default() };
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut api = HttpApi::new(token.trim());
+            let _ = tx.send(github_versions(&mut api, &cfg, 40));
+        });
+        self.gh_versions_rx = Some(rx);
+        Ok(())
+    }
+
+    /// Обирає версію зі списку й читає її проєкт у фоні (лише читання з GitHub).
+    pub fn pick_gh_version(&mut self, i: usize, token: String) -> Result<(), String> {
+        let sha = self.gh_restore.versions.as_ref().and_then(|v| v.get(i)).map(|v| v.sha.clone()).ok_or("Немає такої версії")?;
+        let cfg = self.github_settings();
+        self.gh_restore.picked = Some(i);
+        self.gh_restore.old = None;
+        self.gh_restore.summary = None;
+        self.gh_restore.armed = false;
+        self.gh_restore.error.clear();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut api = HttpApi::new(token.trim());
+            let r = github_project_at(&mut api, &cfg, &sha, now_ms());
+            let _ = tx.send((sha, r));
+        });
+        self.gh_old_rx = Some(rx);
+        Ok(())
+    }
+
+    /// Чи йде мережева робота відновлення (список чи читання версії).
+    pub fn gh_restore_busy(&self) -> bool {
+        self.gh_versions_rx.is_some() || self.gh_old_rx.is_some()
+    }
+
+    /// Забирає результати фонових запитів відновлення; повертає повідомлення про помилку, коли вона є.
+    pub fn poll_gh_restore(&mut self) -> Option<String> {
+        if let Some(rx) = &self.gh_versions_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.gh_versions_rx = None;
+                match res {
+                    Ok(v) => self.gh_restore.versions = Some(v),
+                    Err(e) => self.gh_restore.error = e,
+                }
+            }
+        }
+        if let Some(rx) = &self.gh_old_rx {
+            if let Ok((sha, res)) = rx.try_recv() {
+                self.gh_old_rx = None;
+                // відповідь для іншої версії, ніж обрана зараз, відкидається
+                let current = self.gh_restore.picked.and_then(|i| self.gh_restore.versions.as_ref().and_then(|v| v.get(i))).map(|v| v.sha.clone());
+                if current.as_deref() == Some(sha.as_str()) {
+                    match res {
+                        Ok(old) => {
+                            self.gh_restore.summary = self.project.as_ref().map(|p| transly_core::restore::plan_restore(p, &old, now_ms()).1);
+                            self.gh_restore.old = Some(Box::new(old));
+                        }
+                        Err(e) => self.gh_restore.error = e,
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Повертає переклади (і за потреби глосарій) до обраної версії: спершу зберігає й копіює файл проєкту, потім записує зміни однією дією журналу
+    /// (рядки можна скасувати). Глосарій і пам'ять скасуванням не повертаються, їх можна взяти з копії.
+    pub fn apply_gh_restore(&mut self, with_glossary: bool) -> String {
+        let Some(old) = self.gh_restore.old.clone() else { return "Спершу оберіть версію".into() };
+        if self.project.is_none() {
+            return "Проєкт не відкрито".into();
+        }
+        let saved = self.save_project();
+        let backup = match (&saved, self.dir.as_ref()) {
+            (Ok(_), Some(dir)) => {
+                let path = folder_project_path(dir);
+                let b = path.with_extension(format!("json.bak-github-{}", now_ms()));
+                std::fs::copy(&path, &b).ok().map(|_| b)
+            }
+            _ => None,
+        };
+        let Some(backup) = backup else { return format!("Відновлення скасовано: не вдалося зберегти копію проєкту перед змінами{}", saved.err().map(|e| format!(" ({e})")).unwrap_or_default()) };
+        let now = now_ms();
+        let who = self.who();
+        let (changes, sum) = {
+            let Some(p) = self.project.as_ref() else { return "Проєкт не відкрито".into() };
+            transly_core::restore::plan_restore(p, &old, now)
+        };
+        let mut rand = Self::seeded_rand();
+        let id = match self.project.as_mut() {
+            Some(p) if !changes.is_empty() => Some(commit_rows(&mut p.files, &changes, "github-restore", &who, now, Some("відновлено з попередньої версії"), &mut rand)),
+            _ => None,
+        };
+        if let Some(id) = id {
+            self.note_undo(&id);
+        }
+        if let (true, Some(p)) = (with_glossary, self.project.as_mut()) {
+            transly_core::restore::restore_glossary(p, &old);
+        }
+        self.rev += 1;
+        self.dirty = true;
+        *self.ref_cache.borrow_mut() = None;
+        self.gh_restore.armed = false;
+        self.gh_restore.summary = self.project.as_ref().map(|p| transly_core::restore::plan_restore(p, &old, now_ms()).1);
+        format!("Відновлено з попередньої версії: рядків {} у файлах {}{}. Копія проєкту до змін: {}. Рядки можна скасувати («Скасувати»)", sum.rows, sum.files, if with_glossary { ", глосарій і пам’ять повернуто" } else { "" }, backup.display())
+    }
+
     pub fn finish_sync(&mut self) -> Option<String> {
         if let Some(m) = self.finish_relay() {
             return Some(m);
@@ -5310,7 +5450,7 @@ impl AppState {
         let Some(p) = self.project.as_mut() else { return };
         let d = transly_core::qarules::Typo::default();
         let mut q: serde_json::Map<String, serde_json::Value> = p.settings.get("qa").and_then(|v| v.as_object()).cloned().unwrap_or_default();
-        for (key, val, def) in [("quotes", &t.quotes, &d.quotes), ("dash", &t.dash, &d.dash), ("ellipsis", &t.ellipsis, &d.ellipsis)] {
+        for (key, val, def) in [("quotes", &t.quotes, &d.quotes), ("ellipsis", &t.ellipsis, &d.ellipsis)] {
             if val == def {
                 q.shift_remove(key);
             } else {
@@ -6803,6 +6943,39 @@ menu.quit=Quit game
         assert!(s.source_of(f, 0).starts_with("A list of all"), "оригінал, а не переклад: {}", s.source_of(f, 0));
         assert!(s.restore_originals().is_ok());
         assert_eq!(std::fs::read_to_string(game_dir.join("js").join("plugins.js")).unwrap(), original, "оригінал повернуто");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Відновлення з попередньої версії GitHub: переклади повертаються однією дією (її можна скасувати), глосарій теж, копія проєкту лежить поруч.
+    #[test]
+    fn restoring_an_earlier_github_version_is_one_undoable_action_with_a_backup() {
+        let base = std::env::temp_dir().join(format!("transly-app-ghrestore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let f = s.file_names().iter().position(|n| n == "Actors.json").unwrap();
+        let rows: Vec<usize> = (0..s.row_count(f)).collect();
+        let (a, b) = (rows[0], rows[1]);
+        s.submit(f, a, "Старий герой").unwrap();
+        s.add_term("hero", "герой");
+        // «попередня версія»: так проєкт виглядав на коміті
+        let old = s.project.clone().unwrap();
+        s.submit(f, a, "Новий герой").unwrap();
+        s.submit(f, b, "Пізніший переклад").unwrap();
+        s.add_term("brave", "хоробрий");
+        s.gh_restore.old = Some(Box::new(old));
+        let msg = s.apply_gh_restore(true);
+        assert!(msg.starts_with("Відновлено з попередньої версії: рядків 2 у файлах 1"), "{msg}");
+        assert_eq!(s.target_of(f, a), "Старий герой");
+        assert_eq!(s.target_of(f, b), "", "рядка ще не було в тій версії: очищено");
+        assert_eq!(s.project.as_ref().unwrap().terms.len(), 1, "глосарій тієї версії");
+        let backup = std::fs::read_dir(data.parent().unwrap()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".bak-github-"));
+        assert!(backup, "копія проєкту перед змінами лежить поруч");
+        // «Скасувати» повертає рядки (глосарій лишається з версії: його повертає лише копія)
+        s.undo_last();
+        assert_eq!(s.target_of(f, a), "Новий герой");
+        assert_eq!(s.target_of(f, b), "Пізніший переклад");
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -1,4 +1,4 @@
-//! Правила типографіки (лише Rust-версія): лапки, тире, три крапки, пробіли біля розділових знаків.
+//! Правила типографіки (лише Rust-версія): лапки, три крапки, пробіли біля розділових знаків.
 use serde_json::json;
 use transly_core::qaconfig::qa_of;
 use transly_core::qarules::run_rules;
@@ -20,7 +20,7 @@ fn hits(id: &str, qa: serde_json::Value, target: &str) -> bool {
 fn the_rules_are_off_until_the_translator_turns_them_on() {
     let rules = qa_of(None);
     let issues = run_rules("a", "Він сказав \"так\" - і пішов...", &rules, None);
-    assert!(issues.iter().all(|i| !i.key.starts_with("uk-quotes") && i.key != "uk-dashes" && i.key != "uk-ellipsis" && i.key != "uk-punct-space"));
+    assert!(issues.iter().all(|i| !i.key.starts_with("uk-quotes") && i.key != "uk-ellipsis" && i.key != "uk-punct-space"));
     assert!(!qa_of(None).sig.contains("|t"), "підпис проєкту без вибору лишається як у старому застосунку");
 }
 
@@ -40,22 +40,6 @@ fn quotes_do_not_touch_codes_and_apostrophe_like_marks() {
     assert!(!hits("uk-quotes", json!({}), "\\C[2]«Так»\\C[0]"));
     // закривальна прямa лапка між літерами не змінюється правилом лапок, ним займається апостроф
     assert!(!hits("uk-quotes", json!({}), "п\"ять"));
-}
-
-#[test]
-fn a_standalone_hyphen_becomes_the_chosen_dash() {
-    assert_eq!(fixed("uk-dashes", json!({}), "Він - друг").unwrap(), "Він — друг");
-    assert_eq!(fixed("uk-dashes", json!({}), "- Привіт!\n- Привіт").unwrap(), "— Привіт!\n— Привіт");
-    assert_eq!(fixed("uk-dashes", json!({}), "Він – друг").unwrap(), "Він — друг");
-    assert_eq!(fixed("uk-dashes", json!({ "dash": "–" }), "Він — друг").unwrap(), "Він – друг");
-    assert!(!hits("uk-dashes", json!({}), "Він — друг"));
-}
-
-#[test]
-fn hyphens_in_words_ranges_and_sums_stay() {
-    for t in ["кафе-бар", "сторінки 1–5", "5 - 3", "будь-який", "-5 градусів"] {
-        assert!(!hits("uk-dashes", json!({}), t), "{t}");
-    }
 }
 
 #[test]
@@ -81,11 +65,19 @@ fn the_choice_is_part_of_the_signature_and_unknown_values_fall_back() {
     let a = qa_of(Some(&json!({ "quotes": "„“" })));
     assert_eq!(a.typo.quotes, "„“");
     assert_ne!(a.sig, qa_of(None).sig);
-    assert_eq!(qa_of(Some(&json!({ "quotes": "??", "dash": 5 }))).typo.quotes, "«»");
+    assert_eq!(qa_of(Some(&json!({ "quotes": "??", "ellipsis": 5 }))).typo.quotes, "«»");
 }
 
 #[test]
 fn the_ukrainian_ge_is_not_a_foreign_letter() {
     assert!(!hits("uk-foreign-letters", json!({}), "Ґанок, ґудзик, Ґалаґан"), "ґ й Ґ — українські літери, правило про чужі літери їх не чіпає");
     assert!(hits("uk-foreign-letters", json!({}), "Ыы эхо"), "а російські ы, э — чіпає");
+}
+
+#[test]
+fn the_removed_dash_rule_in_an_old_project_is_simply_ignored() {
+    // правило «Тире» прибрано; проєкт, де воно було ввімкнено чи вибрано довге/середнє тире, відкривається як звичайно й не дає зайвих порад
+    let old = json!({ "rules": { "uk-dashes": "warn" }, "dash": "–" });
+    assert_eq!(qa_of(Some(&old)).sig, qa_of(None).sig, "підпис не залежить від прибраного правила");
+    assert!(run_rules("a", "Він - друг", &qa_of(Some(&old)), None).iter().all(|i| i.key != "uk-dashes"));
 }

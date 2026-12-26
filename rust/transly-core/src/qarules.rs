@@ -493,25 +493,22 @@ fn rule_apostrophe(c: &RuleCtx) -> Option<RuleOut> {
     })
 }
 
-/* ---------- типографіка: лапки, тире, три крапки, пробіли біля розділових знаків (лише Rust-версія) ---------- */
+/* ---------- типографіка: лапки, три крапки, пробіли біля розділових знаків (лише Rust-версія) ---------- */
 
 /// Допустимі пари лапок: ялинки, українські «лапки-лапки» й прямі.
 pub const QUOTES: [&str; 3] = ["«»", "„“", "\"\""];
-/// Допустимі тире: довге (стандарт для української) й середнє.
-pub const DASHES: [&str; 2] = ["—", "–"];
 /// Три крапки: один знак чи три крапки.
 pub const ELLIPSES: [&str; 2] = ["…", "..."];
 
-/// Вибір проєкту, яким знаком писати лапки, тире й три крапки; правила типографіки виправляють усе інше під цей вибір.
+/// Вибір проєкту, яким знаком писати лапки й три крапки; правила типографіки виправляють усе інше під цей вибір.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Typo {
     pub quotes: String,
-    pub dash: String,
     pub ellipsis: String,
 }
 impl Default for Typo {
     fn default() -> Typo {
-        Typo { quotes: QUOTES[0].into(), dash: DASHES[0].into(), ellipsis: ELLIPSES[0].into() }
+        Typo { quotes: QUOTES[0].into(), ellipsis: ELLIPSES[0].into() }
     }
 }
 
@@ -568,57 +565,6 @@ fn rule_quotes(c: &RuleCtx) -> Option<RuleOut> {
     Some(RuleOut {
         message: format!("Лапки не такі, як у проєкті: {}", wrong.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(" ")),
         detail: Some(format!("Виправлення ставить {open} {close}.")),
-        fixed: Some(apply_edits(c.target, &edits)),
-    })
-}
-
-fn is_dash_char(c: char) -> bool {
-    matches!(c, '-' | '–' | '—' | '‒' | '―')
-}
-fn rule_dashes(c: &RuleCtx) -> Option<RuleOut> {
-    let m: Vec<char> = c.mt.chars().collect();
-    let want = c.rules.typo.dash.chars().next().unwrap_or('—');
-    let mut edits: Vec<Edit> = Vec::new();
-    let mut wrong: Vec<char> = Vec::new();
-    let mut i = 0;
-    while i < m.len() {
-        if !is_dash_char(m[i]) {
-            i += 1;
-            continue;
-        }
-        let start = i;
-        while i < m.len() && is_dash_char(m[i]) {
-            i += 1;
-        }
-        let run = &m[start..i];
-        let before = start == 0 || is_ws(m[start - 1]);
-        let after = i >= m.len() || is_ws(m[i]);
-        // дефіс у слові («кафе-бар») і діапазон («1–5») не чіпаємо: тире стоїть окремо між пробілами чи на початку рядка
-        if !before || !after || run.len() > 2 {
-            continue;
-        }
-        // арифметика «5 - 3»
-        let prev_digit = m[..start].iter().rev().find(|c| !is_ws(**c)).is_some_and(|c| c.is_ascii_digit());
-        let next_digit = m[i..].iter().find(|c| !is_ws(**c)).is_some_and(|c| c.is_ascii_digit());
-        if prev_digit && next_digit {
-            continue;
-        }
-        if run.len() == 1 && run[0] == want {
-            continue;
-        }
-        for &ch in run {
-            if ch != want && !wrong.contains(&ch) {
-                wrong.push(ch);
-            }
-        }
-        edits.push(Edit { start, end: i, text: want.to_string() });
-    }
-    if edits.is_empty() {
-        return None;
-    }
-    Some(RuleOut {
-        message: format!("Тире не таке, як у проєкті: {}", wrong.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(" ")),
-        detail: Some(format!("Виправлення ставить {want}.")),
         fixed: Some(apply_edits(c.target, &edits)),
     })
 }
@@ -716,9 +662,8 @@ fn rule_punct_space(c: &RuleCtx) -> Option<RuleOut> {
 }
 
 /// Правила типографіки: типово вимкнені, перекладач вмикає їх у «Правилах QA». Лише Rust-версія.
-pub static QA_TYPO: [QaRule; 4] = [
+pub static QA_TYPO: [QaRule; 3] = [
     QaRule { id: "uk-quotes", cat: IssueCat::Style, def: RuleSeverity::Off, fixable: true, title: "Лапки", explain: "Лапки не такі, як обрано для проєкту (ялинки «», українські „“ чи прямі). Відкривальна й закривальна визначаються за місцем у тексті; виправлення міняє їх на обрану пару.", run: rule_quotes },
-    QaRule { id: "uk-dashes", cat: IssueCat::Style, def: RuleSeverity::Off, fixable: true, title: "Тире", explain: "Між пробілами чи на початку рядка стоїть дефіс або тире, не схоже на обране для проєкту (довге — чи середнє –). Дефіс у слові («кафе-бар») і діапазони («1–5») не чіпаються.", run: rule_dashes },
     QaRule { id: "uk-ellipsis", cat: IssueCat::Style, def: RuleSeverity::Off, fixable: true, title: "Три крапки", explain: "Три крапки написано не так, як обрано для проєкту: одним знаком … чи трьома крапками.", run: rule_ellipsis },
     QaRule { id: "uk-punct-space", cat: IssueCat::Style, def: RuleSeverity::Off, fixable: true, title: "Пробіли біля розділових знаків", explain: "Пробіл стоїть перед комою, крапкою, двокрапкою, знаком оклику чи питання або не поставлений після них між словами. Числа (1,5; 12:30) і керівні коди не чіпаються.", run: rule_punct_space },
 ];

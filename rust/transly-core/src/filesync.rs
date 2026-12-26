@@ -179,6 +179,21 @@ fn parse_json(bytes: &[u8]) -> Result<Value, String> {
     serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|e| format!("пошкоджений JSON у спільному місці: {e}"))
 }
 
+/// Проєкт із файлів спільного місця, як вони там лежать (`project.json` і `translations/<файл>.tr.json`): так читається попередня версія для відновлення.
+/// `translations` — ім'я файлу гри (без `.tr.json`) → байти.
+pub fn project_from_files(manifest: &[u8], translations: &IndexMap<String, Vec<u8>>, now: i64) -> Result<SavedProject, String> {
+    let mut doc = match parse_json(manifest)? {
+        Value::Object(o) => o,
+        _ => return Err("project.json у цій версії має неправильний вигляд".into()),
+    };
+    let mut files = Map::new();
+    for (name, bytes) in translations {
+        files.insert(name.clone(), parse_json(bytes)?);
+    }
+    doc.insert("files".into(), Value::Object(files));
+    deserialize(&js::stringify(&Value::Object(doc)), Some(now))
+}
+
 pub fn sync_files(remote: &mut dyn RemoteFiles, cfg: &FilesOptions, state: &FilesState, local: &SavedProject, since: i64, max_tries: usize, now: i64) -> Result<FilesReport, String> {
     let dir = norm_dir(&cfg.dir);
     let mut project = local.clone();

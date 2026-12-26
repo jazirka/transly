@@ -70,6 +70,7 @@ pub mod pluralexpr;
 pub mod plural;
 pub mod readgame;
 pub mod reference;
+pub mod restore;
 pub mod registry;
 pub mod rpgmaker;
 pub mod scene;

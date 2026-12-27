@@ -355,6 +355,8 @@ pub struct AppState {
     /// Збірка в гру, що триває у фоні (інтерфейс не завмирає).
     build_job: Option<BuildJob>,
     /// Гра, запущена з цього застосунку (щоб її можна було закрити чи перезапустити), і те, як її запускали.
+    /// Пачки термінів, додані цілим файлом («Скасувати» їх прибирає): ключ — службовий id в лінії скасування, значення — пари (оригінал, переклад).
+    term_batches: std::collections::HashMap<String, Vec<(String, String)>>,
     game_proc: Option<std::process::Child>,
     last_play: Option<AfterBuild>,
     build_started: Option<std::time::Instant>,
@@ -395,7 +397,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, gh_restore: GhRestore { with_glossary: true, ..Default::default() }, gh_versions_rx: None, gh_old_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { term_batches: Default::default(), words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, gh_restore: GhRestore { with_glossary: true, ..Default::default() }, gh_versions_rx: None, gh_old_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -3072,6 +3074,11 @@ impl AppState {
             self.undo.seed(&ids);
         }
         let Some(id) = self.undo.take_undo() else { return "Немає дій для скасування".into() };
+        if id.starts_with("glossfile:") {
+            self.undo.undone(&id, &id);
+            return self.terms_batch_step(&id, true);
+        }
+        let Some(p) = self.project.as_mut() else { return "Проєкт не відкрито".into() };
         let r = transly_core::journal::undo_journal(&mut p.files, &id, &who, now_ms(), &mut Self::seeded_rand());
         self.undo.undone(&id, &r.batch);
         self.rev += 1;
@@ -3082,8 +3089,12 @@ impl AppState {
     /// Повторює скасоване.
     pub fn redo_last(&mut self) -> String {
         let who = self.who();
-        let Some(p) = self.project.as_mut() else { return "Проєкт не відкрито".into() };
         let Some(id) = self.undo.take_redo() else { return "Немає що повторювати".into() };
+        if id.starts_with("glossfile:") {
+            self.undo.redone(&id, &id);
+            return self.terms_batch_step(&id, false);
+        }
+        let Some(p) = self.project.as_mut() else { return "Проєкт не відкрито".into() };
         let r = transly_core::journal::undo_journal(&mut p.files, &id, &who, now_ms(), &mut Self::seeded_rand());
         self.undo.redone(&id, &r.batch);
         self.rev += 1;
@@ -4167,6 +4178,104 @@ impl AppState {
             self.auto_add(en, uk, &[]);
         }
         pairs.len()
+    }
+
+    /// Пари «оригінал → переклад» з рядків файлів, які можна внести в глосарій: короткі (до 6 слів і 60 знаків, без переносів), перекладені,
+    /// не системні, з літерами; повтор оригіналу в межах вибору — перший переклад. Повертає пари, скільки довгих пропущено, скільки
+    /// оригіналів мають кілька різних перекладів.
+    pub fn glossary_pairs_of_files(&self, files: &[usize]) -> (Vec<(String, String)>, usize, usize) {
+        let mut seen: std::collections::HashMap<String, usize> = Default::default();
+        let (mut pairs, mut long, mut conflicts): (Vec<(String, String)>, usize, usize) = (Vec::new(), 0, 0);
+        for &f in files {
+            for r in 0..self.row_count(f) {
+                let Some(u) = self.unit(f, r) else { continue };
+                let (src, tgt) = (u.source.trim(), self.target_of(f, r));
+                let tgt = tgt.trim();
+                if tgt.is_empty() || self.is_system_row(f, r) || !src.chars().any(char::is_alphabetic) || src.to_lowercase() == tgt.to_lowercase() {
+                    continue;
+                }
+                if src.contains('\n') || tgt.contains('\n') || src.split_whitespace().count() > 6 || src.chars().count() > 60 || tgt.chars().count() > 90 {
+                    long += 1;
+                    continue;
+                }
+                match seen.get(&src.to_lowercase()) {
+                    Some(&i) => {
+                        if pairs[i].1.to_lowercase() != tgt.to_lowercase() {
+                            conflicts += 1;
+                        }
+                    }
+                    None => {
+                        seen.insert(src.to_lowercase(), pairs.len());
+                        pairs.push((src.to_string(), tgt.to_string()));
+                    }
+                }
+            }
+        }
+        (pairs, long, conflicts)
+    }
+
+    /// Скільки НОВИХ термінів дасть «усе в глосарій» для цих файлів (для підпису в меню).
+    pub fn glossary_new_count(&self, files: &[usize]) -> usize {
+        let Some(p) = self.project.as_ref() else { return 0 };
+        let (pairs, _, _) = self.glossary_pairs_of_files(files);
+        let brought: Vec<transly_core::glossaries::BroughtTerm> = pairs.iter().map(|(en, uk)| transly_core::glossaries::BroughtTerm { en: en.clone(), uk: uk.clone(), alt: None, note: None }).collect();
+        transly_core::glossaries::plan_glossary_import(&p.terms, &brought).add.len()
+    }
+
+    /// Усі переклади файлів → терміни глосарія одним кліком. Існуючі терміни не змінюються. Дія стає в лінію «Скасувати».
+    pub fn files_to_glossary(&mut self, files: &[usize]) -> String {
+        let (pairs, long, conflicts) = self.glossary_pairs_of_files(files);
+        let Some(p) = self.project.as_mut() else { return "Проєкт не відкрито".into() };
+        if pairs.is_empty() {
+            return "У цьому файлі нема коротких перекладених рядків для глосарія".into();
+        }
+        let brought: Vec<transly_core::glossaries::BroughtTerm> = pairs.iter().map(|(en, uk)| transly_core::glossaries::BroughtTerm { en: en.clone(), uk: uk.clone(), alt: None, note: None }).collect();
+        let plan = transly_core::glossaries::plan_glossary_import(&p.terms, &brought);
+        let before: std::collections::HashSet<String> = p.terms.iter().filter_map(|t| t.get("en").and_then(|v| v.as_str()).map(|e| e.trim().to_lowercase())).collect();
+        let added = transly_core::glossaries::apply_glossary_import(p, &plan, now_ms());
+        let added_pairs: Vec<(String, String)> = plan.add.iter().filter(|b| !before.contains(&b.en.trim().to_lowercase())).map(|b| (b.en.clone(), b.uk.clone())).collect();
+        let (same, differ) = (plan.same.len(), plan.differ.len());
+        self.rev += 1;
+        self.dirty = true;
+        if !added_pairs.is_empty() {
+            let id = format!("glossfile:{}", now_ms());
+            self.term_batches.insert(id.clone(), added_pairs);
+            self.note_undo(&id);
+        }
+        let mut tail = Vec::new();
+        if same > 0 {
+            tail.push(format!("уже були: {same}"));
+        }
+        if differ > 0 {
+            tail.push(format!("з іншим перекладом (не змінено): {differ}"));
+        }
+        if conflicts > 0 {
+            tail.push(format!("кілька перекладів одного слова (взято перший): {conflicts}"));
+        }
+        if long > 0 {
+            tail.push(format!("довгих пропущено: {long}"));
+        }
+        format!("У глосарій додано термінів: {added}{}", if tail.is_empty() { String::new() } else { format!(" ({})", tail.join("; ")) })
+    }
+
+    /// Скасовує або повторює пачку термінів, додану цілим файлом.
+    fn terms_batch_step(&mut self, id: &str, undo: bool) -> String {
+        let Some(pairs) = self.term_batches.get(id).cloned() else { return "Немає дій для скасування".into() };
+        let Some(p) = self.project.as_mut() else { return "Проєкт не відкрито".into() };
+        let now = now_ms();
+        let mut n = 0;
+        for (en, uk) in &pairs {
+            if undo {
+                if transly_core::termedit::remove_term(p, en, now) {
+                    n += 1;
+                }
+            } else if save_term(p, &TermForm { en: en.clone(), uk: uk.clone(), ..Default::default() }, now, None) == Some(SaveResult::Added) {
+                n += 1;
+            }
+        }
+        self.rev += 1;
+        self.dirty = true;
+        if undo { format!("З глосарія прибрано термінів: {n}") } else { format!("У глосарій повернуто термінів: {n}") }
     }
 
     /// Додає пару як запис глосарія; конкуруючі переклади (якщо вибрано один) стають альтернативами запису.
@@ -6104,6 +6213,42 @@ mod tests {
         assert_eq!(s.target_of(0, yes), "Так", "наявний переклад не втрачено");
         let p = s.progress();
         assert!(p.draft + p.sent + p.approved >= 1);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// «Усі переклади файлу → у глосарій»: короткі перекладені рядки стають термінами, довгі й порожні пропускаються, наявні не змінюються;
+    /// «Скасувати» прибирає додане, «Повторити» повертає.
+    #[test]
+    fn a_whole_file_goes_to_the_glossary_in_one_action_and_can_be_undone() {
+        let base = std::env::temp_dir().join(format!("transly-file2gloss-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,
+          {"id":1,"name":"Potion","description":"Restores a little bit of health to the hero today.","note":""},
+          {"id":2,"name":"Elixir","description":"","note":""},
+          {"id":3,"name":"Ether","description":"","note":""},
+          {"id":4,"name":"Scroll","description":"","note":""}]"#).unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let f = s.file_names().iter().position(|n| n == "Items.json").unwrap();
+        let row = |s: &AppState, en: &str| (0..s.row_count(f)).find(|r| s.source_of(f, *r) == en).unwrap();
+        for (en, uk) in [("Potion", "Зілля"), ("Elixir", "Еліксир"), ("Restores a little bit of health to the hero today.", "Відновлює трохи здоровʼя героя сьогодні.")] {
+            let r = row(&s, en);
+            s.edit(f, r, uk);
+        }
+        s.add_term("Elixir", "Еліксир");
+        assert_eq!(s.glossary_new_count(&[f]), 1, "Potion — єдиний новий: Elixir уже є, довгий опис пропущено, Ether і Scroll без перекладу");
+        let msg = s.files_to_glossary(&[f]);
+        assert!(msg.starts_with("У глосарій додано термінів: 1"), "{msg}");
+        assert!(msg.contains("уже були: 1") && msg.contains("довгих пропущено: 1"), "{msg}");
+        assert!(s.terms().iter().any(|t| t.en == "Potion" && t.uk == "Зілля"));
+        assert_eq!(s.glossary_new_count(&[f]), 0, "вдруге нових нема");
+        s.undo_last();
+        assert!(!s.terms().iter().any(|t| t.en == "Potion"), "«Скасувати» прибрало додане");
+        assert!(s.terms().iter().any(|t| t.en == "Elixir"), "раніше наявний термін лишився");
+        s.redo_last();
+        assert!(s.terms().iter().any(|t| t.en == "Potion" && t.uk == "Зілля"), "«Повторити» повернуло");
         let _ = std::fs::remove_dir_all(&base);
     }
 

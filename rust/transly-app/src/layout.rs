@@ -1479,6 +1479,11 @@ impl App {
                                 self.message = format!("Додано термінів у глосарій: {n} (файлів: {})", group.len());
                                 ui.close_menu();
                             }
+                            let n_new = self.st.glossary_new_count(&group);
+                            if crate::mi(ui, format!("Усі переклади файлів → у глосарій  ({n_new} нових)"), n_new > 0).on_hover_text("Короткі перекладені рядки стають парами «оригінал → переклад» у глосарії; наявні терміни не змінюються. Скасувати можна").clicked() {
+                                self.message = self.st.files_to_glossary(&group);
+                                ui.close_menu();
+                            }
                             if crate::mi(ui, format!("Надіслати всі чернетки  ({drafts})"), drafts > 0).clicked() {
                                 for f in &group {
                                     let d = rows_of(&self.st, *f, RowStatus::Draft);
@@ -1537,6 +1542,11 @@ impl App {
                         if crate::mi(ui, if n_terms > 0 { format!("Затвердити терміни файлу  ({n_terms})") } else { "Затвердити терміни файлу".to_string() }, n_terms > 0).on_hover_text("Додає в глосарій усі певні пари слів цього файлу одним кліком; спірні лишаються для окремого перегляду").clicked() {
                             let n = self.st.approve_file_terms(i);
                             self.message = format!("Додано термінів у глосарій: {n}");
+                            ui.close_menu();
+                        }
+                        let n_new = self.st.glossary_new_count(&[i]);
+                        if crate::mi(ui, if n_new > 0 { format!("Усі переклади файлу → у глосарій  ({n_new} нових)") } else { "Усі переклади файлу → у глосарій".to_string() }, n_new > 0).on_hover_text("Короткі перекладені рядки файлу стають парами «оригінал → переклад» у глосарії; наявні терміни не змінюються. Скасувати можна").clicked() {
+                            self.message = self.st.files_to_glossary(&[i]);
                             ui.close_menu();
                         }
                         crate::menu_sep(ui);

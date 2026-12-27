@@ -12023,6 +12023,58 @@ mod ui_tests {
         assert_eq!(place, Some(("plugins/TitleMenu.js".to_string(), 128)), "збіг у js — на рядку коду");
     }
 
+    /// Перелік підписів усіх кнопок на екранах і в меню (для наведення порядку в назвах): `TRANSLY_SHOTS=<тека> cargo test -p transly-app buttons_inventory -- --ignored`.
+    #[test]
+    #[ignore]
+    fn buttons_inventory() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = construction_game("btninv");
+        warm_usage(&app);
+        app.st.row = Some(1);
+        let mut h = harness(app);
+        h.run_steps(4);
+        let mut out = String::new();
+        let dump = |h: &Harness<'static, App>, title: &str, out: &mut String| {
+            out.push_str(&format!("## {title}\n"));
+            let mut seen = std::collections::BTreeSet::new();
+            for n in h.query_all(egui_kittest::kittest::By::new().role(egui::accesskit::Role::Button)) {
+                let l = n.label().unwrap_or_default().to_string();
+                let b = n.bounding_box().map(|r| format!("x{:.0} y{:.0}", r.x0, r.y0)).unwrap_or_default();
+                if seen.insert(l.clone()) {
+                    out.push_str(&format!("{b}\t{l}\n"));
+                }
+            }
+            for n in h.query_all(egui_kittest::kittest::By::new().role(egui::accesskit::Role::CheckBox)) {
+                let l = n.label().unwrap_or_default().to_string();
+                if seen.insert(format!("[прапорець] {l}")) {
+                    out.push_str(&format!("\t[прапорець] {l}\n"));
+                }
+            }
+        };
+        dump(&h, "Таблиця", &mut out);
+        h.state_mut().focus = true;
+        h.run_steps(3);
+        dump(&h, "Редагування", &mut out);
+        h.state_mut().focus = false;
+        h.state_mut().scene_mode = true;
+        h.run_steps(3);
+        dump(&h, "Сцена", &mut out);
+        h.state_mut().scene_mode = false;
+        h.run_steps(3);
+        for menu in ["Головне меню", "Меню Файл", "Меню Перехід", "Меню Вигляд", "Меню Інструменти"] {
+            if h.query_by_label(menu).is_none() {
+                continue;
+            }
+            h.get_by_label(menu).click();
+            h.run_steps(3);
+            dump(&h, menu, &mut out);
+            press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+            h.run_steps(2);
+        }
+        std::fs::write(dir.join("buttons.txt"), out).unwrap();
+    }
+
     /// Знімок трьох станів верхньої кнопки запуску: `TRANSLY_SHOTS=<тека> cargo test -p transly-app run_states_shot -- --ignored`.
     #[test]
     #[ignore]

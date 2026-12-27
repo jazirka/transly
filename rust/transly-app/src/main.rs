@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod gameview;
+mod codeview;
 mod usearch;
 mod glossary_panel;
 mod dialog;
@@ -353,6 +354,7 @@ struct App {
     toast_seen: (String, u64),
     /// «Пошук скрізь»: (запит, вибраний результат); None — закрито.
     search_win: Option<usearch::SearchUi>,
+    code_win: Option<codeview::CodeWin>,
     /// Останні запити єдиного пошуку (у пам'яті, до закриття застосунку).
     search_history: Vec<String>,
     /// Відмічені прапорцями рядки таблиці: (файл, рядки).
@@ -522,7 +524,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -628,6 +630,7 @@ const PALETTE_COMMANDS: &[(&str, &str, u8)] = &[
     ("Імпорт пам’яті й глосарія…", "", 19),
     ("Об’єднувати однакові рядки: увімкнути чи вимкнути", "", 20),
     ("Пошук у плагінах гри (js)…", "", 21),
+    ("Переглядач коду гри…", "", 22),
 ];
 
 fn fit_font(ui: &egui::Ui, text: &str, max_w: f32, font: FontId) -> String {
@@ -1783,6 +1786,7 @@ impl App {
         self.activity_window(ctx);
         self.keys_window(ctx);
         self.search_window(ctx);
+        self.code_window(ctx);
         self.mine_window(ctx);
         self.lex_preview_window(ctx);
         self.lex_override_window(ctx);
@@ -2196,6 +2200,7 @@ impl App {
             19 => self.import_win = Some((0, String::new())),
             20 => self.st.group_same = !self.st.group_same,
             21 => self.open_js_search(),
+            22 => self.open_code_view_for_row(),
             _ => {}
         }
     }
@@ -2582,6 +2587,10 @@ impl App {
         }
         if menu_item(ui, "search", "Пошук у плагінах гри (js)…", "", open).on_hover_text("Знаходить, де у файлах гри (js/plugins) зустрічається слово: корисно, коли переклад пункту не діє, бо плагін перевіряє оригінальний текст").clicked() {
             self.open_js_search();
+            ui.close_menu();
+        }
+        if menu_item(ui, "code", "Переглядач коду гри…", "", open).on_hover_text("Окреме вікно: файли js гри з підсвіткою збігів (лише читання)").clicked() {
+            self.open_code_view_for_row();
             ui.close_menu();
         }
         menu_group(ui, false);
@@ -11907,6 +11916,92 @@ mod ui_tests {
         h.run_steps(3);
         assert!(h.query_all_by_label_contains("Поточна сцена").count() > 0);
         assert!(h.query_by_label("Налаштувати збірку…").is_none(), "налаштування збірки живуть у меню збірки");
+    }
+
+    /// Гра з плагіном, що малює значок лише для тексту «Options»: для тестів і знімків переглядача коду.
+    fn options_plugin_game(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let base = std::env::temp_dir().join(format!("transly-ui-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let game = base.join("MyGame");
+        let data = game.join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(game.join("js").join("plugins")).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"Options","description":"","note":""}]"#).unwrap();
+        std::fs::write(game.join("js").join("plugins.js"), "var $plugins =\n[\n];\n").unwrap();
+        let mut code = String::new();
+        for i in 1..=127 {
+            code.push_str(&format!("// line {i}\n"));
+        }
+        code.push_str("if (name === 'Options') this.drawIcon(5, rect.x - 36, rect.y);\n");
+        for i in 129..=200 {
+            code.push_str(&format!("// line {i}\n"));
+        }
+        code.push_str("'Options': { icon: 5, handler: 'options' },\n");
+        std::fs::write(game.join("js").join("plugins").join("TitleMenu.js"), code).unwrap();
+        std::fs::write(game.join("js").join("plugins").join("Core.js"), "var core = 1;\n").unwrap();
+        (game, data)
+    }
+
+    /// Переглядач коду гри: відкривається з пошуком по оригіналу, показує збіги, ходить між ними, нічого не пише у файли гри і закривається Esc.
+    #[test]
+    fn the_code_viewer_shows_matches_walks_between_them_and_is_read_only() {
+        let (game, data) = options_plugin_game("codeview");
+        let file = game.join("js").join("plugins").join("TitleMenu.js");
+        let before = std::fs::read_to_string(&file).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.file = Some(app.st.file_names().iter().position(|n| n == "Items.json").unwrap());
+        app.st.row = Some(0);
+        app.open_code_view_for_row();
+        let w = app.code_win.as_ref().expect("вікно відкрито");
+        assert_eq!(w.hits_len(), 2, "два збіги в TitleMenu.js");
+        assert_eq!(w.cur_place(), Some(("plugins/TitleMenu.js".to_string(), 128)), "перехід до першого збігу");
+        let mut h = harness(app);
+        h.run_steps(4);
+        h.get_by_label("Пошук у коді гри");
+        h.get_by_label("Закрити переглядач коду");
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
+        h.run_steps(3);
+        assert_eq!(h.state().code_win.as_ref().unwrap().cur_place(), Some(("plugins/TitleMenu.js".to_string(), 201)), "Enter — наступний збіг");
+        press(&mut h, egui::Modifiers::SHIFT, egui::Key::Enter);
+        h.run_steps(3);
+        assert_eq!(h.state().code_win.as_ref().unwrap().cur_place().map(|p| p.1), Some(128), "Shift+Enter — попередній");
+        h.run_steps(30);
+        if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(dir.join("codeview.png")).unwrap();
+        }
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+        h.run_steps(3);
+        assert!(h.state().code_win.is_none(), "Esc закрив вікно");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before, "файли гри не змінено");
+    }
+
+    /// З рядка редагування є вхід «</>»; зі вікна пошуку збіг у js відкриває переглядач на потрібному рядку.
+    #[test]
+    fn the_code_viewer_opens_from_the_editor_and_from_a_search_hit() {
+        let (_game, data) = options_plugin_game("codeview2");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let f = app.st.file_names().iter().position(|n| n == "Items.json").unwrap();
+        app.st.file = Some(f);
+        app.st.row = Some(0);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(4);
+        h.get_by_label("Код гри: де цей текст у файлах js").click();
+        h.run_steps(3);
+        assert_eq!(h.state().code_win.as_ref().map(|w| w.query()), Some("Options".to_string()), "у полі оригінал рядка");
+        h.state_mut().code_win = None;
+        h.run_steps(2);
+        h.state_mut().search_win = Some(usearch::SearchUi::with_scope("Options", usearch::Scope::Code));
+        h.run_steps(4);
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
+        h.run_steps(4);
+        assert!(h.state().search_win.is_none(), "пошук закрився");
+        let place = h.state().code_win.as_ref().and_then(|w| w.cur_place());
+        assert_eq!(place, Some(("plugins/TitleMenu.js".to_string(), 128)), "переглядач на рядку збігу");
     }
 
     /// Знімок трьох станів верхньої кнопки запуску: `TRANSLY_SHOTS=<тека> cargo test -p transly-app run_states_shot -- --ignored`.

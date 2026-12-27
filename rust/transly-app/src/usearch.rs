@@ -140,7 +140,7 @@ fn group_count(h: &UnifiedHits, s: Scope) -> usize {
     }
 }
 
-fn hl_bg() -> Color32 {
+pub(crate) fn hl_bg() -> Color32 {
     let a = accent();
     Color32::from_rgba_unmultiplied(a.r(), a.g(), a.b(), 84)
 }
@@ -246,6 +246,7 @@ struct Out {
     close: bool,
     open_row: Option<(usize, usize)>,
     open_file: Option<usize>,
+    code_view: Option<(String, usize)>,
     cmd: Option<u8>,
     copy: Option<String>,
     message: Option<String>,
@@ -730,7 +731,7 @@ impl App {
                 let st = if r.system { "системний" } else { status_label(r.status) };
                 (format!("{} › {} · {}", r.file_name, r.key, st), "Відкрити в редагуванні", selected)
             }
-            Some(Item::Code(i)) => (format!("{} · лише читання", code_place(&h.code[i])), "Копіювати з контекстом", selected),
+            Some(Item::Code(i)) => (format!("{} · лише читання", code_place(&h.code[i])), if h.code[i].line > 0 { "Відкрити в переглядачі" } else { "Копіювати з контекстом" }, selected),
             Some(Item::Term(_)) => ("Запис глосарія".into(), "Відкрити в глосарії", selected),
             Some(Item::Mem(i)) => (format!("Пам’ять перекладів · збіг {}%", h.memory[i].score), "Підставити в рядок", selected),
             Some(Item::File(i)) => (names.get(self.file_index_of(h, i)).cloned().unwrap_or_default(), "Відкрити файл", selected),
@@ -759,8 +760,14 @@ impl App {
             }
             Item::Code(i) => {
                 if let Some(c) = h.code.get(i) {
-                    out.copy = Some(format!("=== {}\n{}\n", code_place(c), c.context));
-                    out.message = Some(format!("Скопійовано: {}", code_place(c)));
+                    if c.line > 0 {
+                        // збіг у js: відкриваємо переглядач коду на цьому рядку
+                        out.code_view = Some((c.file.clone(), c.line));
+                        out.close = true;
+                    } else {
+                        out.copy = Some(format!("=== {}\n{}\n", code_place(c), c.context));
+                        out.message = Some(format!("Скопійовано: {}", code_place(c)));
+                    }
                 }
             }
             Item::Term(i) => {
@@ -1161,7 +1168,14 @@ impl App {
                     }
                 });
                 ui.add_space(12.0);
-                if wide_button(ui, "Копіювати з контекстом", true).clicked() {
+                if c.line > 0 {
+                    if wide_button(ui, "Відкрити в переглядачі коду", true).clicked() {
+                        out.code_view = Some((c.file.clone(), c.line));
+                        out.close = true;
+                    }
+                    ui.add_space(8.0);
+                }
+                if wide_button(ui, "Копіювати з контекстом", c.line == 0).clicked() {
                     out.copy = Some(format!("=== {}\n{}\n", code_place(c), c.context));
                     out.message = Some(format!("Скопійовано: {}", code_place(c)));
                 }
@@ -1213,7 +1227,7 @@ impl App {
     }
 
     /// Виконує дії, що їх замовило вікно, і повертає стан у `search_win` (чи закриває вікно).
-    fn search_finish(&mut self, ctx: &egui::Context, mut s: SearchUi, out: Out, hits: &UnifiedHits, repl_rows: &[state::ReplaceRow]) {
+    fn search_finish(&mut self, ctx: &egui::Context, mut s: SearchUi, mut out: Out, hits: &UnifiedHits, repl_rows: &[state::ReplaceRow]) {
         if let Some(sc) = out.scope {
             s.scope = sc;
             s.sel = 0;
@@ -1275,6 +1289,10 @@ impl App {
         if out.mark_system {
             self.message = self.st.mark_found_system(&hits.rows);
             s.pop = Pop::None;
+        }
+        if let Some((file, line)) = out.code_view.take() {
+            let q = s.q.trim().to_string();
+            self.open_code_view(&q, Some((file.as_str(), line)));
         }
         if let Some(f) = out.open_file {
             self.st.switch_file(f);

@@ -5807,6 +5807,24 @@ impl AppState {
         transly_platform::search_game_js(&self.roots, &dir.to_string_lossy(), needle, case_sensitive, 300)
     }
 
+    /// js-файли гри для переглядача коду (шляхи відносно теки `js`).
+    pub fn game_js_files(&self) -> Result<Vec<String>, String> {
+        let dir = self.data_target()?;
+        transly_platform::list_game_js(&self.roots, &dir.to_string_lossy())
+    }
+
+    /// Текст js-файлу гри (лише читання).
+    pub fn game_js_read(&self, rel: &str) -> Result<String, String> {
+        let dir = self.data_target()?;
+        transly_platform::read_game_js(&self.roots, &dir.to_string_lossy(), rel)
+    }
+
+    /// Усі збіги тексту в js гри (до 5000) для переглядача коду.
+    pub fn game_js_all_hits(&self, needle: &str, case_sensitive: bool) -> Result<transly_platform::JsSearch, String> {
+        let dir = self.data_target()?;
+        transly_platform::search_game_js(&self.roots, &dir.to_string_lossy(), needle, case_sensitive, 5000)
+    }
+
     fn data_target(&self) -> Result<PathBuf, String> {
         let dir = self.dir.as_ref().ok_or("Проєкт не відкрито")?;
         if let Some(d) = self.data_dir.borrow().as_ref().filter(|d| d.is_dir()) {

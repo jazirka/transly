@@ -4491,6 +4491,21 @@ impl App {
                     }
                     cx += 26.0;
                 }
+                // «</>»: де цей текст у коді гри (відкриває переглядач коду)
+                {
+                    let cr = Rect::from_center_size(pos2(cx + 10.0, hr.center().y), vec2(20.0, 20.0));
+                    let cresp = ui.interact(cr, ui.id().with("code-view-btn"), Sense::click());
+                    if cresp.hovered() {
+                        ui.painter().rect_filled(cr, CornerRadius::same(R2), GHOST_HOVER);
+                    }
+                    icons::paint(ui, Rect::from_center_size(cr.center(), vec2(12.0, 12.0)), "code", if cresp.hovered() { TEXT } else { MUTE });
+                    cresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Код гри: де цей текст у файлах js"));
+                    if cresp.on_hover_text("Код гри: де цей текст зустрічається у файлах js (лише читання)").clicked() {
+                        let q = self.st.source_of(f, r).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string();
+                        self.open_code_view(&q, None);
+                    }
+                    cx += 26.0;
+                }
                 let (x0, x1) = (cx + 4.0, hr.right() - rw - 18.0);
                 ui.painter().hline(x0..=x1.max(x0), hr.center().y, Stroke::new(1.0_f32, crate::theme::EDGE));
                 ui.painter().add(egui::Shape::convex_polygon(vec![pos2(x1, hr.center().y - 3.5), pos2(x1 + 7.0, hr.center().y), pos2(x1, hr.center().y + 3.5)], crate::theme::EDGE, Stroke::NONE));

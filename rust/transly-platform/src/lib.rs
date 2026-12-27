@@ -797,6 +797,40 @@ fn js_files(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Тека `js` гри: поруч із текою даних (див. `jump_paths`).
+fn game_js_dir(roots: &Roots, data_dir: &str) -> Result<PathBuf, String> {
+    let d = roots.check_read(data_dir)?;
+    let (list, _) = jump_paths(&d)?;
+    list.parent().map(Path::to_path_buf).ok_or_else(|| "Не знайдено теки js гри".to_string())
+}
+
+/// Усі js-файли гри (шляхи відносно теки `js`, за абеткою): для переглядача коду. Лише читання.
+pub fn list_game_js(roots: &Roots, data_dir: &str) -> Result<Vec<String>, String> {
+    let js = game_js_dir(roots, data_dir)?;
+    let mut files = Vec::new();
+    js_files(&js, 0, &mut files);
+    Ok(files.iter().filter_map(|f| f.strip_prefix(&js).ok()).map(|r| r.to_string_lossy().replace('\\', "/")).collect())
+}
+
+/// Текст одного js-файлу гри за шляхом відносно теки `js` (з `list_game_js`). Шлях не може виходити за теку `js`, файл має бути `.js`.
+pub fn read_game_js(roots: &Roots, data_dir: &str, rel: &str) -> Result<String, String> {
+    if rel.split(['/', '\\']).any(|p| p == ".." || p.is_empty()) || !rel.to_lowercase().ends_with(".js") {
+        return Err("Некоректний шлях до файлу".into());
+    }
+    let js = game_js_dir(roots, data_dir)?;
+    let path = js.join(rel);
+    let canon = path.canonicalize().map_err(|e| format!("Не вдалося відкрити {rel}: {e}"))?;
+    let base = js.canonicalize().map_err(|e| e.to_string())?;
+    if !canon.starts_with(&base) {
+        return Err("Файл поза текою js".into());
+    }
+    if canon.metadata().map(|m| m.len()).unwrap_or(0) > 8_000_000 {
+        return Err("Файл завеликий для перегляду".into());
+    }
+    let bytes = fs::read(&canon).map_err(|e| format!("Не вдалося прочитати {rel}: {e}"))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// Шукає текст у файлах `js` гри (плагіни й `plugins.js`): лише читання. Корисно, коли переклад не діє в грі, бо плагін перевіряє саме оригінальний текст.
 pub fn search_game_js(roots: &Roots, data_dir: &str, needle: &str, case_sensitive: bool, limit: usize) -> Result<JsSearch, String> {
     let needle = needle.trim();
@@ -1370,6 +1404,30 @@ mod tests {
         assert!(r.truncated && r.hits.len() == 1, "обрізано за ліміт");
         assert!(search_game_js(&roots, &data, "x", true, 5).is_err(), "замало символів");
         assert_eq!(fs::read_to_string(game.join("js").join("plugins").join("Title.js")).unwrap().lines().count(), 3, "файли не змінено");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn game_js_files_are_listed_and_read_only_inside_the_js_folder() {
+        let base = std::env::temp_dir().join(format!("transly-jsview-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let game = base.join("game");
+        fs::create_dir_all(game.join("data")).unwrap();
+        fs::create_dir_all(game.join("js").join("plugins")).unwrap();
+        fs::write(game.join("data").join("System.json"), "{}").unwrap();
+        fs::write(game.join("js").join("plugins.js"), "var $plugins =\n[\n];\n").unwrap();
+        fs::write(game.join("js").join("plugins").join("Title.js"), "var a = 1;\nif (name === 'Options') {}\n").unwrap();
+        fs::write(game.join("js").join("plugins").join("notes.txt"), "Options").unwrap();
+        fs::write(game.join("secret.js"), "outside").unwrap();
+        let roots = Roots::default();
+        roots.allow(&game);
+        let data = game.join("data").to_string_lossy().to_string();
+        assert_eq!(list_game_js(&roots, &data).unwrap(), vec!["plugins/Title.js".to_string(), "plugins.js".to_string()]);
+        assert!(read_game_js(&roots, &data, "plugins/Title.js").unwrap().contains("name === 'Options'"));
+        for bad in ["../secret.js", "plugins/../../secret.js", "plugins/notes.txt", "", "/etc/passwd.js", "plugins//Title.js"] {
+            assert!(read_game_js(&roots, &data, bad).is_err(), "{bad} має відхилятись");
+        }
+        assert_eq!(fs::read_to_string(game.join("js").join("plugins").join("Title.js")).unwrap().lines().count(), 2, "файли не змінено");
         let _ = fs::remove_dir_all(&base);
     }
 

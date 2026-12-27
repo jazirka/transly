@@ -87,6 +87,26 @@ fn shown_slice(line: &str, needle: &str, case: bool) -> (String, usize) {
     (s, from)
 }
 
+/// Текст для копіювання: збіг і по три рядки навколо з номерами. Довгі (мінімізовані) рядки обрізаються: рядок збігу — фрагментом навколо
+/// збігу, решта — початком, щоб у буфер не потрапляли сотні кілобайтів коду бібліотек.
+pub(crate) fn copy_context(file: &str, lines: &[String], line: usize, needle: &str, case: bool) -> String {
+    const OTHER: usize = 220;
+    let from = line.saturating_sub(4);
+    let body: String = (from..(line + 3).min(lines.len()))
+        .map(|i| {
+            let text = if i + 1 == line {
+                shown_slice(&lines[i], needle, case).0
+            } else if lines[i].chars().count() > OTHER {
+                format!("{}…", lines[i].chars().take(OTHER).collect::<String>())
+            } else {
+                lines[i].clone()
+            };
+            format!("{:>6} {} {}\n", i + 1, if i + 1 == line { "▶" } else { " " }, text)
+        })
+        .collect();
+    format!("=== {file}:{line}\n{body}")
+}
+
 impl App {
     /// Відкриває переглядач. `q` — що шукати (перший рядок оригіналу поточного рядка чи введене), `at` — файл і рядок, до яких одразу перейти.
     pub(crate) fn open_code_view(&mut self, q: &str, at: Option<(&str, usize)>) {
@@ -434,9 +454,7 @@ impl App {
             ui.painter().galley(pos2(kr.left() + 12.0, kr.center().y - kg.size().y / 2.0), kg, TEXT);
             if kresp.clicked() {
                 if let Some(l) = cur_line {
-                    let from = l.saturating_sub(4);
-                    let body: String = (from..(l + 3).min(w.lines.len())).map(|i| format!("{:>6} {} {}\n", i + 1, if i + 1 == l { "▶" } else { " " }, w.lines[i])).collect();
-                    copy = Some(format!("=== {}:{l}\n{body}", w.files[w.file.unwrap_or(0)]));
+                    copy = Some(copy_context(&w.files[w.file.unwrap_or(0)], &w.lines, l, w.q.trim(), w.case));
                 }
             }
             let pg = ui.painter().layout_no_wrap(if w.status.is_empty() { place } else { w.status.clone() }, mp(12.0), MUTE);
@@ -463,5 +481,21 @@ impl App {
         if !close {
             self.code_win = Some(w);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copying_a_match_in_a_minified_file_keeps_lines_short() {
+        let long = |tag: &str| format!("{}{}{}", "a;".repeat(500), tag, "b;".repeat(500));
+        let lines: Vec<String> = vec!["var x = 1;".into(), long("one"), long("two"), long("Options"), long("four"), "end".into()];
+        let t = copy_context("libs/fpsmeter.js", &lines, 4, "Options", false);
+        assert!(t.starts_with("=== libs/fpsmeter.js:4\n"));
+        assert!(t.contains("     4 ▶ ") && t.contains("Options"), "рядок збігу лишається з самим збігом: {t}");
+        assert!(t.lines().all(|l| l.chars().count() < 360), "жоден рядок не завдовжки в кілобайти");
+        assert!(t.contains("     1   var x = 1;") && t.contains("     6   end"), "короткі рядки цілі");
     }
 }

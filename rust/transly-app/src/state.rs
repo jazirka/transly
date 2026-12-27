@@ -5833,6 +5833,11 @@ impl AppState {
         self.build_job.is_some()
     }
 
+    /// Поточна збірка потрібна для запуску гри (а не лише для запису перекладу у файл чи теку).
+    pub fn build_is_for_run(&self) -> bool {
+        self.build_job.as_ref().is_some_and(|j| !matches!(j.then, AfterBuild::Nothing))
+    }
+
     /// Скільки секунд іде поточна збірка (для кнопки «Збираю… N с»).
     pub fn build_seconds(&self) -> Option<u64> {
         self.build_job.as_ref().and(self.build_started).map(|t| t.elapsed().as_secs())

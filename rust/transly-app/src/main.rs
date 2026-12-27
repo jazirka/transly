@@ -522,7 +522,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 0, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -696,30 +696,34 @@ fn stop_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
     resp.on_hover_text(tip)
 }
 
-fn run_split(ui: &mut egui::Ui, name: &str, state: RunState) -> (bool, egui::Response) {
-    let label = match state {
-        RunState::Idle => name.to_string(),
-        RunState::Building(s) => format!("Збираю… {s} с"),
-        RunState::Game => "Перезапустити".to_string(),
-    };
-    let g = ui.painter().layout_no_wrap(label, FontId::proportional(crate::theme::snap(13.0)), TEXT);
-    let (w_main, w_caret) = (8.0 + 16.0 + 7.0 + g.size().x + 10.0, 26.0);
+/// Яка з двох кнопок верхньої панелі: запуск гри чи збірка. Обидві без підписів (підказка в наведенні).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RunKind {
+    Run,
+    Build,
+}
+
+fn run_split(ui: &mut egui::Ui, kind: RunKind, state: RunState) -> (bool, egui::Response) {
+    let (w_main, w_caret) = (8.0 + 16.0 + 8.0, 26.0);
     let (rect, _) = ui.allocate_exact_size(vec2(w_main + w_caret, 28.0), Sense::hover());
     let enabled = ui.is_enabled();
     let main_r = Rect::from_min_size(rect.min, vec2(w_main, rect.height()));
     let caret_r = Rect::from_min_max(pos2(main_r.right(), rect.top()), rect.max);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let main_sense = if state == RunState::Idle || state == RunState::Game { sense } else { Sense::hover() };
-    let main = ui.interact(main_r, ui.id().with("run-split-main"), main_sense);
-    let caret = ui.interact(caret_r, ui.id().with("run-split-caret"), sense);
-    let main_name = match state {
-        RunState::Idle => "Запустити (виконати вибране зліва)",
-        RunState::Building(_) => "Збірка йде",
-        RunState::Game => "Перезапустити гру",
+    let main_sense = if matches!(state, RunState::Building(_)) { Sense::hover() } else { sense };
+    let main = ui.interact(main_r, ui.id().with(("run-split-main", kind == RunKind::Build)), main_sense);
+    let caret = ui.interact(caret_r, ui.id().with(("run-split-caret", kind == RunKind::Build)), sense);
+    let main_name = match (kind, state) {
+        (RunKind::Run, RunState::Idle) => "Запустити (виконати вибране зліва)",
+        (RunKind::Run, RunState::Building(_)) => "Збірка перед запуском йде",
+        (RunKind::Run, RunState::Game) => "Перезапустити гру",
+        (RunKind::Build, RunState::Building(_)) => "Збірка йде",
+        (RunKind::Build, _) => "Зібрати переклад (ZIP, папка або запис у файли гри)",
     };
+    let caret_name = if kind == RunKind::Run { "Запуск: що запускати, персонаж" } else { "Збірка (файл)" };
     main.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled && !matches!(state, RunState::Building(_)), main_name));
-    caret.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, name));
-    // як сусідні елементи панелі: у спокої без фону й швів; при наведенні на кнопку з'являється м'яка заливка, а частина під вказівником трохи яскравіша
+    caret.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, caret_name));
+    // як сусідні елементи панелі: у спокої без фону й швів; при наведенні на кнопку з'являється м'яка заливка
     let whole = main.hovered() || caret.hovered();
     if whole && enabled {
         ui.painter().rect_filled(rect, CornerRadius::same(8), over_ground_at(rect.center(), 0.07));
@@ -728,23 +732,26 @@ fn run_split(ui: &mut egui::Ui, name: &str, state: RunState) -> (bool, egui::Res
         ui.painter().rect_filled(part, radius, over_ground_at(part.center(), 0.07));
         ui.painter().vline(caret_r.left(), rect.top() + 7.0..=rect.bottom() - 7.0, Stroke::new(1.0_f32, LINE));
     }
-    let icon_r = Rect::from_center_size(pos2(main_r.left() + 8.0 + 8.0, main_r.center().y), vec2(16.0, 16.0));
-    match state {
-        RunState::Idle => icons::paint(ui, icon_r, "play", if enabled { OK } else { DIM }),
-        RunState::Building(_) => {
+    let icon_r = Rect::from_center_size(main_r.center(), vec2(16.0, 16.0));
+    match (kind, state) {
+        (_, RunState::Building(_)) => {
             egui::Spinner::new().size(14.0).color(accent_text()).paint_at(ui, icon_r.shrink(1.0));
             ui.ctx().request_repaint();
         }
-        RunState::Game => icons::paint(ui, icon_r, "refresh", if enabled { OK } else { DIM }),
+        (RunKind::Run, RunState::Idle) => icons::paint(ui, icon_r, "play", if enabled { OK } else { DIM }),
+        (RunKind::Run, RunState::Game) => icons::paint(ui, icon_r, "refresh", if enabled { OK } else { DIM }),
+        (RunKind::Build, _) => icons::paint(ui, icon_r, "build", if enabled { TEXT } else { DIM }),
     }
-    ui.painter().galley(pos2(main_r.left() + 8.0 + 16.0 + 7.0, main_r.center().y - g.size().y / 2.0), g, if enabled { TEXT } else { DIM });
     icons::paint(ui, Rect::from_center_size(caret_r.center(), vec2(10.0, 10.0)), "caret", MUTE);
-    let main = main.on_hover_text(match state {
-        RunState::Idle => "Запустити вибране: збірку чи гру з поточного рядка",
-        RunState::Building(_) => "Збірка йде. Червона ■ поруч її зупиняє",
-        RunState::Game => "Закрити гру й запустити знову з новою збіркою (так само, як запускали вперше)",
+    let main = main.on_hover_text(match (kind, state) {
+        (RunKind::Run, RunState::Idle) => "Запустити гру: з початку чи зі сцени поточного рядка (що саме — у стрілці поруч)",
+        (RunKind::Run, RunState::Building(_)) => "Йде збірка перед запуском. Червона ■ поруч її зупиняє",
+        (RunKind::Run, RunState::Game) => "Закрити гру й запустити знову з новою збіркою (так само, як запускали вперше)",
+        (RunKind::Build, RunState::Building(_)) => "Збірка йде. Червона ■ поруч її зупиняє",
+        (RunKind::Build, _) => "Зібрати переклад: ZIP, папка або запис у файли гри (налаштування у вікні, що відкриється)",
     });
-    let caret = caret.on_hover_text("Що запускати, персонаж, налаштування збірки").with_new_rect(rect);
+    let caret = caret.on_hover_text(if kind == RunKind::Run { "Що запускати, персонаж" } else { "Стан останньої збірки, налаштування збірки" }).with_new_rect(rect);
+    let _ = main.clicked();
     (main.clicked(), caret)
 }
 
@@ -1176,8 +1183,8 @@ impl App {
         }
     }
 
-    /// Меню конфігурацій запуску (`#cfgpop`): стан останньої збірки, три конфігурації з ▶ і «Налаштувати збірку…».
-    fn cfg_menu(&mut self, ui: &mut egui::Ui) {
+    /// Меню кнопки «Збірка» (`#cfgpop`): стан останньої збірки й «Налаштувати збірку…».
+    fn build_menu(&mut self, ui: &mut egui::Ui) {
         use state::BuildStatus;
         inbox_head(ui, "Остання збірка");
         let status = self.st.build_status();
@@ -1234,17 +1241,27 @@ impl App {
             }
         }
         menu_sep(ui);
-        let items = [("Збірка (файл)", "ZIP, папка або запис у файли гри", "file"), ("Збірка (гра)", "Записати переклад із чернетками й запустити гру для тестування", "game"), ("Поточна сцена", "Гра починається там, де цей текст видно: зі сцени, з меню предметів чи навичок або з бою", "flag")];
+        menu_sep(ui);
+        if inbox_item(ui, None, "Налаштувати збірку…", "").clicked() {
+            self.build_win = Some(self.st.build_defaults());
+            ui.memory_mut(|m| m.close_popup());
+        }
+    }
+
+    /// Меню кнопки «Запустити» (`#runpop`): що запускати (гра з початку чи поточна сцена) і за якого персонажа.
+    fn run_menu(&mut self, ui: &mut egui::Ui) {
+        let items = [("Запустити гру", "Записати переклад із чернетками й запустити гру для тестування", "game"), ("Поточна сцена", "Гра починається там, де цей текст видно: зі сцени, з меню предметів чи навичок або з бою", "flag")];
         let mut run = None;
         for (i, (name, sub, ic)) in items.iter().enumerate() {
-            let (pick, go) = cfg_row(ui, ic, name, sub, self.run_cfg == i);
+            let idx = i + 1;
+            let (pick, go) = cfg_row(ui, ic, name, sub, self.run_cfg == idx);
             if pick {
-                self.run_cfg = i;
+                self.run_cfg = idx;
                 ui.memory_mut(|m| m.close_popup());
             }
             if go {
-                self.run_cfg = i;
-                run = Some(i);
+                self.run_cfg = idx;
+                run = Some(idx);
                 ui.memory_mut(|m| m.close_popup());
             }
         }
@@ -1261,11 +1278,6 @@ impl App {
             if open {
                 self.hero_menu(ui, &actors);
             }
-        }
-        menu_sep(ui);
-        if inbox_item(ui, None, "Налаштувати збірку…", "").clicked() {
-            self.build_win = Some(self.st.build_defaults());
-            ui.memory_mut(|m| m.close_popup());
         }
         if run.is_some() {
             self.run_selected();
@@ -2098,9 +2110,18 @@ impl App {
                     }
                     pop_right(ui, &bell, "inboxpop", 340.0, |ui| self.inbox_menu(ui));
                     ui.add_enabled_ui(can, |ui| {
-                        let name = ["Збірка (файл)", "Збірка (гра)", "Поточна сцена"][self.run_cfg];
-                        let rs = if self.st.building() { RunState::Building(self.st.build_seconds().unwrap_or(0)) } else if self.st.game_running() { RunState::Game } else { RunState::Idle };
-                        let (go, menu) = run_split(ui, name, rs);
+                        // справа наліво: збірка, запуск, ■ (запуск і збірка — дві окремі кнопки без підписів)
+                        let secs = self.st.build_seconds().unwrap_or(0);
+                        let for_run = self.st.build_is_for_run();
+                        let building = self.st.building();
+                        let bs = if building && !for_run { RunState::Building(secs) } else { RunState::Idle };
+                        let rs = if building && for_run { RunState::Building(secs) } else if self.st.game_running() { RunState::Game } else { RunState::Idle };
+                        let (build_go, build_caret) = run_split(ui, RunKind::Build, bs);
+                        if build_go {
+                            self.build_win = Some(self.st.build_defaults());
+                        }
+                        pop_left_keep(ui, &build_caret, "cfgpop", 290.0, |ui| self.build_menu(ui));
+                        let (go, menu) = run_split(ui, RunKind::Run, rs);
                         if go {
                             match rs {
                                 RunState::Idle => self.run_selected(),
@@ -2111,13 +2132,10 @@ impl App {
                                 RunState::Building(_) => {}
                             }
                         }
-                        if rs != RunState::Idle {
-                            let building = matches!(rs, RunState::Building(_));
-                            if stop_button(ui, if building { "Зупинити збірку: у гру нічого не запишеться" } else { "Закрити гру негайно (без збереження в самій грі)" }).clicked() {
-                                self.message = if building { self.st.cancel_build() } else { self.st.close_game() };
-                            }
+                        pop_left_keep(ui, &menu, "runpop", 290.0, |ui| self.run_menu(ui));
+                        if (rs != RunState::Idle || bs != RunState::Idle) && stop_button(ui, if building { "Зупинити збірку: у гру нічого не запишеться" } else { "Закрити гру негайно (без збереження в самій грі)" }).clicked() {
+                            self.message = if building { self.st.cancel_build() } else { self.st.close_game() };
                         }
-                        pop_left_keep(ui, &menu, "cfgpop", 290.0, |ui| self.cfg_menu(ui));
                     });
                     if can {
                         let p = self.st.progress();
@@ -2723,17 +2741,13 @@ impl App {
 
     /// Кнопка «Запуск»: те, що обрано в списку конфігурацій (як у старому застосунку).
     fn run_selected(&mut self) {
-        if self.run_cfg == 0 {
-            self.build_win = Some(self.st.build_defaults());
-            return;
-        }
         if self.st.game_exe().is_none() {
             if let Some(p) = rfd::FileDialog::new().set_title("Оберіть програму гри (Game.exe)").add_filter("Програма", &["exe"]).pick_file() {
                 self.st.set_game_exe(&p);
             }
         }
         self.flush_draft();
-        self.message = if self.run_cfg == 1 {
+        self.message = if self.run_cfg != 2 {
             self.st.play_game().unwrap_or_else(|e| e)
         } else {
             match self.st.file.zip(self.st.row) {
@@ -9286,9 +9300,9 @@ mod ui_tests {
         h.run();
         h.run();
         assert!(h.state().st.play_hero().is_none());
-        // запуск і збірка — одна кнопка угорі: стрілка розкриває список, у ньому «Персонаж» розкриває героїв бази
+        // запуск і збірка — дві кнопки угорі: стрілка розкриває список, у ньому «Персонаж» розкриває героїв бази
         h.get_by_label("Запустити (виконати вибране зліва)");
-        h.get_by_label("Збірка (файл)").click();
+        h.get_by_label("Запуск: що запускати, персонаж").click();
         h.run();
         h.run();
         h.get_by_label("Персонаж: Як у грі").click();
@@ -9298,7 +9312,7 @@ mod ui_tests {
         h.run();
         assert_eq!(h.state().st.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: true }));
         // вибір героя закриває список; відкриваємо знову: список героїв лишається розкритим
-        h.get_by_label("Збірка (файл)").click();
+        h.get_by_label("Запуск: що запускати, персонаж").click();
         h.run();
         h.run();
         h.get_by_label("З групою").click();
@@ -11867,6 +11881,34 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Запуск гри й збірка — дві окремі кнопки без підписів: збірка відкриває вікно збірки, а стрілка запуску дає вибір «що запускати».
+    #[test]
+    fn run_and_build_are_two_separate_buttons() {
+        let data = game("runbuild");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run_steps(3);
+        h.get_by_label("Запустити (виконати вибране зліва)");
+        h.get_by_label("Зібрати переклад (ZIP, папка або запис у файли гри)");
+        // стрілка збірки: стан збірки й налаштування, без вибору персонажа та сцени
+        h.get_by_label("Збірка (файл)").click();
+        h.run_steps(3);
+        assert!(h.query_by_label("Налаштувати збірку…").is_some());
+        assert!(h.query_all_by_label_contains("Поточна сцена").count() == 0, "вибір сцени живе в меню запуску");
+        h.get_by_label("Налаштувати збірку…").click();
+        h.run_steps(3);
+        assert!(h.state().build_win.is_some(), "збірка відкрила вікно налаштувань");
+        h.state_mut().build_win = None;
+        h.run_steps(2);
+        // стрілка запуску: що запускати
+        h.get_by_label("Запуск: що запускати, персонаж").click();
+        h.run_steps(3);
+        assert!(h.query_all_by_label_contains("Поточна сцена").count() > 0);
+        assert!(h.query_by_label("Налаштувати збірку…").is_none(), "налаштування збірки живуть у меню збірки");
+    }
+
     /// Знімок трьох станів верхньої кнопки запуску: `TRANSLY_SHOTS=<тека> cargo test -p transly-app run_states_shot -- --ignored`.
     #[test]
     #[ignore]
@@ -11881,7 +11923,8 @@ mod ui_tests {
                         if st != RunState::Idle {
                             stop_button(ui, "Зупинити");
                         }
-                        run_split(ui, "Збірка (файл)", st);
+                        run_split(ui, RunKind::Run, st);
+                        run_split(ui, RunKind::Build, if matches!(st, RunState::Building(_)) { st } else { RunState::Idle });
                     });
                 });
             });

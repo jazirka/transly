@@ -171,6 +171,11 @@ pub(crate) fn scroll_fade<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, ui: &
     scroll_grip(out, ui, None)
 }
 
+/// Те саме, але зі станом активного елемента: `active` — його верх і низ у координатах вмісту (відносно початку прокручуваної області).
+pub(crate) fn scroll_fade_at<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, ui: &egui::Ui, active: Option<(f32, f32)>) -> bool {
+    scroll_grip(out, ui, active)
+}
+
 /// Бігунок смуги гортання з трьома рисками-«ручкою» (скляний бігунок). Коли відомий активний елемент (відрізок `lo..hi` у координатах вмісту),
 /// риски розходяться тим далі одна від одної, чим далі видима частина від нього (до трьох екранів), а коли він на екрані — зібрані докупи.
 pub(crate) fn scroll_grip<R>(out: &egui::scroll_area::ScrollAreaOutput<R>, ui: &egui::Ui, active: Option<(f32, f32)>) -> bool {
@@ -1325,8 +1330,10 @@ impl App {
         }
         self.files_sel.retain(|i| *i < names.len());
         let mut active_seen: Option<bool> = None;
+        let mut active_y: Option<(f32, f32)> = None;
         let want_locate = self.locate == Some(2);
         let fade_out = egui::ScrollArea::vertical().id_salt("treescroll").auto_shrink([false; 2]).show(ui, |ui| {
+            let origin = ui.min_rect().top();
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(12.0);
             for (title, k) in folders {
@@ -1369,6 +1376,7 @@ impl App {
                     let (rect, resp) = ui.allocate_exact_size(vec2(w + 2.0 * inset, 24.0), sense_if_whole(ui, probe));
                     if self.st.file == Some(i) {
                         active_seen = Some(ui.clip_rect().contains_rect(rect));
+                        active_y = Some((rect.top() - origin, rect.bottom() - origin));
                         if want_locate {
                             scroll_to_grips(ui, rect);
                         }
@@ -1566,7 +1574,7 @@ impl App {
                 }
             }
         });
-        let bar_dbl = scroll_fade(&fade_out, ui, BG);
+        let bar_dbl = scroll_fade_at(&fade_out, ui, active_y);
         self.locate_list(ui, bar_dbl, active_seen, 2, "Повернутися до активного файлу");
     }
 
@@ -2483,7 +2491,9 @@ impl App {
         let approved = v.lines.iter().filter(|x| x.status == RowStatus::Approved).count();
         // подвійний клік по смузі прокручування сцени ставить поточну репліку точно посередині
         let want_locate = self.locate == Some(5);
+        let mut active_y: Option<(f32, f32)> = None;
         let fade_out = egui::ScrollArea::vertical().id_salt("scenescroll").auto_shrink([false; 2]).show(ui, |ui| {
+            let origin = ui.min_rect().top();
             egui::Frame::new().inner_margin(egui::Margin { left: side, right: side, top: 16, bottom: 28 }).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (hd, _) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::hover());
@@ -2584,6 +2594,9 @@ impl App {
                     let full = ui.available_rect_before_wrap();
                     let inner = Rect::from_min_max(pos2(full.left() + indent, full.top()), full.right_bottom());
                     let card = ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| self.scene_card(ui, f, line, many)).inner;
+                    if line.current {
+                        active_y = Some((card.top() - origin, card.bottom() - origin));
+                    }
                     if line.current && want_locate {
                         scroll_to_grips(ui, card);
                     }
@@ -2592,7 +2605,7 @@ impl App {
                 }
             });
         });
-        let bar_dbl = scroll_fade(&fade_out, ui, BG);
+        let bar_dbl = scroll_fade_at(&fade_out, ui, active_y);
         self.locate_list(ui, bar_dbl, None, 5, "Повернутися до поточної репліки");
     }
 
@@ -3552,8 +3565,10 @@ impl App {
         ui.painter().text(pos2(hr.left() + 8.0, hr.top() + 8.0 + 8.4), Align2::LEFT_CENTER, sum, ip(12.5), MUTE);
         ui.painter().hline(hr.x_range(), hr.bottom() - 0.5, Stroke::new(1.0_f32, LINE));
         let mut active_seen: Option<bool> = None;
+        let mut active_y: Option<(f32, f32)> = None;
         let want_locate = self.locate == Some(3);
         let fade_out = egui::ScrollArea::vertical().id_salt("scenelist").auto_shrink([false; 2]).show(ui, |ui| {
+            let origin = ui.min_rect().top();
             ui.spacing_mut().item_spacing.y = 0.0;
             ui.add_space(6.0);
             for (title, first, n) in list {
@@ -3561,6 +3576,7 @@ impl App {
                 let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), sense_if_whole(ui, probe));
                 if cur.as_deref() == Some(title.as_str()) {
                     active_seen = Some(ui.clip_rect().contains_rect(rect));
+                    active_y = Some((rect.top() - origin, rect.bottom() - origin));
                     if want_locate {
                         scroll_to_grips(ui, rect);
                     }
@@ -3609,7 +3625,7 @@ impl App {
                 }
             }
         });
-        let bar_dbl = scroll_fade(&fade_out, ui, BG);
+        let bar_dbl = scroll_fade_at(&fade_out, ui, active_y);
         self.locate_list(ui, bar_dbl, active_seen, 3, "Повернутися до активної сцени");
     }
 

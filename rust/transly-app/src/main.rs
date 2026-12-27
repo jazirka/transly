@@ -7619,6 +7619,36 @@ mod ui_tests {
         h.render().unwrap().save(dir.join("u2-replace.png")).unwrap();
     }
 
+    /// Знімок довгого списку пошуку: вибраний рядок далеко внизу, список прокручено вгору: риски бігунка розходяться (`TRANSLY_SHOTS=<тека> cargo test -p transly-app usearch_scroll_shot -- --ignored`).
+    #[test]
+    #[ignore]
+    fn usearch_scroll_shot() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-uscroll-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let items: Vec<String> = (1..=120).map(|i| format!(r#"{{"id":{i},"name":"Item {i}","description":"Take thing number {i} with you","note":""}}"#)).collect();
+        std::fs::write(data.join("Items.json"), format!("[null,{}]", items.join(","))).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.search_win = Some(usearch::SearchUi::with_scope("take", usearch::Scope::Rows));
+        let mut h = harness(app);
+        h.run_steps(3);
+        for _ in 0..70 {
+            press(&mut h, egui::Modifiers::NONE, egui::Key::ArrowDown);
+            h.run_steps(1);
+        }
+        h.run_steps(3);
+        h.render().unwrap().save(dir.join("us-scroll-sel.png")).unwrap();
+        // прокручуємо колесом нагору: вибраний рядок далеко
+        h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, 6000.0), modifiers: egui::Modifiers::NONE });
+        h.input_mut().events.push(egui::Event::PointerMoved(egui::pos2(500.0, 300.0)));
+        h.run_steps(6);
+        h.render().unwrap().save(dir.join("us-scroll-far.png")).unwrap();
+    }
+
     /// Знімок редагування з вивченими нитками й сторожем: `TRANSLY_SHOTS=<тека> cargo test -p transly-app threads_shot -- --ignored`.
     #[test]
     #[ignore]

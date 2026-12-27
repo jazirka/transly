@@ -810,7 +810,9 @@ impl App {
             ui.vertical_centered(|ui| ui.label(RichText::new(msg).color(MUTE)));
             return;
         }
-        egui::ScrollArea::vertical().id_salt("usearch-list").auto_shrink([false, false]).show_viewport(ui, |ui, vp| {
+        // вибраний рядок у координатах вмісту: від нього риски бігунка розходяться, а подвійний клік по смузі повертає до нього
+        let sel_range = sel_item.and_then(|si| lines.iter().position(|l| matches!(l, Line::Item(i) if *i == si))).map(|li| (ys[li], ys[li] + ROW_H));
+        let area = egui::ScrollArea::vertical().id_salt("usearch-list").auto_shrink([false, false]).show_viewport(ui, |ui, vp| {
             ui.set_height(total);
             let left = ui.min_rect().left();
             let width = ui.available_width();
@@ -873,6 +875,10 @@ impl App {
                 }
             }
         });
+        if crate::layout::scroll_fade_at(&area, ui, sel_range) {
+            s.scroll_to_sel = true;
+            ui.ctx().request_repaint();
+        }
     }
 
     fn search_item_label(&self, it: Item, h: &UnifiedHits, cmds: &[usize], names: &[String]) -> String {

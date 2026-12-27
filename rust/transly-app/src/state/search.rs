@@ -450,6 +450,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// Збіг у мінімізованому файлі (одна довга лінія, потрібний текст двічі) дає один результат, а не кілька однакових.
+    #[test]
+    fn a_minified_js_line_is_one_code_hit_even_when_the_text_repeats() {
+        let base = std::env::temp_dir().join(format!("transly-usearch-min-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = game(&base);
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let js = data.parent().unwrap().join("js");
+        std::fs::create_dir_all(js.join("libs")).unwrap();
+        std::fs::write(js.join("plugins.js"), "var $plugins =\n[\n];\n").unwrap();
+        std::fs::write(js.join("libs").join("fpsmeter.js"), "a;\nb;\nvar x=\"Options\";function f(){return \"Options\"}\nc;\n").unwrap();
+        let mut s = AppState::default();
+        s.open_game(&data).unwrap();
+        let h = s.search_unified(&SearchQuery { text: "Options".into(), ..Default::default() }, true);
+        let places: Vec<String> = h.code.iter().map(|c| format!("{}:{}", c.file, c.line)).collect();
+        assert_eq!(places.iter().filter(|p| p.as_str() == "libs/fpsmeter.js:3").count(), 1, "{places:?}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn searches_can_be_saved_once() {
         let base = std::env::temp_dir().join(format!("transly-usearch-save-{}", std::process::id()));

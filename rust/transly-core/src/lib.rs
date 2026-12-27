@@ -34,6 +34,7 @@ pub mod compose;
 pub mod ingest;
 pub mod journal;
 pub mod keys;
+pub mod locate;
 pub mod links;
 pub mod manifest;
 pub mod js;

@@ -11943,30 +11943,39 @@ mod ui_tests {
         (game, data)
     }
 
-    /// Переглядач коду гри: відкривається з пошуком по оригіналу, показує збіги, ходить між ними, нічого не пише у файли гри і закривається Esc.
+    /// Переглядач коду гри відкривається точно на рядку файлу гри, де лежить значення поточного рядка; далі Enter веде по збігах у js.
+    /// Нічого не пишеться у файли гри; Esc закриває.
     #[test]
-    fn the_code_viewer_shows_matches_walks_between_them_and_is_read_only() {
+    fn the_code_viewer_opens_on_the_exact_line_of_the_row_then_walks_the_js_matches() {
         let (game, data) = options_plugin_game("codeview");
         let file = game.join("js").join("plugins").join("TitleMenu.js");
         let before = std::fs::read_to_string(&file).unwrap();
+        let items_before = std::fs::read_to_string(data.join("Items.json")).unwrap();
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
         app.st.file = Some(app.st.file_names().iter().position(|n| n == "Items.json").unwrap());
         app.st.row = Some(0);
+        let items_view = app.st.game_data_view("Items.json").unwrap();
+        let name_line = items_view.lines().position(|l| l.contains("\"name\": \"Options\"")).unwrap() + 1;
         app.open_code_view_for_row();
         let w = app.code_win.as_ref().expect("вікно відкрито");
-        assert_eq!(w.hits_len(), 2, "два збіги в TitleMenu.js");
-        assert_eq!(w.cur_place(), Some(("plugins/TitleMenu.js".to_string(), 128)), "перехід до першого збігу");
+        assert_eq!(w.hits_len(), 3, "місце рядка + два збіги в TitleMenu.js");
+        assert_eq!(w.cur_place(), Some(("Items.json".to_string(), name_line)), "спершу — точний рядок у файлі гри");
         let mut h = harness(app);
         h.run_steps(4);
         h.get_by_label("Пошук у коді гри");
         h.get_by_label("Закрити переглядач коду");
         press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
         h.run_steps(3);
-        assert_eq!(h.state().code_win.as_ref().unwrap().cur_place(), Some(("plugins/TitleMenu.js".to_string(), 201)), "Enter — наступний збіг");
+        assert_eq!(h.state().code_win.as_ref().unwrap().cur_place(), Some(("plugins/TitleMenu.js".to_string(), 128)), "Enter — перший збіг у js");
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
+        h.run_steps(3);
+        assert_eq!(h.state().code_win.as_ref().unwrap().cur_place().map(|p| p.1), Some(201));
         press(&mut h, egui::Modifiers::SHIFT, egui::Key::Enter);
         h.run_steps(3);
-        assert_eq!(h.state().code_win.as_ref().unwrap().cur_place().map(|p| p.1), Some(128), "Shift+Enter — попередній");
+        press(&mut h, egui::Modifiers::SHIFT, egui::Key::Enter);
+        h.run_steps(3);
+        assert_eq!(h.state().code_win.as_ref().unwrap().cur_place(), Some(("Items.json".to_string(), name_line)), "Shift+Enter повертає до рядка");
         h.run_steps(30);
         if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&dir).unwrap();
@@ -11975,12 +11984,13 @@ mod ui_tests {
         press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
         h.run_steps(3);
         assert!(h.state().code_win.is_none(), "Esc закрив вікно");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), before, "файли гри не змінено");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before, "js гри не змінено");
+        assert_eq!(std::fs::read_to_string(data.join("Items.json")).unwrap(), items_before, "дані гри не змінено");
     }
 
-    /// З рядка редагування є вхід «</>»; зі вікна пошуку збіг у js відкриває переглядач на потрібному рядку.
+    /// Вхід «</>» у редакторі, кнопка «Показати в коді гри» у пошуку й збіг у js: у перших двох — точний рядок файлу гри, у третьому — рядок js.
     #[test]
-    fn the_code_viewer_opens_from_the_editor_and_from_a_search_hit() {
+    fn the_code_viewer_opens_from_the_editor_from_search_rows_and_from_a_js_hit() {
         let (_game, data) = options_plugin_game("codeview2");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
@@ -11992,16 +12002,25 @@ mod ui_tests {
         h.run_steps(4);
         h.get_by_label("Код гри: де цей текст у файлах js").click();
         h.run_steps(3);
-        assert_eq!(h.state().code_win.as_ref().map(|w| w.query()), Some("Options".to_string()), "у полі оригінал рядка");
+        let place = h.state().code_win.as_ref().and_then(|w| w.cur_place());
+        assert_eq!(place.as_ref().map(|p| p.0.as_str()), Some("Items.json"), "значок </> веде до файлу даних гри");
+        assert_eq!(h.state().code_win.as_ref().map(|w| w.query()), Some("Options".to_string()));
+        h.state_mut().code_win = None;
+        h.run_steps(2);
+        h.state_mut().search_win = Some(usearch::SearchUi::with_scope("Options", usearch::Scope::Rows));
+        h.run_steps(4);
+        h.get_by_label("Показати в коді гри").click();
+        h.run_steps(4);
+        assert!(h.state().search_win.is_none(), "пошук закрився");
+        assert_eq!(h.state().code_win.as_ref().and_then(|w| w.cur_place()).map(|p| p.0), Some("Items.json".to_string()));
         h.state_mut().code_win = None;
         h.run_steps(2);
         h.state_mut().search_win = Some(usearch::SearchUi::with_scope("Options", usearch::Scope::Code));
         h.run_steps(4);
         press(&mut h, egui::Modifiers::NONE, egui::Key::Enter);
         h.run_steps(4);
-        assert!(h.state().search_win.is_none(), "пошук закрився");
         let place = h.state().code_win.as_ref().and_then(|w| w.cur_place());
-        assert_eq!(place, Some(("plugins/TitleMenu.js".to_string(), 128)), "переглядач на рядку збігу");
+        assert_eq!(place, Some(("plugins/TitleMenu.js".to_string(), 128)), "збіг у js — на рядку коду");
     }
 
     /// Знімок трьох станів верхньої кнопки запуску: `TRANSLY_SHOTS=<тека> cargo test -p transly-app run_states_shot -- --ignored`.

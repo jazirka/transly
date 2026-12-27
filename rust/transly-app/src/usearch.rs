@@ -247,6 +247,7 @@ struct Out {
     open_row: Option<(usize, usize)>,
     open_file: Option<usize>,
     code_view: Option<(String, usize)>,
+    code_row: Option<(usize, usize)>,
     cmd: Option<u8>,
     copy: Option<String>,
     message: Option<String>,
@@ -1130,6 +1131,11 @@ impl App {
                         out.system_one = Some((r.file, r.row));
                     }
                 });
+                ui.add_space(8.0);
+                if ui.add_sized(vec2(ui.available_width(), 28.0), egui::Button::new("Показати в коді гри")).on_hover_text("Відкрити файл гри точно на цьому рядку (лише читання)").clicked() {
+                    out.code_row = Some((r.file, r.row));
+                    out.close = true;
+                }
                 if !h.code.is_empty() {
                     ui.add_space(12.0);
                     let link = ui.add(egui::Label::new(RichText::new(format!("Є й у коді гри ×{} ›", h.code.len())).color(accent_text())).sense(Sense::click()));
@@ -1289,6 +1295,9 @@ impl App {
         if out.mark_system {
             self.message = self.st.mark_found_system(&hits.rows);
             s.pop = Pop::None;
+        }
+        if let Some((f, r)) = out.code_row.take() {
+            self.open_code_view_row(f, r);
         }
         if let Some((file, line)) = out.code_view.take() {
             let q = s.q.trim().to_string();

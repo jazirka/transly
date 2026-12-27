@@ -4501,8 +4501,7 @@ impl App {
                     icons::paint(ui, Rect::from_center_size(cr.center(), vec2(12.0, 12.0)), "code", if cresp.hovered() { TEXT } else { MUTE });
                     cresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Код гри: де цей текст у файлах js"));
                     if cresp.on_hover_text("Код гри: де цей текст зустрічається у файлах js (лише читання)").clicked() {
-                        let q = self.st.source_of(f, r).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string();
-                        self.open_code_view(&q, None);
+                        self.open_code_view_row(f, r);
                     }
                     cx += 26.0;
                 }

@@ -5807,6 +5807,30 @@ impl AppState {
         transly_platform::search_game_js(&self.roots, &dir.to_string_lossy(), needle, case_sensitive, 300)
     }
 
+    /// Файли даних гри, у яких є рядки для перекладу (для переглядача коду).
+    pub fn game_data_names(&self) -> Vec<String> {
+        self.views.iter().map(|v| v.name.clone()).collect()
+    }
+
+    fn game_file_named(&self, name: &str) -> Option<GameFile> {
+        let raw: Vec<(String, String)> = self.game_raw.iter().filter(|(n, _)| n == name).cloned().collect();
+        game_files_of(&raw).into_iter().next()
+    }
+
+    /// Текст файлу даних гри так, як його показує переглядач коду (JSON — відформатований).
+    pub fn game_data_view(&self, name: &str) -> Option<String> {
+        self.game_file_named(name).map(|f| transly_core::locate::view_text(&f))
+    }
+
+    /// Де в файлі гри лежить значення цього рядка: (файл, рядок у `game_data_view`, ключ). Той самий код, яким збірка пише переклад.
+    pub fn row_code_location(&self, f: usize, r: usize) -> Option<(String, usize, String)> {
+        let name = self.views.get(f)?.name.clone();
+        let key = self.unit(f, r)?.key.clone();
+        let gf = self.game_file_named(&name)?;
+        let line = transly_core::locate::locate_unit(&gf, &key)?;
+        Some((name, line, key))
+    }
+
     /// js-файли гри для переглядача коду (шляхи відносно теки `js`).
     pub fn game_js_files(&self) -> Result<Vec<String>, String> {
         let dir = self.data_target()?;

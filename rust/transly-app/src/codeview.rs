@@ -15,7 +15,10 @@ const MAX_SHOWN: usize = 320;
 pub(crate) struct CodeWin {
     q: String,
     case: bool,
-    files: Vec<String>,
+    /// Файли: (назва, чи це js гри). Спершу файли даних гри, потім js.
+    files: Vec<(String, bool)>,
+    /// Місце поточного рядка гри: (файл, рядок, ключ). Завжди перший «збіг».
+    pin: Option<(usize, usize, String)>,
     /// Збіги за порядком файлів: (індекс файлу, номер рядка від 1).
     hits: Vec<(usize, usize)>,
     per_file: Vec<usize>,
@@ -41,7 +44,7 @@ impl CodeWin {
     /// Файл і рядок поточного збігу.
     #[cfg(test)]
     pub(crate) fn cur_place(&self) -> Option<(String, usize)> {
-        self.hits.get(self.cur_hit).map(|(f, l)| (self.files[*f].clone(), *l))
+        self.hits.get(self.cur_hit).map(|(f, l)| (self.files[*f].0.clone(), *l))
     }
     #[cfg(test)]
     pub(crate) fn query(&self) -> String {
@@ -110,10 +113,21 @@ pub(crate) fn copy_context(file: &str, lines: &[String], line: usize, needle: &s
 impl App {
     /// Відкриває переглядач. `q` — що шукати (перший рядок оригіналу поточного рядка чи введене), `at` — файл і рядок, до яких одразу перейти.
     pub(crate) fn open_code_view(&mut self, q: &str, at: Option<(&str, usize)>) {
+        self.open_code_view_impl(q, at, None);
+    }
+
+    /// Відкриває переглядач точно на тому рядку файлу гри, де лежить значення цього рядка. Пошук js по його оригіналу показується поруч.
+    pub(crate) fn open_code_view_row(&mut self, f: usize, r: usize) {
+        let q = self.st.source_of(f, r).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string();
+        self.open_code_view_impl(&q, None, Some((f, r)));
+    }
+
+    fn open_code_view_impl(&mut self, q: &str, at: Option<(&str, usize)>, row: Option<(usize, usize)>) {
         let mut w = CodeWin {
             q: q.to_string(),
             case: false,
-            files: Vec::new(),
+            files: self.st.game_data_names().into_iter().map(|n| (n, false)).collect(),
+            pin: None,
             hits: Vec::new(),
             per_file: Vec::new(),
             cur_hit: 0,
@@ -122,17 +136,27 @@ impl App {
             scroll_to: None,
             searched: (String::new(), false),
             dirty_at: None,
-            want_focus: true,
+            want_focus: row.is_none(),
             err: String::new(),
             status: String::new(),
         };
         match self.st.game_js_files() {
-            Ok(f) => w.files = f,
+            Ok(f) => w.files.extend(f.into_iter().map(|n| (n, true))),
             Err(e) => w.err = e,
+        }
+        if let Some((f, r)) = row {
+            match self.st.row_code_location(f, r) {
+                Some((name, line, key)) => {
+                    if let Some(fi) = w.files.iter().position(|x| !x.1 && x.0 == name) {
+                        w.pin = Some((fi, line, key));
+                    }
+                }
+                None => w.status = "Не вдалося знайти місце цього рядка у файлі гри".into(),
+            }
         }
         self.code_run_search(&mut w);
         if let Some((file, line)) = at {
-            if let Some(fi) = w.files.iter().position(|f| f == file) {
+            if let Some(fi) = w.files.iter().position(|f| f.1 && f.0 == file) {
                 if let Some(h) = w.hits.iter().position(|h| *h == (fi, line)) {
                     w.cur_hit = h;
                 }
@@ -146,13 +170,12 @@ impl App {
         self.code_win = Some(w);
     }
 
-    /// Відкриває переглядач із першим рядком оригіналу поточного рядка (чи порожнім полем).
+    /// Відкриває переглядач на місці поточного рядка гри (чи з порожнім полем, коли рядка не вибрано).
     pub(crate) fn open_code_view_for_row(&mut self) {
-        let q = match (self.st.file, self.st.row) {
-            (Some(f), Some(r)) => self.st.source_of(f, r).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string(),
-            _ => String::new(),
-        };
-        self.open_code_view(&q, None);
+        match (self.st.file, self.st.row) {
+            (Some(f), Some(r)) => self.open_code_view_row(f, r),
+            _ => self.open_code_view("", None),
+        }
     }
 
     fn code_run_search(&self, w: &mut CodeWin) {
@@ -161,18 +184,24 @@ impl App {
         w.hits.clear();
         w.per_file = vec![0; w.files.len()];
         w.cur_hit = 0;
-        w.status.clear();
-        let q = w.q.trim();
+        if w.status.starts_with("Введіть") || w.status.starts_with("Збігів") {
+            w.status.clear();
+        }
+        // місце поточного рядка гри — завжди перший «збіг»
+        if let Some((fi, line, _)) = &w.pin {
+            w.hits.push((*fi, *line));
+        }
+        let q = w.q.trim().to_string();
         if q.chars().count() < 2 {
             if !q.is_empty() {
                 w.status = "Введіть хоча б два символи".into();
             }
             return;
         }
-        match self.st.game_js_all_hits(q, w.case) {
+        match self.st.game_js_all_hits(&q, w.case) {
             Ok(res) => {
                 for h in &res.hits {
-                    if let Some(fi) = w.files.iter().position(|f| *f == h.file) {
+                    if let Some(fi) = w.files.iter().position(|f| f.1 && f.0 == h.file) {
                         w.hits.push((fi, h.line));
                         w.per_file[fi] += 1;
                     }
@@ -188,7 +217,8 @@ impl App {
     fn code_open_file(&self, w: &mut CodeWin, fi: usize, line: Option<usize>) {
         w.file = Some(fi);
         w.err.clear();
-        match w.files.get(fi).map(|f| self.st.game_js_read(f)) {
+        let text = w.files.get(fi).map(|(name, js)| if *js { self.st.game_js_read(name) } else { self.st.game_data_view(name).ok_or_else(|| format!("Не вдалося показати {name}")) });
+        match text {
             Some(Ok(t)) => w.lines = Arc::new(t.lines().map(String::from).collect()),
             Some(Err(e)) => {
                 w.lines = Arc::new(Vec::new());
@@ -271,8 +301,9 @@ impl App {
                     ui.horizontal_centered(|ui| {
                         icons::paint(ui, Rect::from_center_size(ui.cursor().min + vec2(8.0, 17.0), vec2(16.0, 16.0)), "search", MUTE);
                         ui.add_space(26.0);
-                        let counter = if w.hits.is_empty() { if w.q.trim().is_empty() { String::new() } else { "0 збігів".to_string() } } else { format!("{} з {}", w.cur_hit + 1, w.hits.len()) };
-                        let right_w = 150.0;
+                        let pins = usize::from(w.pin.is_some());
+                        let counter = if w.pin.is_some() && w.cur_hit == 0 { if w.hits.len() > 1 { format!("цей рядок · +{}", w.hits.len() - 1) } else { "цей рядок".to_string() } } else if w.hits.len() <= pins { if w.q.trim().is_empty() { String::new() } else { "0 збігів".to_string() } } else { format!("{} з {}", w.cur_hit + 1 - pins, w.hits.len() - pins) };
+                        let right_w = 190.0;
                         let te = egui::TextEdit::singleline(&mut w.q).id(egui::Id::new("codeview-q")).frame(false).hint_text("Що шукати в коді гри").desired_width(ui.available_width() - right_w).font(ip(13.5)).vertical_align(egui::Align::Center);
                         let resp = ui.add(te);
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук у коді гри"));
@@ -320,42 +351,54 @@ impl App {
             fui.set_clip_rect(files_r);
             egui::ScrollArea::vertical().id_salt("codeview-files").auto_shrink([false, false]).show(&mut fui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                let order: Vec<usize> = {
-                    let with: Vec<usize> = (0..w.files.len()).filter(|i| w.per_file.get(*i).copied().unwrap_or(0) > 0).collect();
-                    let without: Vec<usize> = (0..w.files.len()).filter(|i| w.per_file.get(*i).copied().unwrap_or(0) == 0).collect();
-                    let mut v = vec![usize::MAX];
-                    v.extend(with.iter().copied());
-                    v.push(usize::MAX - 1);
-                    v.extend(without);
-                    if with.is_empty() {
-                        v.remove(0);
-                    }
-                    v
-                };
-                for fi in order {
-                    if fi == usize::MAX || fi == usize::MAX - 1 {
+                // групи: «Цей рядок» (файл даних із закріпленим місцем), «Збіги» (js із збігами), «Дані гри», «js»
+                const HEAD: usize = usize::MAX;
+                let pin_file = w.pin.as_ref().map(|p| p.0);
+                let cnt = |i: usize| w.per_file.get(i).copied().unwrap_or(0);
+                let mut order: Vec<(usize, &str)> = Vec::new();
+                if let Some(pf) = pin_file {
+                    order.push((HEAD, "ЦЕЙ РЯДОК"));
+                    order.push((pf, ""));
+                }
+                let with: Vec<usize> = (0..w.files.len()).filter(|i| w.files[*i].1 && cnt(*i) > 0).collect();
+                if !with.is_empty() {
+                    order.push((HEAD, "ЗБІГИ В КОДІ"));
+                    order.extend(with.iter().map(|i| (*i, "")));
+                }
+                let data_rest: Vec<usize> = (0..w.files.len()).filter(|i| !w.files[*i].1 && Some(*i) != pin_file).collect();
+                if !data_rest.is_empty() {
+                    order.push((HEAD, "ДАНІ ГРИ"));
+                    order.extend(data_rest.iter().map(|i| (*i, "")));
+                }
+                let js_rest: Vec<usize> = (0..w.files.len()).filter(|i| w.files[*i].1 && cnt(*i) == 0).collect();
+                if !js_rest.is_empty() {
+                    order.push((HEAD, if with.is_empty() { "УСІ ФАЙЛИ JS" } else { "ІНШІ ФАЙЛИ JS" }));
+                    order.extend(js_rest.iter().map(|i| (*i, "")));
+                }
+                for (fi, head) in order {
+                    if fi == HEAD {
                         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
-                        ui.painter().text(pos2(r.left() + 8.0, r.center().y + 4.0), Align2::LEFT_CENTER, if fi == usize::MAX { "ЗБІГИ" } else { "УСІ ФАЙЛИ JS" }, ipw(11.0, 600), DIM);
+                        ui.painter().text(pos2(r.left() + 8.0, r.center().y + 4.0), Align2::LEFT_CENTER, head, ipw(11.0, 600), DIM);
                         continue;
                     }
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), FILE_H), Sense::click());
                     let on = w.file == Some(fi);
-                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("Файл {}", w.files[fi])));
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("Файл {}", w.files[fi].0)));
                     if on {
                         ui.painter().rect(r, CornerRadius::same(R2), theme::sel_use(), Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
                     } else if resp.hovered() {
                         ui.painter().rect_filled(r, CornerRadius::same(R2), GHOST_HOVER);
                     }
-                    let cnt = w.per_file.get(fi).copied().unwrap_or(0);
-                    let right = if cnt > 0 {
-                        let g = ui.painter().layout_no_wrap(cnt.to_string(), ip(12.0), if on { Color32::from_rgb(0xcf, 0xee, 0xe2) } else { DIM });
+                    let n_hits = cnt(fi);
+                    let right = if n_hits > 0 {
+                        let g = ui.painter().layout_no_wrap(n_hits.to_string(), ip(12.0), if on { Color32::from_rgb(0xcf, 0xee, 0xe2) } else { DIM });
                         ui.painter().galley(pos2(r.right() - 10.0 - g.size().x, r.center().y - g.size().y / 2.0), g.clone(), DIM);
                         g.size().x + 10.0
                     } else {
                         0.0
                     };
                     let clip = Rect::from_min_max(pos2(r.left() + 10.0, r.top()), pos2(r.right() - right - 14.0, r.bottom()));
-                    ui.painter().with_clip_rect(clip).text(pos2(clip.left(), r.center().y), Align2::LEFT_CENTER, &w.files[fi], ip(12.5), if on { Color32::WHITE } else { TEXT });
+                    ui.painter().with_clip_rect(clip).text(pos2(clip.left(), r.center().y), Align2::LEFT_CENTER, &w.files[fi].0, ip(12.5), if on { Color32::WHITE } else { TEXT });
                     if resp.clicked() {
                         open_file = Some(fi);
                     }
@@ -365,6 +408,7 @@ impl App {
             let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(code_r).layout(egui::Layout::top_down(egui::Align::Min)));
             cui.set_clip_rect(code_r);
             let cur_line = w.hits.get(w.cur_hit).filter(|h| Some(h.0) == w.file).map(|h| h.1);
+            let pin_line = w.pin.as_ref().filter(|p| Some(p.0) == w.file).map(|p| p.1);
             let hit_lines: std::collections::HashSet<usize> = w.hits.iter().filter(|h| Some(h.0) == w.file).map(|h| h.1).collect();
             if w.lines.is_empty() {
                 let msg = if !w.err.is_empty() { w.err.clone() } else if w.files.is_empty() { "У грі не знайдено файлів js".to_string() } else if w.file.is_none() { "Виберіть файл зліва".to_string() } else { "Файл порожній".to_string() };
@@ -389,7 +433,7 @@ impl App {
                         let y = top + 8.0 + i as f32 * ROW_H;
                         let row = Rect::from_min_size(pos2(left, y), vec2(code_r.width() - 14.0, ROW_H));
                         let is_hit = hit_lines.contains(&line_no);
-                        if Some(line_no) == cur_line {
+                        if Some(line_no) == cur_line || Some(line_no) == pin_line {
                             ui.painter().rect_filled(row, CornerRadius::ZERO, theme::over(BG, accent(), 0.30));
                         } else if is_hit {
                             ui.painter().rect_filled(row, CornerRadius::ZERO, theme::over(BG, accent(), 0.14));
@@ -427,9 +471,11 @@ impl App {
             ui.painter().rect_filled(foot, CornerRadius { nw: 0, ne: 0, sw: R3, se: R3 }, theme::SEARCH_FOOT);
             icons::paint(ui, Rect::from_center_size(pos2(foot.left() + 24.0, foot.center().y), vec2(16.0, 16.0)), "info", MUTE);
             ui.painter().text(pos2(foot.left() + 40.0, foot.center().y), Align2::LEFT_CENTER, "Лише читання: файли гри не змінюються", ip(12.5), MUTE);
+            let at_pin = w.pin.as_ref().is_some_and(|p| Some(p.0) == w.file && Some(p.1) == cur_line);
             let place = match (w.file, cur_line) {
-                (Some(f), Some(l)) => format!("{} · рядок {l}", w.files[f]),
-                (Some(f), None) => w.files[f].clone(),
+                (Some(f), Some(l)) if at_pin => format!("{} · рядок {l} · {}", w.files[f].0, w.pin.as_ref().map_or("", |p| p.2.as_str())),
+                (Some(f), Some(l)) => format!("{} · рядок {l}", w.files[f].0),
+                (Some(f), None) => w.files[f].0.clone(),
                 _ => String::new(),
             };
             let mut x = foot.right() - 16.0;
@@ -454,7 +500,7 @@ impl App {
             ui.painter().galley(pos2(kr.left() + 12.0, kr.center().y - kg.size().y / 2.0), kg, TEXT);
             if kresp.clicked() {
                 if let Some(l) = cur_line {
-                    copy = Some(copy_context(&w.files[w.file.unwrap_or(0)], &w.lines, l, w.q.trim(), w.case));
+                    copy = Some(copy_context(&w.files[w.file.unwrap_or(0)].0, &w.lines, l, w.q.trim(), w.case));
                 }
             }
             let pg = ui.painter().layout_no_wrap(if w.status.is_empty() { place } else { w.status.clone() }, mp(12.0), MUTE);

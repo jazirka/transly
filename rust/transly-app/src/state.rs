@@ -981,6 +981,7 @@ impl Inbox {
     }
 
     /// Скільки пунктів і чи серед них є помилка QA (тоді бейдж червоний).
+    #[cfg(test)]
     pub fn badge(&self) -> (usize, bool) {
         (self.items.len(), self.items.iter().any(|i| i.kind == transly_core::inbox::InboxKind::Error))
     }
@@ -1948,7 +1949,7 @@ impl AppState {
     }
 
     /// Рядки кожного файлу за станами, одним проходом: кеш за `rev` (з нього ж виходять підсумки рядка стану й відсотки дерева файлів).
-    fn file_counts(&self) -> std::rc::Rc<Vec<Counts>> {
+    pub fn file_counts(&self) -> std::rc::Rc<Vec<Counts>> {
         if let Some((rev, v)) = self.frame_caches.borrow().counts.as_ref() {
             if *rev == self.rev {
                 return v.clone();

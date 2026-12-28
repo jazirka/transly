@@ -20,6 +20,7 @@ fn body(name: &str) -> (&'static str, bool) {
         "caret" => ("<path d='M3.5 6l4.5 4.5L12.5 6'/>", false),
         "caret-up" => ("<path d='M3.5 10l4.5-4.5L12.5 10'/>", false),
         "branch" => ("<circle cx='4.5' cy='3.5' r='1.6'/><circle cx='4.5' cy='12.5' r='1.6'/><circle cx='11.5' cy='6' r='1.6'/><path d='M4.5 5.1v5.8M11.5 7.6c0 2.4-3 2.4-7 3.3'/>", false),
+        "save" => ("<path d='M3 3h8l2 2v8H3zM5.5 3v3.5h4V3M5 13V9.5h6V13'/>", false),
         "code" => ("<path d='M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5'/>", false),
         "build" => ("<path d='M2.5 9l2-4.5h7L13.5 9v3h-11z'/><circle cx='5.5' cy='12' r='1'/><circle cx='10.5' cy='12' r='1'/>", false),
         "game" => ("<rect x='2' y='3' width='12' height='8.5' rx='1.5'/><path d='M6.7 5.4l3 1.85-3 1.85z'/><path d='M5.5 13.5h5'/>", false),

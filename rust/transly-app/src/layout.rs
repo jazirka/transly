@@ -628,6 +628,13 @@ fn thread_chip(ui: &mut egui::Ui, dot: Color32, en: &str, uk: &str, pending: boo
 }
 
 /// Заголовок картки: великі літери 12 і, за потреби, підпис; колір підпису й лівий відступ: у `.ph` (панелі) — 10 і підпис кольору тексту (`.lt-f`), у `.thr>.lbl` (картка «Внески») — 12 і приглушений лічильник.
+/// Відступ вмісту від краю рамки в режимі редагування: текст оригіналу й перекладу, початок значків і правий край кнопок (внутрішній, без рамки в 1 px).
+pub(crate) const EDIT_PAD: f32 = 14.0;
+/// Кнопки в куті рамки поля перекладу (кошик, «Надіслати») стоять з однаковим відступом від обох країв кута, а їхній радіус — радіус рамки мінус цей відступ
+/// (вкладені кути мають бути концентричними: 12 − 8 = 4, `R1`), тож криві стикаються по всій довжині й зазор однаковий.
+pub(crate) const CORNER_GAP: f32 = 8.0;
+pub(crate) const CORNER_R: u8 = CARD_R - 8;
+
 fn card_head_x(ui: &mut egui::Ui, title: &str, sub: Option<&str>, sub_col: Color32, pad: f32, gap: f32) {
     let (h, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
     ui.painter().rect_filled(h, card_top(), PANEL);
@@ -4210,7 +4217,7 @@ impl App {
         egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(CARD_R)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 0.0;
-            card_head_x(ui, "Внески", Some(&list.len().to_string()), MUTE, 12.0, 10.0);
+            card_head_x(ui, "Внески", Some(&list.len().to_string()), MUTE, 14.0, 10.0);
             let n = list.len();
             for (i, (v, t)) in list.iter().enumerate() {
                 // текст внеску переноситься в ширину картки, рядок росте за ним (раніше він обривався за краєм картки)
@@ -4652,15 +4659,15 @@ impl App {
                     } else {
                         ui.painter().hline(bar.x_range(), bar.top(), Stroke::new(1.0_f32, LINE));
                     }
-                    let tr = Rect::from_center_size(pos2(bar.left() + 8.0 + 16.0, bar.center().y), vec2(32.0, 32.0));
+                    let tr = Rect::from_center_size(pos2(bar.left() + CORNER_GAP + 16.0, bar.center().y), vec2(32.0, 32.0));
                     let mut take = false;
                     if let Some(g) = &ghost {
                         // нижня панель примари: пунктирна крапка, «Примара · як рядок 2» і кнопка «Прийняти» з клавішею Tab
-                        let c = pos2(bar.left() + 20.0, bar.center().y);
+                        let c = pos2(bar.left() + EDIT_PAD + 4.5, bar.center().y);
                         let cr: Vec<egui::Pos2> = (0..=24).map(|i| { let a = i as f32 / 24.0 * std::f32::consts::TAU; c + vec2(4.5 * a.cos(), 4.5 * a.sin()) }).collect();
                         ui.painter().extend(egui::Shape::dotted_line(&cr, accent_text(), 3.0, 0.7));
                         let tag = ui.painter().layout_no_wrap(format!("Підказка · {} · {}%", g.source_label(&self.st.file_names()[f]), g.trust()), ipw(12.5, 500), accent_text());
-                        ui.painter().galley(pos2(bar.left() + 34.0, bar.center().y - tag.size().y / 2.0), tag, accent_text());
+                        ui.painter().galley(pos2(bar.left() + EDIT_PAD + 9.0 + 8.0, bar.center().y - tag.size().y / 2.0), tag, accent_text());
                         let bt = ui.painter().layout_no_wrap("Прийняти".to_string(), ipw(12.5, 600), Color32::WHITE);
                         let kb = ui.painter().layout_no_wrap("Tab".to_string(), mp(11.0), Color32::from_rgb(0xd6, 0xf3, 0xef));
                         let bw = bt.size().x + kb.size().x + 12.0 + 12.0 + 12.0 + 8.0;
@@ -4679,7 +4686,7 @@ impl App {
                     } else {
                         let tresp = ui.interact(tr, ui.id().with("clear"), Sense::click());
                         if tresp.hovered() {
-                            ui.painter().rect_filled(tr, CornerRadius::same(8), GHOST_HOVER);
+                            ui.painter().rect_filled(tr, CornerRadius::same(CORNER_R), GHOST_HOVER);
                         }
                         icons::paint(ui, Rect::from_center_size(tr.center(), vec2(15.0, 15.0)), "trash", if tresp.hovered() { TEXT } else { MUTE });
                         tresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Очистити переклад"));
@@ -4707,7 +4714,7 @@ impl App {
                     let spread = rep.as_ref().map(|i| i.fills + i.updates).filter(|n| *n > 0 && ghost.is_none() && self.st.link_mode() != transly_core::links::LinkMode::Off);
                     let sg = spread.map(|n| ui.painter().layout_no_wrap(format!("+{n}"), ipw(13.0, 700), Color32::WHITE));
                     let sw = match &sg { Some(g) => 12.0 + 16.0 + 8.0 + g.size().x + 12.0, None => 40.0 };
-                    let sr = Rect::from_min_size(pos2(bar.right() - 8.0 - sw, cy - 16.0), vec2(sw, 32.0));
+                    let sr = Rect::from_min_size(pos2(bar.right() - CORNER_GAP - sw, cy - 16.0), vec2(sw, 32.0));
                     // лічильник звичайним текстом «5 / 6» (без рамки): довжина перекладу кольору стану, довжина оригіналу сірим
                     let g1 = ui.painter().layout_no_wrap(n.to_string(), mp(13.0), ink);
                     let g2 = ui.painter().layout_no_wrap(format!(" / {o}"), mp(13.0), MUTE);
@@ -4716,9 +4723,9 @@ impl App {
                     ui.painter().galley(pos2(cx + g1.size().x, cy - g2.size().y / 2.0), g2, MUTE);
                     let sresp = ui.interact(sr, ui.id().with("send"), Sense::click());
                     let lit = self.lit(Pane::Centre);
-                    ui.painter().rect_filled(sr, CornerRadius::same(8), if lit { if sresp.hovered() { accent_hover() } else { accent_solid() } } else if sresp.hovered() { over_color(PANEL, Color32::WHITE, 0.22) } else { over_color(PANEL, Color32::WHITE, 0.15) });
+                    ui.painter().rect_filled(sr, CornerRadius::same(CORNER_R), if lit { if sresp.hovered() { accent_hover() } else { accent_solid() } } else if sresp.hovered() { over_color(PANEL, Color32::WHITE, 0.22) } else { over_color(PANEL, Color32::WHITE, 0.15) });
                     if !lit {
-                        ui.painter().rect_stroke(sr, CornerRadius::same(8), Stroke::new(1.0_f32, SEL_RING_GRAY), StrokeKind::Inside);
+                        ui.painter().rect_stroke(sr, CornerRadius::same(CORNER_R), Stroke::new(1.0_f32, SEL_RING_GRAY), StrokeKind::Inside);
                     }
                     let icon_c = if sg.is_some() { pos2(sr.left() + 12.0 + 8.0, sr.center().y) } else { sr.center() };
                     icons::paint(ui, Rect::from_center_size(icon_c, vec2(16.0, 16.0)), "send", if lit { Color32::WHITE } else { TEXT });

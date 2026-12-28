@@ -700,64 +700,6 @@ fn stop_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
 }
 
 /// Яка з двох кнопок верхньої панелі: запуск гри чи збірка. Обидві без підписів (підказка в наведенні).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RunKind {
-    Run,
-    Build,
-}
-
-fn run_split(ui: &mut egui::Ui, kind: RunKind, state: RunState) -> (bool, egui::Response) {
-    let (w_main, w_caret) = (8.0 + 16.0 + 8.0, 26.0);
-    let (rect, _) = ui.allocate_exact_size(vec2(w_main + w_caret, 28.0), Sense::hover());
-    let enabled = ui.is_enabled();
-    let main_r = Rect::from_min_size(rect.min, vec2(w_main, rect.height()));
-    let caret_r = Rect::from_min_max(pos2(main_r.right(), rect.top()), rect.max);
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let main_sense = if matches!(state, RunState::Building(_)) { Sense::hover() } else { sense };
-    let main = ui.interact(main_r, ui.id().with(("run-split-main", kind == RunKind::Build)), main_sense);
-    let caret = ui.interact(caret_r, ui.id().with(("run-split-caret", kind == RunKind::Build)), sense);
-    let main_name = match (kind, state) {
-        (RunKind::Run, RunState::Idle) => "Запустити (виконати вибране зліва)",
-        (RunKind::Run, RunState::Building(_)) => "Збірка перед запуском йде",
-        (RunKind::Run, RunState::Game) => "Перезапустити гру",
-        (RunKind::Build, RunState::Building(_)) => "Збірка йде",
-        (RunKind::Build, _) => "Зібрати переклад (ZIP, папка або запис у файли гри)",
-    };
-    let caret_name = if kind == RunKind::Run { "Запуск: що запускати, персонаж" } else { "Збірка (файл)" };
-    main.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled && !matches!(state, RunState::Building(_)), main_name));
-    caret.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, caret_name));
-    // як сусідні елементи панелі: у спокої без фону й швів; при наведенні на кнопку з'являється м'яка заливка
-    let whole = main.hovered() || caret.hovered();
-    if whole && enabled {
-        ui.painter().rect_filled(rect, CornerRadius::same(8), over_ground_at(rect.center(), 0.07));
-        let part = if main.hovered() { main_r } else { caret_r };
-        let radius = if main.hovered() { CornerRadius { nw: 8, sw: 8, ne: 0, se: 0 } } else { CornerRadius { nw: 0, sw: 0, ne: 8, se: 8 } };
-        ui.painter().rect_filled(part, radius, over_ground_at(part.center(), 0.07));
-        ui.painter().vline(caret_r.left(), rect.top() + 7.0..=rect.bottom() - 7.0, Stroke::new(1.0_f32, LINE));
-    }
-    let icon_r = Rect::from_center_size(main_r.center(), vec2(16.0, 16.0));
-    match (kind, state) {
-        (_, RunState::Building(_)) => {
-            egui::Spinner::new().size(14.0).color(accent_text()).paint_at(ui, icon_r.shrink(1.0));
-            ui.ctx().request_repaint();
-        }
-        (RunKind::Run, RunState::Idle) => icons::paint(ui, icon_r, "play", if enabled { OK } else { DIM }),
-        (RunKind::Run, RunState::Game) => icons::paint(ui, icon_r, "refresh", if enabled { OK } else { DIM }),
-        (RunKind::Build, _) => icons::paint(ui, icon_r, "build", if enabled { TEXT } else { DIM }),
-    }
-    icons::paint(ui, Rect::from_center_size(caret_r.center(), vec2(10.0, 10.0)), "caret", MUTE);
-    let main = main.on_hover_text(match (kind, state) {
-        (RunKind::Run, RunState::Idle) => "Запустити гру: з початку чи зі сцени поточного рядка (що саме — у стрілці поруч)",
-        (RunKind::Run, RunState::Building(_)) => "Йде збірка перед запуском. Червона ■ поруч її зупиняє",
-        (RunKind::Run, RunState::Game) => "Закрити гру й запустити знову з новою збіркою (так само, як запускали вперше)",
-        (RunKind::Build, RunState::Building(_)) => "Збірка йде. Червона ■ поруч її зупиняє",
-        (RunKind::Build, _) => "Зібрати переклад: ZIP, папка або запис у файли гри (налаштування у вікні, що відкриється)",
-    });
-    let caret = caret.on_hover_text(if kind == RunKind::Run { "Що запускати, персонаж" } else { "Стан останньої збірки, налаштування збірки" }).with_new_rect(rect);
-    let _ = main.clicked();
-    (main.clicked(), caret)
-}
-
 /// Що показує блок «Відновити з попередньої версії» на сторінці GitHub (знімок стану, щоб малювати без позичання `self`).
 struct GhRestoreView {
     /// (дата, автор, перший рядок опису) кожної версії; `None` — список ще не завантажено.
@@ -834,11 +776,6 @@ fn pop(ui: &egui::Ui, resp: &egui::Response, id: &str, add: impl FnOnce(&mut egu
         menu_style(ui);
         add(ui);
     });
-}
-
-/// Те саме, що `pop`, але список вирівняно за правим краєм кнопки й має задану ширину (так у вебі відкривається дзвоник): відступ від кнопки 6.
-fn pop_right(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
-    pop_right_at(ui, resp, id, width, false, add);
 }
 
 /// Список над кнопкою, вирівняний за її лівим краєм (капсула «Повтори» в нижній панелі поля).
@@ -1286,15 +1223,6 @@ impl App {
             self.run_selected();
         }
     }
-}
-
-/// Число на дзвонику (`.bellb b`): праворуч 2, зверху 3, висота 14, заокруглення 7, не вужче 14, відступи 3; колір акценту, а коли є помилка QA — червоний.
-fn bell_badge(ui: &egui::Ui, button: Rect, n: usize, bad: bool) {
-    let g = ui.painter().layout_no_wrap(n.to_string(), mp(11.0), Color32::WHITE);
-    let w = (g.size().x + 6.0).max(14.0);
-    let r = Rect::from_min_size(pos2(button.right() - 2.0 - w, button.top() + 3.0), vec2(w, 14.0));
-    ui.painter().rect_filled(r, CornerRadius::same(crate::theme::R2), if bad { BAD } else { theme::accent_solid() });
-    ui.painter().galley(r.center() - g.size() / 2.0, g, Color32::WHITE);
 }
 
 /// Заголовок розділу в списку (`.pj-h`): відступи 6 зверху, 2 знизу, 10 ліворуч, 12 пікселів, приглушений.
@@ -2106,62 +2034,120 @@ impl App {
                 ui.add_space(10.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    // сповіщення: як у старому дзвоник між «Запустити» і «Дії», з числом пунктів
-                    let bell = icons::button(ui, "bell", "Сповіщення: що потребує уваги й що змінили інші", false, MUTE);
-                    let (count, bad) = self.st.inbox.badge();
-                    if count > 0 {
-                        bell_badge(ui, bell.rect, count, bad);
-                    }
-                    pop_right(ui, &bell, "inboxpop", 340.0, |ui| self.inbox_menu(ui));
                     ui.add_enabled_ui(can, |ui| {
-                        // справа наліво: збірка, запуск, ■ (запуск і збірка — дві окремі кнопки без підписів)
+                        // справа наліво: селектор «що запускати», ■ (коли йде збірка чи гра), ▷ / ↻ — запуск як в IntelliJ IDEA
                         let secs = self.st.build_seconds().unwrap_or(0);
-                        let for_run = self.st.build_is_for_run();
                         let building = self.st.building();
-                        let bs = if building && !for_run { RunState::Building(secs) } else { RunState::Idle };
+                        let for_run = self.st.build_is_for_run();
                         let rs = if building && for_run { RunState::Building(secs) } else if self.st.game_running() { RunState::Game } else { RunState::Idle };
-                        let (build_go, build_caret) = run_split(ui, RunKind::Build, bs);
-                        if build_go {
-                            self.build_win = Some(self.st.build_defaults());
+                        let name = if self.run_cfg == 2 { "З поточної сцени" } else { "Гра з початку" };
+                        let sel = pill(ui, None, Some("game"), name, true, true).on_hover_text("Що запускати: гру з початку чи зі сцени поточного рядка; персонаж");
+                        pop_left_keep(ui, &sel, "runpop", 290.0, |ui| self.run_menu(ui));
+                        if (rs != RunState::Idle || building) && stop_button(ui, if building { "Зупинити збірку: у гру нічого не запишеться" } else { "Закрити гру негайно (без збереження в самій грі)" }).clicked() {
+                            self.message = if building { self.st.cancel_build() } else { self.st.close_game() };
                         }
-                        pop_left_keep(ui, &build_caret, "cfgpop", 290.0, |ui| self.build_menu(ui));
-                        let (go, menu) = run_split(ui, RunKind::Run, rs);
-                        if go {
-                            match rs {
-                                RunState::Idle => self.run_selected(),
-                                RunState::Game => {
+                        match rs {
+                            RunState::Building(_) => {
+                                let (r, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+                                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, false, "Збірка перед запуском йде"));
+                                egui::Spinner::new().size(14.0).color(accent_text()).paint_at(ui, Rect::from_center_size(r.center(), vec2(14.0, 14.0)));
+                                ui.ctx().request_repaint();
+                                resp.on_hover_text("Йде збірка перед запуском. Червона ■ поруч її зупиняє");
+                            }
+                            RunState::Game => {
+                                if icons::button(ui, "refresh", "Перезапустити гру", false, OK).on_hover_text("Закрити гру й запустити знову з новою збіркою (так само, як запускали вперше)").clicked() {
                                     self.flush_draft();
                                     self.message = self.st.restart_game().unwrap_or_else(|e| e);
                                 }
-                                RunState::Building(_) => {}
                             }
-                        }
-                        pop_left_keep(ui, &menu, "runpop", 290.0, |ui| self.run_menu(ui));
-                        if (rs != RunState::Idle || bs != RunState::Idle) && stop_button(ui, if building { "Зупинити збірку: у гру нічого не запишеться" } else { "Закрити гру негайно (без збереження в самій грі)" }).clicked() {
-                            self.message = if building { self.st.cancel_build() } else { self.st.close_game() };
+                            RunState::Idle => {
+                                if icons::button(ui, "play", "Запустити (виконати вибране зліва)", false, OK).on_hover_text("Запустити гру: з початку чи зі сцени поточного рядка (що саме — у селекторі справа)").clicked() {
+                                    self.run_selected();
+                                }
+                            }
                         }
                     });
                     if can {
-                        let p = self.st.progress();
-                        let pc = |n: usize| (n * 100).checked_div(p.total).unwrap_or(0);
-                        let sw = ctx.screen_rect().width();
-                        let done = p.draft + p.sent + p.approved;
-                        let full = format!("Перекладено {}% ({} з {}) · надіслано {}% · вичитано {}%", pc(done), fmt_n(done), fmt_n(p.total), pc(p.sent), pc(p.approved));
-                        // у вузькому вікні прогрес поступається: спершу текст стискається до відсотка, потім шкала коротшає
-                        ui.add_space(6.0);
-                        if sw > 1560.0 {
-                            ui.label(RichText::new(full).monospace().size(crate::theme::snap(11.0)).color(MUTE));
-                        } else if sw > 1000.0 {
-                            ui.label(RichText::new(format!("{}%", pc(done))).monospace().size(crate::theme::snap(11.0)).color(MUTE)).on_hover_text(full);
-                        } else {
-                            ui.add(egui::Label::new("").sense(Sense::hover())).on_hover_text(full);
-                        }
-                        let (r, _) = ui.allocate_exact_size(vec2(if sw > 1500.0 { 110.0 } else if sw > 1180.0 { 80.0 } else { 60.0 }, 5.0), Sense::hover());
-                        layout::status_bar(ui.painter(), r, &p, TRACK);
+                        ui.add_space(10.0);
+                        self.progress_chip(ui, ctx.screen_rect().width());
                     }
                 });
             });
         });
+    }
+
+    /// Показник прогресу проєкту на верхній панелі: смужка за станами рядків і «N% перекладено»; наведення розкриває картку, що означає кожне число.
+    fn progress_chip(&self, ui: &mut egui::Ui, screen_w: f32) {
+        let p = self.st.progress();
+        let done = p.draft + p.sent + p.approved;
+        let pct = (done * 100).checked_div(p.total).unwrap_or(0);
+        let bar_w = if screen_w > 1500.0 { 110.0 } else if screen_w > 1180.0 { 80.0 } else { 60.0 };
+        let lead = ui.painter().layout_no_wrap(format!("{pct}%"), ipw(13.0, 600), TEXT);
+        let tail = (screen_w > 1050.0).then(|| ui.painter().layout_no_wrap("перекладено".to_string(), ip(12.5), MUTE));
+        let w = 8.0 + bar_w + 9.0 + lead.size().x + tail.as_ref().map_or(0.0, |t| 5.0 + t.size().x) + 8.0;
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ProgressIndicator, true, format!("Прогрес перекладу: {pct}%")));
+        if resp.hovered() {
+            ui.painter().rect_filled(rect, CornerRadius::same(8), over_ground_at(rect.center(), 0.07));
+        }
+        let bar = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - 4.0), vec2(bar_w, 8.0));
+        layout::status_bar(ui.painter(), bar, &p, TRACK);
+        let mut x = bar.right() + 9.0;
+        ui.painter().galley(pos2(x, rect.center().y - lead.size().y / 2.0), lead.clone(), TEXT);
+        x += lead.size().x + 5.0;
+        if let Some(t) = tail {
+            ui.painter().galley(pos2(x, rect.center().y - t.size().y / 2.0), t, MUTE);
+        }
+        resp.on_hover_ui(|ui| self.progress_card(ui, &p));
+    }
+
+    /// Картка прогресу (при наведенні): що означає «перекладено» й кожен стан, плюс поточний файл, файли, помилки QA й сеанс.
+    fn progress_card(&self, ui: &mut egui::Ui, p: &state::Counts) {
+        ui.set_width(372.0);
+        let done = p.draft + p.sent + p.approved;
+        let pct = |n: usize| (n * 100).checked_div(p.total).unwrap_or(0);
+        ui.label(RichText::new("Прогрес перекладу проєкту").font(ipw(13.5, 600)).color(TEXT));
+        ui.add_space(2.0);
+        ui.label(RichText::new(format!("Перекладено {} з {} рядків ({}%): це рядки, у яких уже є переклад — чернетки, надіслані й вичитані разом.", fmt_n(done), fmt_n(p.total), pct(done))).font(ip(12.5)).color(MUTE));
+        ui.add_space(8.0);
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
+        layout::status_bar(ui.painter(), bar, p, TRACK);
+        ui.add_space(8.0);
+        let rows: [(Color32, &str, &str, usize); 4] = [
+            (theme::ST_APPROVED, "Вичитано", "переклад перевірено й затверджено", p.approved),
+            (theme::ST_SENT, "Надіслано на вичитку", "чекає, поки хтось перевірить", p.sent),
+            (theme::ST_DRAFT, "Чернетки", "переклад є, але ще не надіслано", p.draft),
+            (DIM, "Без перекладу", "лишилося зробити", p.total.saturating_sub(done)),
+        ];
+        for (col, name, what, n) in rows {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+            ui.painter().circle_filled(pos2(r.left() + 5.0, r.top() + 10.0), 4.0, col);
+            ui.painter().text(pos2(r.left() + 18.0, r.top() + 10.0), Align2::LEFT_CENTER, name, ip(13.0), TEXT);
+            ui.painter().text(pos2(r.left() + 18.0, r.top() + 26.0), Align2::LEFT_CENTER, what, ip(11.5), DIM);
+            ui.painter().text(pos2(r.right(), r.top() + 10.0), Align2::RIGHT_CENTER, format!("{} · {}%", fmt_n(n), pct(n)), mp(12.0), MUTE);
+        }
+        ui.add_space(4.0);
+        let (sep, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().hline(sep.x_range(), sep.center().y, Stroke::new(1.0_f32, LINE));
+        ui.add_space(6.0);
+        let counts = self.st.file_counts();
+        let finished = counts.iter().filter(|c| c.total > 0 && c.draft + c.sent + c.approved == c.total).count();
+        let errs: usize = self.st.inbox.items.iter().filter(|i| i.kind == transly_core::inbox::InboxKind::Error).map(|i| i.rows.len()).sum();
+        let mins = ((chrono::Utc::now().timestamp_millis() - self.st.session_start) / 60000).max(0);
+        let mut lines: Vec<(String, String, Color32)> = Vec::new();
+        if let Some(f) = self.st.file {
+            if let (Some(c), Some(name)) = (counts.get(f), self.st.file_names().get(f)) {
+                lines.push((format!("Поточний файл {name}"), format!("{} з {}", fmt_n(c.draft + c.sent + c.approved), fmt_n(c.total)), MUTE));
+            }
+        }
+        lines.push(("Файлів перекладено повністю".into(), format!("{} з {}", finished, counts.len()), MUTE));
+        lines.push(("Помилки QA".into(), if errs == 0 { "немає".to_string() } else { errs.to_string() }, if errs == 0 { OK } else { BAD }));
+        lines.push(("За цей сеанс".into(), format!("{} {} · {mins} хв", self.st.session_edits, transly_core::plural::plural_form(self.st.session_edits as i64, ["зміна", "зміни", "змін"])), MUTE));
+        for (l, v, c) in lines {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+            ui.painter().text(r.left_center(), Align2::LEFT_CENTER, l, ip(12.5), MUTE);
+            ui.painter().text(r.right_center(), Align2::RIGHT_CENTER, v, mp(12.0), c);
+        }
     }
 
     /// Знайдено нову збірку, яку можна завантажити.
@@ -2889,7 +2875,7 @@ impl App {
                     let (d, text) = if self.st.saving() {
                         (INFO, "Зберігаю…".to_string())
                     } else if self.st.dirty {
-                        (WARN, "Є незбережені зміни".to_string())
+                        (WARN, "Не збережено".to_string())
                     } else if let Some(ms) = self.st.saved_ms {
                         let t = chrono::DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&chrono::Local).format("%H:%M:%S").to_string()).unwrap_or_default();
                         let copy = transly_core::stamps::ago(ms as f64, chrono::Utc::now().timestamp_millis() as f64);
@@ -2907,11 +2893,11 @@ impl App {
                     // службовий облік сесії — лише в підказці (раніше окремий напис унизу, що постійно змінювався)
                     let mins = ((now as i64 - self.st.session_start) / 60000).max(0);
                     save_tip = format!("{save_tip}\nСесія: {} {} · {mins} хв", self.st.session_edits, transly_core::plural::plural_form(self.st.session_edits as i64, ["зміна", "зміни", "змін"]));
-                    let build = match self.st.last_build() {
+                    let build = if self.st.building() { format!("Збираю… {} с", self.st.build_seconds().unwrap_or(0)) } else { match self.st.last_build() {
                         Some((at, rows)) => if rows > 0 { format!("Збірка {} · {} рядків", transly_core::stamps::ago(at as f64, now), fmt_n(rows)) } else { format!("Збірка {}", transly_core::stamps::ago(at as f64, now)) },
                         None => "Збірки ще не було".to_string(),
-                    };
-                    segs.push((2, build, MUTE));
+                    } };
+                    segs.push((2, build, if matches!(self.st.build_status(), state::BuildStatus::Stale { .. }) { WARN } else { MUTE }));
                 } else {
                     segs.push((0, "Гру не відкрито".into(), MUTE));
                 }
@@ -2936,9 +2922,24 @@ impl App {
                             continue;
                         }
                         if *pr == 0 && self.st.is_open() {
-                            let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                            ui.painter().circle_filled(r.center(), 3.5, dot);
-                            ui.add_space(-8.0);
+                            if self.st.dirty && !self.st.saving() {
+                                // «Не збережено»: дискета замість крапки
+                                let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                                icons::paint(ui, r, "save", WARN);
+                                ui.add_space(-8.0);
+                            } else {
+                                let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                                ui.painter().circle_filled(r.center(), 3.5, dot);
+                                ui.add_space(-8.0);
+                            }
+                        }
+                        if *pr == 2 {
+                            // стан збірки: клік відкриває стан останньої збірки, «Зібрати зараз» і налаштування
+                            let l = ui.add(egui::Label::new(small(t.clone(), *c)).sense(Sense::click()));
+                            l.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Стан збірки: {t}")));
+                            let l = l.on_hover_text("Стан останньої збірки; клік — зібрати переклад чи налаштувати збірку");
+                            pop_left_up(ui, &l, "cfgpop", 290.0, |ui| self.build_menu(ui));
+                            continue;
                         }
                         let l = ui.label(small(t.clone(), *c));
                         if *pr == 0 && !save_tip.is_empty() {
@@ -5304,10 +5305,10 @@ mod ui_tests {
         (app, hero, mage)
     }
 
-    /// Дзвоник: число пунктів на кнопці (червоне, коли є помилка QA), список «Потребує уваги» / «Нове від інших», клік по пункту лишає в таблиці
+    /// Значок QA внизу (дзвіночка більше немає): список «Потребує уваги» / «Нове від інших», клік по пункту лишає в таблиці
     /// його рядки, «Позначити нове прочитаним» прибирає новини, а коли нічого немає — «Усе гаразд».
     #[test]
-    fn the_bell_counts_what_needs_attention_and_shows_the_rows_of_an_item() {
+    fn the_qa_chip_lists_what_needs_attention_and_shows_the_rows_of_an_item() {
         use transly_core::inbox::InboxKind;
         let (mut app, hero, _mage) = bell_game();
         for _ in 0..100 {
@@ -5320,8 +5321,7 @@ mod ui_tests {
         assert_eq!(app.st.inbox.badge(), (3, true));
         let mut h = harness(app);
         h.run();
-        // бейдж не заважає кнопці: вона лишається в тому ж місці й знаходиться за підказкою
-        let bell = h.get_by_label("Сповіщення: що потребує уваги й що змінили інші");
+        let bell = h.get_by_label_contains("QA:");
         bell.click();
         h.run();
         h.get_by_label_contains("Потребує уваги");
@@ -5340,7 +5340,7 @@ mod ui_tests {
         h.state_mut().st.rows_filter = None;
         assert_eq!(h.state().st.visible_len(0), 4);
         // «Позначити нове прочитаним» прибирає новини, а стан лишається
-        h.get_by_label("Сповіщення: що потребує уваги й що змінили інші").click();
+        h.get_by_label_contains("QA:").click();
         h.run();
         h.get_by_label("Позначити нове прочитаним").click();
         h.run();
@@ -5353,7 +5353,7 @@ mod ui_tests {
         let mut h = harness(quiet);
         h.run();
         assert_eq!(h.state().st.inbox.badge(), (0, false));
-        h.get_by_label("Сповіщення: що потребує уваги й що змінили інші").click();
+        h.get_by_label_contains("QA:").click();
         h.run();
         h.get_by_label_contains("Усе гаразд");
     }
@@ -7046,8 +7046,8 @@ mod ui_tests {
         assert_eq!(close, (1320.0, 6.0, 1360.0, 34.0), "закрити 40×28 до самого краю");
         assert_eq!(max, (1282.0, 6.0, 1318.0, 34.0), "розгорнути 36×28, проміжок 2");
         assert_eq!(min, (1244.0, 6.0, 1280.0, 34.0));
-        // решта панелі закінчується до кнопок: найправіша кнопка («Сповіщення») не далі за 1360 − 128
-        let keys = rect(&h, "Сповіщення: що потребує уваги й що змінили інші");
+        // решта панелі закінчується до кнопок: найправіша кнопка (селектор запуску) не далі за 1360 − 128
+        let keys = rect(&h, "Гра з початку");
         assert!(keys.2 <= 1360.0 - winchrome::WCTL_W + 0.5, "{keys:?}");
         // кнопки шлють команди вікна
         h.get_by_label("Згорнути вікно").click();
@@ -8689,7 +8689,7 @@ mod ui_tests {
             h.state_mut().win_search[1] = false;
             h.state_mut().st.search.clear();
             h.run();
-            if let Some(b) = h.query_by_label("Сповіщення: що потребує уваги й що змінили інші") {
+            if let Some(b) = h.query_by_label_contains("QA:") {
                 b.click();
                 shot(&mut h, "s8-bell");
             }
@@ -9311,7 +9311,7 @@ mod ui_tests {
         assert!(h.state().st.play_hero().is_none());
         // запуск і збірка — дві кнопки угорі: стрілка розкриває список, у ньому «Персонаж» розкриває героїв бази
         h.get_by_label("Запустити (виконати вибране зліва)");
-        h.get_by_label("Запуск: що запускати, персонаж").click();
+        h.get_by_label("Гра з початку").click();
         h.run();
         h.run();
         h.get_by_label("Персонаж: Як у грі").click();
@@ -9321,7 +9321,7 @@ mod ui_tests {
         h.run();
         assert_eq!(h.state().st.play_hero(), Some(transly_core::jump::Hero { actor: 2, solo: true }));
         // вибір героя закриває список; відкриваємо знову: список героїв лишається розкритим
-        h.get_by_label("Запуск: що запускати, персонаж").click();
+        h.get_by_label("Гра з початку").click();
         h.run();
         h.run();
         h.get_by_label("З групою").click();
@@ -10562,7 +10562,7 @@ mod ui_tests {
         app.st.row = Some(0);
         let mut h = harness(app);
         h.run();
-        h.get_by_label("Збірка (файл)").click();
+        h.get_by_label_contains("Стан збірки").click();
         h.run();
         h.run();
         h.render().unwrap().save(out.join("cfg1-never.png")).unwrap();
@@ -11172,7 +11172,7 @@ mod ui_tests {
         h.get_by_label("Головне меню").click();
         h.run();
         h.run();
-        for l in ["Меню Файл", "Меню Перехід", "Меню Вигляд", "Меню Інструменти", "Збірка (файл)"] {
+        for l in ["Меню Файл", "Меню Перехід", "Меню Вигляд", "Меню Інструменти", "Гра з початку"] {
             assert!(h.query_by_label(l).is_some(), "{l} немає");
         }
         assert!(h.query_by_label("main").is_none() && h.query_by_label("Головне меню").is_none(), "бургер, проєкт і гілка сховані");
@@ -11180,7 +11180,7 @@ mod ui_tests {
         h.run();
         h.run();
         assert!(h.query_by_label("Зберегти проєкт").is_some(), "меню розкрилось");
-        assert!(h.query_by_label("Меню Інструменти").is_some() && h.query_by_label("Збірка (файл)").is_some());
+        assert!(h.query_by_label("Меню Інструменти").is_some() && h.query_by_label("Гра з початку").is_some());
         press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
         h.run();
         h.run();
@@ -11340,7 +11340,7 @@ mod ui_tests {
         }
         let mut h = harness(app);
         h.run();
-        h.get_by_label("Сповіщення: що потребує уваги й що змінили інші").click();
+        h.get_by_label_contains("QA:").click();
         h.run();
         h.run();
         h.render().unwrap().save(dir.join("22-bell.png")).unwrap();
@@ -11890,9 +11890,10 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Запуск гри й збірка — дві окремі кнопки без підписів: збірка відкриває вікно збірки, а стрілка запуску дає вибір «що запускати».
+    /// Верхня панель: ▷ запуск окремо (без стрілки й роздільника), селектор «Гра з початку ▾» поруч, дзвіночка й кнопки збірки нема;
+    /// стан збірки — внизу, клік по ньому відкриває стан збірки й «Налаштувати збірку…»; наведення на прогрес пояснює, що це.
     #[test]
-    fn run_and_build_are_two_separate_buttons() {
+    fn the_top_bar_has_a_plain_run_button_a_selector_and_the_build_state_lives_at_the_bottom() {
         let data = game("runbuild");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
@@ -11900,22 +11901,24 @@ mod ui_tests {
         let mut h = harness(app);
         h.run_steps(3);
         h.get_by_label("Запустити (виконати вибране зліва)");
-        h.get_by_label("Зібрати переклад (ZIP, папка або запис у файли гри)");
-        // стрілка збірки: стан збірки й налаштування, без вибору персонажа та сцени
-        h.get_by_label("Збірка (файл)").click();
+        h.get_by_label("Гра з початку");
+        assert!(h.query_by_label_contains("Збірка (файл)").is_none() && h.query_by_label_contains("Зібрати переклад").is_none(), "кнопки збірки вгорі нема");
+        assert!(h.query_by_label_contains("Сповіщення").is_none(), "дзвіночка нема");
+        h.get_by_label_contains("Прогрес перекладу");
+        // стан збірки внизу
+        h.get_by_label_contains("Стан збірки").click();
         h.run_steps(3);
         assert!(h.query_by_label("Налаштувати збірку…").is_some());
-        assert!(h.query_all_by_label_contains("Поточна сцена").count() == 0, "вибір сцени живе в меню запуску");
         h.get_by_label("Налаштувати збірку…").click();
         h.run_steps(3);
-        assert!(h.state().build_win.is_some(), "збірка відкрила вікно налаштувань");
+        assert!(h.state().build_win.is_some(), "відкрилося вікно збірки");
         h.state_mut().build_win = None;
         h.run_steps(2);
-        // стрілка запуску: що запускати
-        h.get_by_label("Запуск: що запускати, персонаж").click();
+        // селектор: що запускати
+        h.get_by_label("Гра з початку").click();
         h.run_steps(3);
         assert!(h.query_all_by_label_contains("Поточна сцена").count() > 0);
-        assert!(h.query_by_label("Налаштувати збірку…").is_none(), "налаштування збірки живуть у меню збірки");
+        assert!(h.query_by_label("Налаштувати збірку…").is_none(), "налаштування збірки живуть у стані збірки внизу");
     }
 
     /// Гра з плагіном, що малює значок лише для тексту «Options»: для тестів і знімків переглядача коду.
@@ -12075,28 +12078,33 @@ mod ui_tests {
         std::fs::write(dir.join("buttons.txt"), out).unwrap();
     }
 
-    /// Знімок трьох станів верхньої кнопки запуску: `TRANSLY_SHOTS=<тека> cargo test -p transly-app run_states_shot -- --ignored`.
+    /// Розміри й положення всіх елементів режиму редагування для аудиту відстаней: `TRANSLY_SHOTS=<тека> cargo test -p transly-app edit_geometry -- --ignored`.
     #[test]
     #[ignore]
-    fn run_states_shot() {
-        let Some(out) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
-        std::fs::create_dir_all(&out).unwrap();
-        for (name, st) in [("idle", RunState::Idle), ("building", RunState::Building(3)), ("game", RunState::Game)] {
-            let mut h = Harness::builder().with_size(egui::vec2(360.0, 48.0)).build_ui(move |ui| {
-                theme::apply(ui.ctx());
-                egui::Frame::new().fill(theme::PANEL2).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if st != RunState::Idle {
-                            stop_button(ui, "Зупинити");
-                        }
-                        run_split(ui, RunKind::Run, st);
-                        run_split(ui, RunKind::Build, if matches!(st, RunState::Building(_)) { st } else { RunState::Idle });
-                    });
-                });
-            });
-            h.run_steps(3);
-            h.render().unwrap().save(out.join(format!("run-{name}.png"))).unwrap();
+    fn edit_geometry() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = construction_game("editgeo");
+        warm_usage(&app);
+        let ring = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Take the ring off").unwrap();
+        app.st.row = Some(ring);
+        app.focus = true;
+        let mut h = harness(app);
+        h.state_mut().draft = "Зніми каблучку".into();
+        h.state_mut().draft_for = Some((0, ring));
+        h.run_steps(4);
+        let mut out = String::new();
+        for n in h.query_all(egui_kittest::kittest::By::new()) {
+            let Some(b) = n.bounding_box() else { continue };
+            let label = n.label().unwrap_or_default().to_string();
+            let role = format!("{:?}", n.role());
+            if b.x0 < 340.0 || b.x1 - b.x0 < 2.0 || b.y1 - b.y0 < 2.0 {
+                continue;
+            }
+            out.push_str(&format!("{:>7.1} {:>7.1} {:>7.1} {:>7.1}  w{:>6.1} h{:>5.1}  {role:<18} {}\n", b.x0, b.y0, b.x1, b.y1, b.x1 - b.x0, b.y1 - b.y0, label.chars().take(60).collect::<String>()));
         }
+        std::fs::write(dir.join("edit-geometry.txt"), out).unwrap();
+        h.render().unwrap().save(dir.join("edit-geo.png")).unwrap();
     }
 
     /// Вибір кількох файлів у списку зліва: Ctrl-клік додає, Shift-клік бере діапазон, Ctrl+A вибирає всі, Esc знімає, правий клік діє на всі вибрані.

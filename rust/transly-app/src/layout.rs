@@ -1185,8 +1185,8 @@ impl App {
         let pop_id = ui.make_persistent_id(format!("lh-pop{win}"));
         let show = ui.rect_contains_pointer(ui.max_rect()) || searching || ui.memory(|m| m.is_popup_open(pop_id));
         let hide_r = Rect::from_center_size(pos2(h.right() - 20.0, h.center().y), vec2(24.0, 24.0));
-        let hide = ui.interact(hide_r, ui.id().with(format!("lh-hide{win}")), Sense::click()).on_hover_text("Сховати колонку");
-        hide.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Сховати колонку"));
+        let hide = ui.interact(hide_r, ui.id().with(format!("lh-hide{win}")), Sense::click()).on_hover_text("Сховати панель");
+        hide.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Сховати панель"));
         // значки «⋮» і «—» видно, лише коли вказівник над карткою (чи відкрито пошук або меню); у спокої заголовок чистий. Місце за ними лишається (клацати можна й наосліп)
         if hide.hovered() {
             ui.painter().rect_filled(hide_r, CornerRadius::same(8), GHOST_HOVER);
@@ -1217,7 +1217,7 @@ impl App {
             let has_q = !q_empty;
             let mut act = 0u8;
             pop(ui, &resp, &format!("lh-pop{win}"), |ui| {
-                if mi(ui, "Знайти  (Ctrl+F)", true).clicked() {
+                if mi(ui, "Фільтр у списку  (Ctrl+F)", true).clicked() {
                     act = 1;
                 }
                 if mi(ui, "Скинути пошук", has_q || self.win_search[win]).clicked() {
@@ -1234,7 +1234,7 @@ impl App {
                     }
                 }
                 menu_sep(ui);
-                if mi(ui, "Сховати колонку", true).clicked() {
+                if mi(ui, "Сховати панель", true).clicked() {
                     act = 3;
                 }
             });
@@ -1481,7 +1481,7 @@ impl App {
                             let sent: usize = group.iter().map(|f| rows_of(&self.st, *f, RowStatus::Sent).len()).sum();
                             ui.label(RichText::new(format!("Вибрано файлів: {}", group.len())).size(crate::theme::snap(12.0)).color(MUTE));
                             crate::menu_sep(ui);
-                            if crate::mi(ui, format!("Затвердити терміни  ({n_terms})"), n_terms > 0).clicked() {
+                            if crate::mi(ui, format!("Слова з файлів → у глосарій (вивчені)  ({n_terms})"), n_terms > 0).clicked() {
                                 let n: usize = group.iter().map(|f| self.st.approve_file_terms(*f)).sum();
                                 self.message = format!("Додано термінів у глосарій: {n} (файлів: {})", group.len());
                                 ui.close_menu();
@@ -1491,7 +1491,7 @@ impl App {
                                 self.message = self.st.files_to_glossary(&group);
                                 ui.close_menu();
                             }
-                            if crate::mi(ui, format!("Надіслати всі чернетки  ({drafts})"), drafts > 0).clicked() {
+                            if crate::mi(ui, format!("Надіслати чернетки вибраних файлів  ({drafts})"), drafts > 0).clicked() {
                                 for f in &group {
                                     let d = rows_of(&self.st, *f, RowStatus::Draft);
                                     if !d.is_empty() {
@@ -1501,7 +1501,7 @@ impl App {
                                 self.message = format!("Надіслано чернеток: {drafts} (файлів: {})", group.len());
                                 ui.close_menu();
                             }
-                            if crate::mi(ui, format!("Вичитати надіслані  ({sent})"), sent > 0).clicked() {
+                            if crate::mi(ui, format!("Вичитати надіслані вибраних файлів  ({sent})"), sent > 0).clicked() {
                                 for f in &group {
                                     let d = rows_of(&self.st, *f, RowStatus::Sent);
                                     if !d.is_empty() {
@@ -1546,7 +1546,7 @@ impl App {
                         // дії над усім файлом: терміни, чернетки, вичитка, підказки
                         crate::menu_sep(ui);
                         let n_terms = self.st.file_term_pairs(i).len();
-                        if crate::mi(ui, if n_terms > 0 { format!("Затвердити терміни файлу  ({n_terms})") } else { "Затвердити терміни файлу".to_string() }, n_terms > 0).on_hover_text("Додає в глосарій усі певні пари слів цього файлу одним кліком; спірні лишаються для окремого перегляду").clicked() {
+                        if crate::mi(ui, if n_terms > 0 { format!("Слова з файлу → у глосарій (вивчені)  ({n_terms})") } else { "Слова з файлу → у глосарій (вивчені)".to_string() }, n_terms > 0).on_hover_text("Додає в глосарій усі певні пари слів цього файлу одним кліком; спірні лишаються для окремого перегляду").clicked() {
                             let n = self.st.approve_file_terms(i);
                             self.message = format!("Додано термінів у глосарій: {n}");
                             ui.close_menu();
@@ -1559,11 +1559,11 @@ impl App {
                         crate::menu_sep(ui);
                         let rows_of = |st: &state::AppState, want: RowStatus| -> std::collections::HashSet<usize> { (0..st.row_count(i)).filter(|r| st.status_of(i, *r) == want).collect() };
                         let (drafts, sent) = (rows_of(&self.st, RowStatus::Draft), rows_of(&self.st, RowStatus::Sent));
-                        if crate::mi(ui, if drafts.is_empty() { "Надіслати всі чернетки".to_string() } else { format!("Надіслати всі чернетки  ({})", drafts.len()) }, !drafts.is_empty()).clicked() {
+                        if crate::mi(ui, if drafts.is_empty() { "Надіслати чернетки файлу".to_string() } else { format!("Надіслати чернетки файлу  ({})", drafts.len()) }, !drafts.is_empty()).clicked() {
                             self.message = self.st.bulk_rows(i, &drafts, false);
                             ui.close_menu();
                         }
-                        if crate::mi(ui, if sent.is_empty() { "Вичитати надіслані".to_string() } else { format!("Вичитати надіслані  ({})", sent.len()) }, !sent.is_empty()).clicked() {
+                        if crate::mi(ui, if sent.is_empty() { "Вичитати надіслані файлу".to_string() } else { format!("Вичитати надіслані файлу  ({})", sent.len()) }, !sent.is_empty()).clicked() {
                             self.message = self.st.bulk_rows(i, &sent, true);
                             ui.close_menu();
                         }
@@ -1622,7 +1622,7 @@ impl App {
                 (Some(f), Some(r)) => !self.st.tm_matches(f, r).is_empty() || self.st.group_info(f, r).is_some() || (!edit && !self.st.issues(f, r, &self.draft).is_empty()),
                 _ => false,
             };
-            let tips = [("history", "Активність у рядку: хто, коли й що змінював"), ("link", "Пов’язане: терміни, пам’ять, однакові рядки"), ("cmt", "Обговорення рядка"), ("image", "Картинки рядка: іконка, обличчя, ворог, картинка")];
+            let tips = [("history", "Історія рядка: хто, коли й що змінював"), ("link", "Пов’язане: терміни, пам’ять, однакові рядки"), ("cmt", "Обговорення"), ("image", "Картинки рядка: іконка, обличчя, ворог, картинка")];
             for (i, (ic, tip)) in tips.iter().enumerate().take(nsec) {
                 let r = Rect::from_min_size(pos2(rx, full.top() + RAIL_TOP + i as f32 * 34.0), vec2(28.0, 28.0));
                 let on = self.right_secs[mi][i] && !self.squeeze_right;
@@ -2232,7 +2232,7 @@ impl App {
                     self.open_dialog();
                 }
                 ui.add_space(8.0);
-                if crate::glossary_panel::button28(ui, "Відкрити проєкт із файлу…", false).clicked() {
+                if crate::glossary_panel::button28(ui, "Відкрити проєкт…", false).clicked() {
                     if let Some(p) = rfd::FileDialog::new().add_filter("Проєкт Transly", &["json"]).pick_file() {
                         self.message = self.st.open_project_file(&p).unwrap_or_else(|e| e);
                         self.draft_for = None;
@@ -2803,7 +2803,7 @@ impl App {
         let mg = ui.painter().layout_no_wrap(mname.to_string(), ipw(12.5, 500), Color32::WHITE);
         let pill = Rect::from_min_size(pos2(x, hd.center().y - 12.0), vec2(8.0 + 14.0 + 6.0 + mg.size().x + 6.0 + 10.0 + 8.0, 24.0));
         let presp = ui.interact(pill, ui.id().with("mode-pill"), Sense::click());
-        presp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Режим перегляду"));
+        presp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Вигляд: Таблиця, Редагування, Сцена"));
         if presp.hovered() {
             pc.rect_filled(pill, CornerRadius::same(crate::theme::R2), over_color(PANEL, Color32::WHITE, 0.10));
         }
@@ -2938,7 +2938,7 @@ impl App {
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
             let hint = if tks.is_empty() { hint_text } else { "" };
             let resp = inner.add(egui::TextEdit::singleline(&mut self.st.search).hint_text(crate::theme::hint(hint)).frame(false).desired_width(text_rect.width()).font(ip(12.5)));
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук і фільтри"));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Фільтри"));
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Пошук рядків таблиці"));
             let esc = resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
             let just_opened = self.win_focus == Some(1);
@@ -2967,7 +2967,7 @@ impl App {
             let hint = ui.painter().layout_no_wrap(hint_text.to_string(), ip(12.5), DIM);
             let hr = Rect::from_min_max(pos2(cx, fin.top()), pos2(add_r.left() - 4.0, fin.bottom()));
             let resp = ui.interact(hr, ui.id().with("tf-open"), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Пошук і фільтри"));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Фільтри"));
             pt.galley(pos2(cx + 2.0, fin.center().y - hint.size().y / 2.0), hint, DIM);
             if resp.clicked() {
                 self.win_search[1] = true;
@@ -4286,8 +4286,8 @@ impl App {
                         act = Some((kind, id.clone()));
                     }
                 };
-                btn(ui, 28.0, "x", "Зняти внесок із картки", false, MUTE, 3);
-                btn(ui, 28.0, "✓", if v.approved { "Вичитано: повернути на доопрацювання" } else { "Затвердити: переклад іде в рядок, рядок вичитано" }, v.approved, OK, 2);
+                btn(ui, 28.0, "x", "Прибрати внесок", false, MUTE, 3);
+                btn(ui, 28.0, "✓", if v.approved { "Вичитано: повернути на доопрацювання" } else { "Прийняти внесок: переклад іде в рядок, рядок вичитано" }, v.approved, OK, 2);
                 btn(ui, 46.0, &format!("\u{2212} {}", t.down), "Проти", t.mine == -1, BAD, 1);
                 btn(ui, 46.0, &format!("+ {}", t.up), "За", t.mine == 1, OK, 0);
             }
@@ -4516,7 +4516,7 @@ impl App {
                         ui.painter().rect_filled(cr, CornerRadius::same(R2), GHOST_HOVER);
                     }
                     icons::paint(ui, Rect::from_center_size(cr.center(), vec2(12.0, 12.0)), "code", if cresp.hovered() { TEXT } else { MUTE });
-                    cresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Код гри: де цей текст у файлах js"));
+                    cresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Показати в коді гри"));
                     if cresp.on_hover_text("Код гри: де цей текст зустрічається у файлах js (лише читання)").clicked() {
                         self.open_code_view_row(f, r);
                     }
@@ -4732,7 +4732,7 @@ impl App {
                     if let Some(g) = &sg {
                         ui.painter().galley(pos2(sr.left() + 12.0 + 16.0 + 8.0, sr.center().y - g.size().y / 2.0), g.clone(), if lit { Color32::WHITE } else { TEXT });
                     }
-                    sresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Надіслати"));
+                    sresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Надіслати на вичитку"));
                     if sresp.on_hover_text(if rep.as_ref().is_some_and(|i| i.fills + i.updates > 0) && self.st.link_mode() != transly_core::links::LinkMode::Off { "Надіслати на вичитку й поширити переклад на повтори (Ctrl+Enter)" } else { "Надіслати на вичитку (Ctrl+Enter)" }).clicked() {
                         self.message = match self.st.submit_and_spread(f, r, &self.draft) {
                             Ok(0) => "Надіслано".into(),

@@ -614,14 +614,14 @@ const PALETTE_COMMANDS: &[(&str, &str, u8)] = &[
     ("Налаштування застосунку…", "", 3),
     ("Глосарій", "F4", 4),
     ("Збірка в гру…", "▶", 5),
-    ("Повернути оригінали гри", "", 6),
+    ("Відновити оригінали гри", "", 6),
     ("Режим: Таблиця", "F1", 7),
     ("Режим: Редагування", "F2", 8),
     ("Режим: Сцена", "F3", 9),
     ("Правила QA…", "", 10),
     ("Знайти й замінити…", "", 11),
     ("Гілки перекладу…", "", 12),
-    ("Добірки рядків…", "", 13),
+    ("Добірки…", "", 13),
     ("Мовці…", "", 14),
     ("Додати довідкову мову…", "", 15),
     ("Прийняти підказки…", "", 16),
@@ -629,8 +629,8 @@ const PALETTE_COMMANDS: &[(&str, &str, u8)] = &[
     ("Гарячі клавіші", "", 18),
     ("Імпорт пам’яті й глосарія…", "", 19),
     ("Об’єднувати однакові рядки: увімкнути чи вимкнути", "", 20),
-    ("Пошук у плагінах гри (js)…", "", 21),
-    ("Переглядач коду гри…", "", 22),
+    ("Пошук у коді гри…", "", 21),
+    ("Код гри…", "", 22),
 ];
 
 fn fit_font(ui: &egui::Ui, text: &str, max_w: f32, font: FontId) -> String {
@@ -690,9 +690,9 @@ pub(crate) enum RunState {
 }
 
 /// Червона квадратна кнопка «Зупинити» поруч із запуском: з'являється, лише поки йде збірка чи працює гра.
-fn stop_button(ui: &mut egui::Ui, tip: &str) -> egui::Response {
+fn stop_button(ui: &mut egui::Ui, name: &str, tip: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
     let fill = BAD.gamma_multiply(if resp.hovered() { 0.32 } else { 0.16 });
     ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
     icons::paint(ui, Rect::from_center_size(rect.center(), vec2(16.0, 16.0)), "stop", BAD);
@@ -2041,9 +2041,9 @@ impl App {
                         let for_run = self.st.build_is_for_run();
                         let rs = if building && for_run { RunState::Building(secs) } else if self.st.game_running() { RunState::Game } else { RunState::Idle };
                         let name = if self.run_cfg == 2 { "З поточної сцени" } else { "Гра з початку" };
-                        let sel = pill(ui, None, Some("game"), name, true, true).on_hover_text("Що запускати: гру з початку чи зі сцени поточного рядка; персонаж");
+                        let sel = pill(ui, None, Some("game"), name, true, false).on_hover_text("Що запускати: гру з початку чи зі сцени поточного рядка; персонаж");
                         pop_left_keep(ui, &sel, "runpop", 290.0, |ui| self.run_menu(ui));
-                        if (rs != RunState::Idle || building) && stop_button(ui, if building { "Зупинити збірку: у гру нічого не запишеться" } else { "Закрити гру негайно (без збереження в самій грі)" }).clicked() {
+                        if (rs != RunState::Idle || building) && stop_button(ui, if building { "Зупинити збірку" } else { "Зупинити гру" }, if building { "Зупинити збірку: у гру нічого не запишеться" } else { "Закрити гру негайно (без збереження в самій грі)" }).clicked() {
                             self.message = if building { self.st.cancel_build() } else { self.st.close_game() };
                         }
                         match rs {
@@ -2061,7 +2061,7 @@ impl App {
                                 }
                             }
                             RunState::Idle => {
-                                if icons::button(ui, "play", "Запустити (виконати вибране зліва)", false, OK).on_hover_text("Запустити гру: з початку чи зі сцени поточного рядка (що саме — у селекторі справа)").clicked() {
+                                if icons::button(ui, "play", "Запустити гру", false, OK).on_hover_text("Запустити гру: з початку чи зі сцени поточного рядка (що саме — у селекторі справа)").clicked() {
                                     self.run_selected();
                                 }
                             }
@@ -2426,7 +2426,7 @@ impl App {
 
     fn menu_goto(&mut self, ui: &mut egui::Ui) {
         menu_style(ui);
-        if mi(ui, "Пошук скрізь…  (Ctrl+K)", true).clicked() {
+        if mi(ui, "Пошук…  (Ctrl+K)", true).clicked() {
             self.open_search("");
             ui.close_menu();
         }
@@ -2486,7 +2486,7 @@ impl App {
                 ui.close_menu();
             }
         }
-        if menu_item(ui, "file", "Відкрити проєкт із файлу…", "", open).clicked() {
+        if menu_item(ui, "file", "Відкрити проєкт…", "", open).clicked() {
             if let Some(p) = rfd::FileDialog::new().add_filter("Проєкт Transly", &["json"]).pick_file() {
                 self.message = self.st.open_project_file(&p).unwrap_or_else(|e| e);
                 self.draft_for = None;
@@ -2497,11 +2497,11 @@ impl App {
             self.message = self.st.save_project().map(|p| format!("Збережено: {p}")).unwrap_or_else(|e| e);
             ui.close_menu();
         }
-        if menu_item(ui, "branch", "Злити з іншим проєктом…", "", open).clicked() {
+        if menu_item(ui, "branch", "Об’єднати з іншим проєктом…", "", open).clicked() {
             self.act_merge();
             ui.close_menu();
         }
-        if menu_item(ui, "restore", "Повернути оригінали гри", "", open).on_hover_text("Повертає в грі оригінальні файли (дані й js/plugins.js) із резервних копій, зроблених перед збіркою. Переклад у проєкті лишається").clicked() {
+        if menu_item(ui, "restore", "Відновити оригінали гри", "", open).on_hover_text("Повертає в грі оригінальні файли (дані й js/plugins.js) із резервних копій, зроблених перед збіркою. Переклад у проєкті лишається").clicked() {
             self.act_restore();
             ui.close_menu();
         }
@@ -2563,24 +2563,20 @@ impl App {
             self.mine_win = true;
             ui.close_menu();
         }
-        if self.st.last_term_change.is_some() && menu_item(ui, "refresh", "Оновити за глосарієм…", "", open).clicked() {
+        if self.st.last_term_change.is_some() && menu_item(ui, "refresh", "Застосувати зміни глосарія…", "", open).clicked() {
             self.open_term_sync();
             ui.close_menu();
         }
-        if menu_item(ui, "plug", "Тексти плагінів…", "", open).clicked() {
+        if menu_item(ui, "plug", "Тексти з плагінів…", "", open).clicked() {
             self.act_lang();
             ui.close_menu();
         }
-        if menu_item(ui, "search", "Пошук у плагінах гри (js)…", "", open).on_hover_text("Знаходить, де у файлах гри (js/plugins) зустрічається слово: корисно, коли переклад пункту не діє, бо плагін перевіряє оригінальний текст").clicked() {
-            self.open_js_search();
-            ui.close_menu();
-        }
-        if menu_item(ui, "code", "Переглядач коду гри…", "", open).on_hover_text("Окреме вікно: файли js гри з підсвіткою збігів (лише читання)").clicked() {
+        if menu_item(ui, "code", "Код гри…", "", open).on_hover_text("Окреме вікно: файли js гри з підсвіткою збігів (лише читання)").clicked() {
             self.open_code_view_for_row();
             ui.close_menu();
         }
         menu_group(ui, false);
-        if menu_item(ui, "rows", "Добірки рядків…", "", open).clicked() {
+        if menu_item(ui, "rows", "Добірки…", "", open).clicked() {
             self.groups_win = Some(String::new());
             ui.close_menu();
         }
@@ -2591,7 +2587,7 @@ impl App {
         // «Масові дії» — підменю: текст вирівняно з назвами інших пунктів (значок + 24)
         submenu_row(ui, "play", "Масові дії", |ui| self.menu_actions(ui));
         menu_group(ui, false);
-        if menu_item(ui, "history", "Історія масових дій…", "", open).clicked() {
+        if menu_item(ui, "history", "Історія змін…", "", open).clicked() {
             self.activity_win = true;
             ui.close_menu();
         }
@@ -2666,7 +2662,7 @@ impl App {
                 self.message = self.st.bulk_send(f);
                 ui.close_menu();
             }
-            if mi(ui, "Надіслати всі чернетки проєкту", true).clicked() {
+            if mi(ui, "Надіслати чернетки проєкту", true).clicked() {
                 self.message = self.st.bulk_send(None);
                 ui.close_menu();
             }
@@ -2674,7 +2670,7 @@ impl App {
                 self.message = self.st.bulk_approve(f);
                 ui.close_menu();
             }
-            if mi(ui, "Вичитати всі надіслані", true).clicked() {
+            if mi(ui, "Вичитати надіслані проєкту", true).clicked() {
                 self.message = self.st.bulk_approve(None);
                 ui.close_menu();
             }
@@ -2697,7 +2693,7 @@ impl App {
                 self.hints_open = true;
                 ui.close_menu();
             }
-            if mi(ui, "Пошук і заміна…", true).clicked() {
+            if mi(ui, "Заміна…  (Ctrl+H)", true).clicked() {
                 self.open_replace();
                 ui.close_menu();
             }
@@ -4725,7 +4721,7 @@ impl App {
         let Some((change, mut rows)) = self.tsync_win.take() else { return };
         let mut open = true;
         let (mut go, mut close) = (false, false);
-        dlg(format!("Оновити за глосарієм: {} → {}", change.old.join(", "), change.next)).open(&mut open).collapsible(false).default_width(720.0).default_height(480.0).show(ctx, |ui| {
+        dlg(format!("Застосувати зміни глосарія: {} → {}", change.old.join(", "), change.next)).open(&mut open).collapsible(false).default_width(720.0).default_height(480.0).show(ctx, |ui| {
             ui.label(RichText::new("Рядки зі старою формою терміна. Позначені лише впевнені заміни, де в оригіналі є цей термін; решту перевірте самі. Статус рядків не змінюється, дію можна скасувати.").size(crate::theme::snap(11.0)).color(MUTE));
             let n = rows.iter().filter(|r| r.1).count();
             ui.horizontal(|ui| {
@@ -4925,7 +4921,7 @@ mod ui_tests {
 
     /// Вибрати режим у списку шляху заголовка середньої секції («Таблиця  (F1)», «Редагування  (F2)», «Сцена  (F3)»).
     fn pick_mode(h: &mut Harness<'static, App>, label: &str) {
-        h.get_by_label("Режим перегляду").click();
+        h.get_by_label("Вигляд: Таблиця, Редагування, Сцена").click();
         h.run();
         h.get_by_label(label).click();
         h.run();
@@ -4970,7 +4966,7 @@ mod ui_tests {
         let mut h = harness(App::default());
         h.run();
         h.get_by_label("Відкрити гру…");
-        h.get_by_label("Відкрити проєкт із файлу…");
+        h.get_by_label("Відкрити проєкт…");
         h.get_by_label("Гру не відкрито");
     }
 
@@ -4991,7 +4987,7 @@ mod ui_tests {
         h.state_mut().focus = true;
         h.state_mut().rail = 1;
         h.run();
-        assert!(h.get_all_by_label("Надіслати").count() >= 1, "кнопка є в редакторі");
+        assert!(h.get_all_by_label("Надіслати на вичитку").count() >= 1, "кнопка є в редакторі");
     }
 
     #[test]
@@ -6376,7 +6372,7 @@ mod ui_tests {
         h.state_mut().draft_for = Some((0, 0));
         h.run();
         // кнопка «Надіслати» є і в панелі інструментів, і в редакторі
-        h.get_all_by_label("Надіслати").last().unwrap().click();
+        h.get_all_by_label("Надіслати на вичитку").last().unwrap().click();
         h.run();
         assert_eq!(h.state().st.progress().sent, 1);
         assert_eq!(h.state().message, "Надіслано");
@@ -6618,7 +6614,7 @@ mod ui_tests {
         h.run();
         h.get_by_label("Меню вікна «Рядки»: пошук").click();
         h.run();
-        h.get_by_label("Знайти  (Ctrl+F)").click();
+        h.get_by_label("Фільтр у списку  (Ctrl+F)").click();
         h.run();
         h.run();
         assert!(h.state().win_search[1], "поле пошуку рядків відкрито");
@@ -6666,7 +6662,7 @@ mod ui_tests {
         let w2 = centre(&h);
         assert!(!h.state().left_open && w2 >= w1 + 300.0, "ліва колонка закрита: {w1} → {w2}");
         // шлях із режимом лишається в заголовку полотна, що розтягнулось
-        assert!(h.query_by_label("Режим перегляду").is_some());
+        assert!(h.query_by_label("Вигляд: Таблиця, Редагування, Сцена").is_some());
         // клік по кнопці смужки знову відкриває ліву колонку
         h.get_by_label("Панель: Файли гри").click();
         h.run();
@@ -6708,7 +6704,7 @@ mod ui_tests {
         app.st.row = Some(0);
         let mut h = harness(app);
         h.run();
-        for label in ["Панель: Файли гри", "Права панель: Активність у рядку: хто, коли й що змінював"] {
+        for label in ["Панель: Файли гри", "Права панель: Історія рядка: хто, коли й що змінював"] {
             let r = h.get_by_label(label).bounding_box().unwrap();
             assert_eq!(((r.y0 + r.y1) / 2.0, r.x1 - r.x0, r.y1 - r.y0), (58.0, 28.0, 28.0), "{label}: {r:?}");
         }
@@ -6737,7 +6733,7 @@ mod ui_tests {
         h.state_mut().rail = 1;
         h.state_mut().draft_for = Some((0, 0));
         h.run();
-        let r = h.get_all_by_label("Надіслати").last().unwrap().bounding_box().unwrap();
+        let r = h.get_all_by_label("Надіслати на вичитку").last().unwrap().bounding_box().unwrap();
         assert_eq!(((r.x1 - r.x0).round(), (r.y1 - r.y0).round()), (40.0, 32.0), "{r:?}");
     }
 
@@ -8010,7 +8006,7 @@ mod ui_tests {
         app2.st.edit(0, rows[3], "Еліксир");
         let mut h = harness(app2);
         h.run_steps(3);
-        h.get_by_label("Надіслати").click();
+        h.get_by_label("Надіслати на вичитку").click();
         h.run_steps(3);
         let st = &h.state().st;
         assert!(rows[..3].iter().all(|r| st.target_of(0, *r) == "Еліксир"), "повтори отримали переклад");
@@ -8682,7 +8678,7 @@ mod ui_tests {
             shot(&mut h, "s6-palette-commands");
             h.state_mut().search_win = None;
             h.run();
-            if let Some(b) = h.query_by_label("Пошук і фільтри") {
+            if let Some(b) = h.query_by_label("Фільтри") {
                 b.click();
                 shot(&mut h, "s7-search-field");
             }
@@ -9310,7 +9306,7 @@ mod ui_tests {
         h.run();
         assert!(h.state().st.play_hero().is_none());
         // запуск і збірка — дві кнопки угорі: стрілка розкриває список, у ньому «Персонаж» розкриває героїв бази
-        h.get_by_label("Запустити (виконати вибране зліва)");
+        h.get_by_label("Запустити гру");
         h.get_by_label("Гра з початку").click();
         h.run();
         h.run();
@@ -10810,8 +10806,8 @@ mod ui_tests {
         press_at(&mut h, p);
         h.run();
         h.run();
-        assert!(h.query_by_label("Добірки рядків…").is_some(), "меню Інструменти відкрилось");
-        let p = center_of(&h, "Добірки рядків…");
+        assert!(h.query_by_label("Добірки…").is_some(), "меню Інструменти відкрилось");
+        let p = center_of(&h, "Добірки…");
         h.input_mut().events.push(egui::Event::PointerMoved(p));
         h.run();
         press_at(&mut h, p);
@@ -10913,7 +10909,7 @@ mod ui_tests {
         press_at(&mut h, p);
         h.run();
         h.run();
-        assert!(h.query_by_label("Повернути оригінали гри").is_some(), "пункт є в меню «Файл»");
+        assert!(h.query_by_label("Відновити оригінали гри").is_some(), "пункт є в меню «Файл»");
     }
 
     /// Екран «Глосарій» на весь центр: пропозиція правила приймається кнопкою (текст не змінюється), зміна запису відкриває
@@ -11868,7 +11864,7 @@ mod ui_tests {
         app.run_cfg = 1;
         let mut h = harness(app);
         h.run_steps(3);
-        assert!(h.query_by_label("Закрити гру негайно (без збереження в самій грі)").is_none(), "поки гру не запущено, ■ нема");
+        assert!(h.query_by_label("Зупинити гру").is_none(), "поки гру не запущено, ■ нема");
         h.state_mut().st.play_game().unwrap();
         for _ in 0..200 {
             h.run();
@@ -11883,10 +11879,10 @@ mod ui_tests {
             std::fs::create_dir_all(&dir).unwrap();
             h.render().unwrap().save(dir.join("run-game.png")).unwrap();
         }
-        h.get_by_label("Закрити гру негайно (без збереження в самій грі)").click();
+        h.get_by_label("Зупинити гру").click();
         h.run_steps(3);
         assert!(!h.state_mut().st.game_running(), "гру закрито");
-        assert!(h.query_by_label("Закрити гру негайно (без збереження в самій грі)").is_none(), "після закриття ■ зникає");
+        assert!(h.query_by_label("Зупинити гру").is_none(), "після закриття ■ зникає");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -11900,7 +11896,7 @@ mod ui_tests {
         app.st.row = Some(0);
         let mut h = harness(app);
         h.run_steps(3);
-        h.get_by_label("Запустити (виконати вибране зліва)");
+        h.get_by_label("Запустити гру");
         h.get_by_label("Гра з початку");
         assert!(h.query_by_label_contains("Збірка (файл)").is_none() && h.query_by_label_contains("Зібрати переклад").is_none(), "кнопки збірки вгорі нема");
         assert!(h.query_by_label_contains("Сповіщення").is_none(), "дзвіночка нема");
@@ -12003,7 +11999,7 @@ mod ui_tests {
         app.focus = true;
         let mut h = harness(app);
         h.run_steps(4);
-        h.get_by_label("Код гри: де цей текст у файлах js").click();
+        h.get_by_label("Показати в коді гри").click();
         h.run_steps(3);
         let place = h.state().code_win.as_ref().and_then(|w| w.cur_place());
         assert_eq!(place.as_ref().map(|p| p.0.as_str()), Some("Items.json"), "значок </> веде до файлу даних гри");
@@ -12012,7 +12008,12 @@ mod ui_tests {
         h.run_steps(2);
         h.state_mut().search_win = Some(usearch::SearchUi::with_scope("Options", usearch::Scope::Rows));
         h.run_steps(4);
-        h.get_by_label("Показати в коді гри").click();
+        // однакова назва в редакторі й у панелі пошуку (одна дія — одна назва): беремо кнопку з вікна пошуку, воно поверх
+        let wide = h.get_all_by_label("Показати в коді гри").max_by(|a, b| {
+            let w = |n: &egui_kittest::kittest::Node<'_>| n.bounding_box().map_or(0.0, |r| r.x1 - r.x0);
+            w(a).total_cmp(&w(b))
+        });
+        wide.unwrap().click();
         h.run_steps(4);
         assert!(h.state().search_win.is_none(), "пошук закрився");
         assert_eq!(h.state().code_win.as_ref().and_then(|w| w.cur_place()).map(|p| p.0), Some("Items.json".to_string()));

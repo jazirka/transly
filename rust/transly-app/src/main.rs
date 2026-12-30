@@ -12027,6 +12027,72 @@ mod ui_tests {
         assert_eq!(place, Some(("plugins/TitleMenu.js".to_string(), 128)), "збіг у js — на рядку коду");
     }
 
+    /// Текст у редагуванні не перескакує: звичайний (редагований) вигляд поля має ті самі переноси й висоту рядків, що й вигляд «як у грі» для того самого тексту.
+    #[test]
+    fn the_edited_text_wraps_and_spaces_lines_exactly_like_the_game_view() {
+        let data = game("nojump");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let mut h = harness(app);
+        h.run_steps(2);
+        let ctx = h.ctx.clone();
+        let text = "Перший розділ старої казки, якою лякали дітей, аби ті не блукали самі. Цей примірник, схоже, зберіг первісний характер оповіді, на відміну від позбавлених гостроти сучасних версій.";
+        let game_w = h.state().game_text_width(15.0);
+        let field_w = 688.0;
+        assert!(game_w < field_w, "вікно гри вужче за поле: саме тоді вид міг би перескакувати ({game_w})");
+        let (mut game_job, _) = h.state_mut().game_field_job_for(&ctx, text, 15.0, None).expect("вигляд як у грі");
+        game_job.wrap.max_width = field_w.min(game_w);
+        // `edit_job` сам бере шрифти, тож будуємо його поза замком шрифтів
+        let plain_job = layout::edit_job(&ctx, text.to_string(), field_w, game_w);
+        let (gg, pg) = ctx.fonts(|f| (f.layout_job(game_job), f.layout_job(plain_job)));
+        assert_eq!(gg.rows.len(), pg.rows.len(), "однакова кількість рядків");
+        assert!((gg.size().y - pg.size().y).abs() < 0.5, "однакова висота: {} проти {}", gg.size().y, pg.size().y);
+    }
+
+    /// Знімки шрифту й переносів у режимі редагування (простій, наведення, фокус) із продовженням опису: `TRANSLY_SHOTS=<тека> cargo test -p transly-app edit_font_shots -- --ignored`.
+    #[test]
+    #[ignore]
+    fn edit_font_shots() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-fontshots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let tale = "The first chapter of an old tale told to scare children so they would not wander off alone. This copy seems to keep the original character of the story,";
+        let rows: Vec<serde_json::Value> = (1..=3).map(|i| serde_json::json!({"id": i, "description": tale, "name": format!("Book {i}"), "note": "\nunlike the sanitised modern versions, which lost their bite.\n<tag>"})).collect();
+        let mut all = vec![serde_json::Value::Null];
+        all.extend(rows);
+        std::fs::write(data.join("Items.json"), serde_json::Value::Array(all).to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.key_of(0, *r) == "[3].description").unwrap();
+        let (pos, _, _) = app.st.note_continuation(0, r).expect("продовження");
+        app.st.edit(0, r, "Перший розділ старої казки, якою лякали дітей, аби ті не блукали самі. Цей примірник, схоже, зберіг первісний характер оповіді,");
+        app.st.edit(0, pos, "на відміну від позбавлених гостроти сучасних версій.");
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(4);
+        h.render().unwrap().save(dir.join("font-idle.png")).unwrap();
+        // наведення на поле перекладу
+        let tb = h.get_by_label("Переклад").bounding_box().unwrap();
+        let p = pos2(((tb.x0 + tb.x1) / 2.0) as f32, tb.y0 as f32 + 20.0);
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run_steps(3);
+        h.render().unwrap().save(dir.join("font-hover.png")).unwrap();
+        // фокус: клік у поле
+        h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+        h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+        h.run_steps(4);
+        h.render().unwrap().save(dir.join("font-focus.png")).unwrap();
+        // наведення на оригінал
+        let sp = pos2(560.0, 150.0);
+        h.input_mut().events.push(egui::Event::PointerMoved(sp));
+        h.run_steps(4);
+        h.render().unwrap().save(dir.join("font-src-hover.png")).unwrap();
+    }
+
     /// Перелік підписів усіх кнопок на екранах і в меню (для наведення порядку в назвах): `TRANSLY_SHOTS=<тека> cargo test -p transly-app buttons_inventory -- --ignored`.
     #[test]
     #[ignore]

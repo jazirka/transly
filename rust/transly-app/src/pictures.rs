@@ -534,9 +534,17 @@ impl App {
         let game = if raw { None } else { self.game_field_job(&ui.ctx().clone(), text, size) };
         let mut job = match &game {
             Some((j, _)) => j.clone(),
-            None => source_job_sized(&view.text, &shown_marks, size, line_height),
+            None => {
+                let mut j = source_job_sized(&view.text, &shown_marks, size, line_height);
+                let gf = crate::theme::game_font(ui.ctx(), size);
+                j.sections.iter_mut().for_each(|s| {
+                    s.format.font_id = gf.clone();
+                    s.format.line_height = Some(size * crate::gameview::LINE_RATIO);
+                });
+                j
+            }
         };
-        job.wrap.max_width = if game.is_some() { ui.available_width().min(self.game_text_width(size)) } else { ui.available_width() };
+        job.wrap.max_width = ui.available_width().min(self.game_text_width(size));
         let galley = ui.fonts(|f| f.layout_job(job.clone()));
         let lr = ui.add(egui::Label::new(job).selectable(selectable));
         paint_icon_slots(ui.painter(), &galley, lr.rect.min, game.as_ref().map_or(&view.slots[..], |(_, s)| &s[..]));
@@ -563,10 +571,19 @@ impl App {
         let mut layouter = |ui: &egui::Ui, _t: &str, wrap: f32| {
             let mut job = match &game {
                 Some((j, _)) => j.clone(),
-                None => source_job_sized(&shown, &shown_marks, size, line_height),
+                None => {
+                    // при наведенні (текст можна виділяти) шрифт, міжрядковий інтервал і ширина переносу ті самі, що й «як у грі»: текст не перескакує
+                    let mut j = source_job_sized(&shown, &shown_marks, size, line_height);
+                    let gf = crate::theme::game_font(ui.ctx(), size);
+                    j.sections.iter_mut().for_each(|s| {
+                        s.format.font_id = gf.clone();
+                        s.format.line_height = Some(size * crate::gameview::LINE_RATIO);
+                    });
+                    j
+                }
             };
             // у грі рядки ламаються по ширині вікна повідомлень, а не поля
-            job.wrap.max_width = if game.is_some() { wrap.min(game_w) } else { wrap };
+            job.wrap.max_width = wrap.min(game_w);
             ui.fonts(|f| f.layout_job(job))
         };
         let decor = game.as_ref().map(|_| crate::gameview::reserve_decor(ui.painter()));

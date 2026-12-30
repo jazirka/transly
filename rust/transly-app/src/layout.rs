@@ -628,6 +628,14 @@ fn thread_chip(ui: &mut egui::Ui, dot: Color32, en: &str, uk: &str, pending: boo
 }
 
 /// Заголовок картки: великі літери 12 і, за потреби, підпис; колір підпису й лівий відступ: у `.ph` (панелі) — 10 і підпис кольору тексту (`.lt-f`), у `.thr>.lbl` (картка «Внески») — 12 і приглушений лічильник.
+/// Звичайний (редагований) вигляд тексту поля: шрифт гри, міжрядковий інтервал гри і ширина переносу вікна повідомлень гри, щоб текст не перескакував
+/// між виглядом «як у грі» (спокій) і редагуванням (фокус), а також збігався з оригіналом і продовженням опису.
+pub(crate) fn edit_job(ctx: &egui::Context, shown: String, wrap: f32, game_w: f32) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::simple(shown, crate::theme::game_font(ctx, 15.0), TEXT, wrap.min(game_w));
+    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(15.0 * crate::gameview::LINE_RATIO));
+    job
+}
+
 /// Відступ вмісту від краю рамки в режимі редагування: текст оригіналу й перекладу, початок значків і правий край кнопок (внутрішній, без рамки в 1 px).
 pub(crate) const EDIT_PAD: f32 = 14.0;
 /// Кнопки в куті рамки поля перекладу (кошик, «Надіслати») стоять з однаковим відступом від обох країв кута, а їхній радіус — радіус рамки мінус цей відступ
@@ -4395,7 +4403,7 @@ impl App {
                     // оригінал — стандартне текстове поле лише для читання: виділення працює, як у решті інтерфейсу; виділене слово
                     // запам'ятовується для швидкого додавання терміна (Ctrl+G, меню)
                     let src_label_id = ui.id().with(("src-label", r));
-                    let (resp, galley, gpos, icons, sel) = self.icon_source(ui, src_label_id, &src_text, &marks, (15.0, Some(22.5)));
+                    let (resp, galley, gpos, icons, sel) = self.icon_source(ui, src_label_id, &src_text, &marks, (15.0, Some(15.0 * crate::gameview::LINE_RATIO)));
                     if !icons {
                         // виділення поля переписує запам'ятоване лише тоді, коли воно змінилось (інакше стерло б слово, вибране правим кліком)
                         let last_id = ui.id().with(("src-last-sel", f, r));
@@ -4428,7 +4436,7 @@ impl App {
                         dashed_divider(ui, 0.0);
                         ui.add_space(8.0);
                         // продовження — теж стандартне поле лише для читання, тож його виділяють так само, як оригінал
-                        self.icon_source(ui, ui.id().with(("cont-label", r)), &cont, &[], (15.0, Some(22.5)));
+                        self.icon_source(ui, ui.id().with(("cont-label", r)), &cont, &[], (15.0, Some(15.0 * crate::gameview::LINE_RATIO)));
                     }
                 });
                 let cont_row = self.st.note_continuation(f, r).map(|(p, _, _)| p);
@@ -4562,9 +4570,12 @@ impl App {
                             return ui.fonts(|f| f.layout_job(job));
                         }
                         let shown = if !tr_view.is_empty() && text == draft_snap { tr_view.text.clone() } else { text.to_owned() };
-                        let mut job = egui::text::LayoutJob::simple(shown, crate::theme::game_font(ui.ctx(), 15.0), TEXT, wrap);
-                        job.sections.iter_mut().for_each(|s| s.format.line_height = Some(22.5));
-                        ui.fonts(|f| f.layout_job(job))
+                        // під час редагування рядки ламаються по тій самій ширині, що й «як у грі» (і в оригіналі), тож текст не перескакує при наведенні й фокусі
+                        {
+                            // `edit_job` сам бере шрифти, тож будуємо його поза замком `ui.fonts` (інакше взаємне блокування)
+                            let job = edit_job(ui.ctx(), shown, wrap, game_w15);
+                            ui.fonts(|f| f.layout_job(job))
+                        }
                     };
                     let mut edit = egui::TextEdit::multiline(&mut self.draft).desired_rows(4).desired_width(f32::INFINITY).font(ip(15.0)).layouter(&mut lay).frame(false).margin(vec2(14.0, 12.0)).min_size(vec2(0.0, 120.0));
                     if let Some(g) = &ghost {
@@ -4632,14 +4643,16 @@ impl App {
                         ui.add_space(0.0);
                         dashed_divider(ui, 14.0);
                         let mut cur = self.cont_buf.as_mut().map(|b| std::mem::take(&mut b.3)).unwrap_or_default();
+                        // той самий шрифт, розмір, міжрядковий інтервал і ширина переносу, що й у полі перекладу та в оригіналі
                         let ce = egui::TextEdit::multiline(&mut cur)
                             .id(ui.id().with(("cont-tr", f, pos)))
                             .desired_rows(2)
                             .desired_width(f32::INFINITY)
                             .font(ip(15.0))
+                            .layouter(&mut lay)
                             .frame(false)
                             .margin(vec2(14.0, 10.0))
-                            .hint_text(RichText::new("Переклад продовження опису").italics().font(ip(15.0)).color(GHOST_INK))
+                            .hint_text(RichText::new("Переклад продовження опису").italics().font(crate::theme::game_font(ui.ctx(), 15.0)).color(GHOST_INK))
                             .show(ui);
                         ce.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Переклад продовження опису"));
                         cont_focus = ce.response.has_focus();

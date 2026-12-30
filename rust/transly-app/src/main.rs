@@ -2091,29 +2091,85 @@ impl App {
         });
     }
 
-    /// Показник прогресу проєкту на верхній панелі: смужка за станами рядків і «N% перекладено»; наведення дає зведення.
-    fn progress_chip(&self, ui: &mut egui::Ui, screen_w: f32) {
+    /// Показник прогресу проєкту на верхній панелі («дві лінії», за вибором власника): верхня лінія — скільки перекладено взагалі, нижня розкладає
+    /// перекладене за станами (вичитано, надіслано, чернетки) так, що навіть кілька рядків лишаються видимим відрізком (ширина за коренем із кількості,
+    /// але не вужче 7 px); відсоток моноширинним шрифтом. Наведення на відрізок пояснює стан, клік показує в таблиці лише ці рядки.
+    fn progress_chip(&mut self, ui: &mut egui::Ui, screen_w: f32) {
         let p = self.st.progress();
         let done = p.draft + p.sent + p.approved;
         let pct = (done * 100).checked_div(p.total).unwrap_or(0);
-        let bar_w = if screen_w > 1500.0 { 110.0 } else if screen_w > 1180.0 { 80.0 } else { 60.0 };
+        let bar_w = if screen_w > 1500.0 { 150.0 } else if screen_w > 1180.0 { 120.0 } else { 90.0 };
         let lead = ui.painter().layout_no_wrap(format!("{pct}%"), mp(13.0), TEXT);
-        let tail = (screen_w > 1050.0).then(|| ui.painter().layout_no_wrap("перекладено".to_string(), ip(12.5), MUTE));
-        let w = 8.0 + bar_w + 9.0 + lead.size().x + tail.as_ref().map_or(0.0, |t| 5.0 + t.size().x) + 8.0;
+        let w = 8.0 + bar_w + 9.0 + lead.size().x + 8.0;
         let (rect, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ProgressIndicator, true, format!("Прогрес перекладу: {pct}%")));
         if resp.hovered() {
             ui.painter().rect_filled(rect, CornerRadius::same(8), over_ground_at(rect.center(), 0.07));
         }
-        let bar = Rect::from_min_size(pos2(rect.left() + 8.0, rect.center().y - 4.0), vec2(bar_w, 8.0));
-        layout::status_bar(ui.painter(), bar, &p, TRACK);
-        let mut x = bar.right() + 9.0;
-        ui.painter().galley(pos2(x, rect.center().y - lead.size().y / 2.0), lead.clone(), TEXT);
-        x += lead.size().x + 5.0;
-        if let Some(t) = tail {
-            ui.painter().galley(pos2(x, rect.center().y - t.size().y / 2.0), t, MUTE);
+        let cy = rect.center().y;
+        // верхня лінія: перекладено до решти
+        let top = Rect::from_min_size(pos2(rect.left() + 8.0, cy - 8.0), vec2(bar_w, 5.0));
+        ui.painter().rect_filled(top, CornerRadius::same(3), TRACK);
+        if done > 0 {
+            let fw = (bar_w * done as f32 / p.total.max(1) as f32).max(3.0);
+            ui.painter().rect_filled(Rect::from_min_size(top.min, vec2(fw, 5.0)), CornerRadius::same(3), theme::ST_DRAFT);
         }
-        resp.on_hover_text(format!("Перекладено {} з {} рядків: чернетки, надіслані й вичитані разом", fmt_n(done), fmt_n(p.total)));
+        // нижня лінія: перекладене за станами, відрізки не вужчі за 7 px
+        let parts: [(Color32, &str, &str, usize, Filter); 3] = [
+            (theme::ST_APPROVED, "Вичитано", "Переклад перевірено й затверджено", p.approved, Filter::Approved),
+            (theme::ST_SENT, "Надіслано на вичитку", "Чекає, поки хтось перевірить", p.sent, Filter::Sent),
+            (theme::ST_DRAFT, "Чернетки", "Переклад є, але ще не надіслано", p.draft, Filter::Draft),
+        ];
+        let weights: Vec<f32> = parts.iter().map(|x| (x.3 as f32).sqrt()).collect();
+        let sum: f32 = weights.iter().sum();
+        let mut widths: Vec<f32> = weights.iter().map(|wt| if sum > 0.0 { (wt / sum * bar_w).max(7.0) } else { 0.0 }).collect();
+        let shown: Vec<usize> = (0..3).filter(|k| parts[*k].3 > 0).collect();
+        let total_w: f32 = shown.iter().map(|k| widths[*k]).sum();
+        if total_w > 0.0 {
+            for k in &shown {
+                widths[*k] *= bar_w / total_w;
+            }
+        }
+        let low = Rect::from_min_size(pos2(rect.left() + 8.0, cy + 1.0), vec2(bar_w, 5.0));
+        ui.painter().rect_filled(low, CornerRadius::same(3), TRACK);
+        let mut x = low.left();
+        let mut clicked: Option<Filter> = None;
+        for k in shown {
+            let (col, name, what, n, filter) = &parts[k];
+            let seg = Rect::from_min_size(pos2(x, low.top()), vec2((widths[k] - 1.5).max(3.0), 5.0));
+            // область наведення вища й ширша за сам відрізок, щоб у малий можна було влучити
+            let hit = Rect::from_min_max(pos2(seg.left() - 1.5, rect.top() + 1.0), pos2(seg.right() + 1.5, rect.bottom() - 1.0));
+            let sresp = ui.interact(hit.intersect(rect), ui.id().with(("progseg", k)), Sense::click());
+            sresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Показати рядки: {name} ({n})")));
+            let fill = if sresp.hovered() { over_color(*col, Color32::WHITE, 0.25) } else { *col };
+            ui.painter().rect_filled(if sresp.hovered() { seg.expand2(vec2(0.0, 1.5)) } else { seg }, CornerRadius::same(3), fill);
+            let share = (*n * 100) as f32 / p.total.max(1) as f32;
+            let share_txt = if share < 1.0 { "менше 1%".to_string() } else { format!("{}%", share.round() as i64) };
+            let sresp = sresp.on_hover_ui(|ui| {
+                ui.set_min_width(230.0);
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
+                ui.painter().circle_filled(pos2(r.left() + 4.0, r.center().y), 4.0, *col);
+                ui.painter().text(pos2(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, *name, ipw(13.0, 600), TEXT);
+                ui.label(RichText::new(*what).font(ip(12.5)).color(MUTE));
+                ui.add_space(6.0);
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+                ui.painter().text(r.left_center(), Align2::LEFT_CENTER, format!("{} рядків", fmt_n(*n)), mp(12.0), TEXT);
+                ui.painter().text(r.right_center(), Align2::RIGHT_CENTER, share_txt.clone(), mp(12.0), MUTE);
+                ui.add_space(6.0);
+                ui.label(RichText::new("Клік показує в таблиці лише ці рядки").font(ip(11.5)).color(DIM));
+            });
+            if sresp.clicked() {
+                clicked = Some(*filter);
+            }
+            x += widths[k];
+        }
+        ui.painter().galley(pos2(top.right() + 9.0, cy - lead.size().y / 2.0), lead, TEXT);
+        // верхня лінія й відсоток: загальне зведення
+        let overall = ui.interact(Rect::from_min_max(pos2(top.left(), rect.top()), pos2(top.right(), cy - 1.0)), ui.id().with("progtop"), Sense::hover());
+        overall.on_hover_text(format!("Перекладено {} з {} рядків: чернетки, надіслані й вичитані разом", fmt_n(done), fmt_n(p.total)));
+        if let Some(f) = clicked {
+            self.st.filter = f;
+        }
     }
 
     /// Знайдено нову збірку, яку можна завантажити.
@@ -12203,6 +12259,25 @@ mod ui_tests {
         });
         h.run_steps(3);
         h.render().unwrap().save(dir.join("progress-variants.png")).unwrap();
+    }
+
+    /// Смужка прогресу «дві лінії»: відрізки нижньої лінії — кнопки, клік показує в таблиці лише рядки цього стану.
+    #[test]
+    fn the_progress_line_segments_filter_the_rows_by_state() {
+        let mut app = construction_game("progseg");
+        // чернетка: переклад без надсилання
+        let blank = (0..app.st.row_count(0)).find(|r| app.st.target_of(0, *r).is_empty()).unwrap();
+        app.st.edit(0, blank, "Чернетка");
+        app.st.row = Some(0);
+        let mut h = harness(app);
+        h.run_steps(3);
+        h.get_by_label_contains("Прогрес перекладу");
+        h.get_by_label_contains("Показати рядки: Надіслано на вичитку").click();
+        h.run_steps(2);
+        assert_eq!(h.state().st.filter, Filter::Sent);
+        h.get_by_label_contains("Показати рядки: Чернетки").click();
+        h.run_steps(2);
+        assert_eq!(h.state().st.filter, Filter::Draft);
     }
 
     /// Перелік підписів усіх кнопок на екранах і в меню (для наведення порядку в назвах): `TRANSLY_SHOTS=<тека> cargo test -p transly-app buttons_inventory -- --ignored`.

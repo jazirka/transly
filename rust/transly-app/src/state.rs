@@ -9,7 +9,9 @@ use transly_core::project::{deserialize, empty_project, serialize, FileView, Sav
 use transly_core::ingest::{ingest_note, ingest_quiet, plan_ingest};
 use transly_core::journal::{commit_rows, record_change};
 use transly_core::historyview::{history_rows, HistoryRow};
-use transly_core::tm::{FindOpts, TmEntry, TmIndex, TmMatch};
+use transly_core::tm::{FindOpts, TmEntry, TmIndex};
+#[cfg(test)]
+use transly_core::tm::TmMatch;
 use transly_core::groups::RowRef;
 use transly_core::comments::{delete_comment, edit_comment, reply_to, resolve_thread, threads_of, Thread};
 use transly_core::workflow::add_comment;
@@ -835,6 +837,7 @@ const MINE_AGAIN: std::time::Duration = std::time::Duration::from_secs(10);
 const MINE_ROWS: usize = 20000;
 
 /// Назви з гри в оригіналі рядка з їхнім перекладом, і мовці файлу з числом рядків.
+#[cfg(test)]
 type NamesInRow = Vec<(transly_core::gamenames::GameName, String)>;
 type SpeakerCounts = Vec<(String, usize)>;
 
@@ -920,7 +923,9 @@ impl Dismissed {
 struct FrameCaches {
     counts: Option<(u64, std::rc::Rc<Vec<Counts>>)>,
     /// Підказки пам'яті для вибраного рядка: (файл, рядок, версія).
+    #[cfg(test)]
     tm: Option<((usize, usize, u64), Vec<TmMatch>)>,
+    #[cfg(test)]
     names: Option<((usize, usize, u64), NamesInRow)>,
     speakers: Option<((usize, u64), SpeakerCounts)>,
     /// Примари з однаковим оригіналом для файлу: (файл, версія) → рядок → примара; і примари з пам'яті, що вже порахували для цієї версії (рядок → примара чи нічого).
@@ -1109,7 +1114,6 @@ pub struct LearnedView {
     pub of: usize,
     pub share: f64,
     pub sure: bool,
-    pub alts: Vec<String>,
     /// Де слово в оригіналі й де його відповідник у перекладі (UTF-16); `None` — переклад передає слово інакше.
     pub src: (usize, usize),
     pub dst: Option<(usize, usize)>,
@@ -2335,6 +2339,7 @@ impl AppState {
         }
     }
 
+    #[cfg(test)]
     pub fn tm_matches(&self, f: usize, r: usize) -> Vec<TmMatch> {
         let key = (f, r, self.rev);
         if let Some((k, v)) = self.frame_caches.borrow().tm.as_ref() {
@@ -2347,6 +2352,7 @@ impl AppState {
         v
     }
 
+    #[cfg(test)]
     fn tm_matches_now(&self, f: usize, r: usize) -> Vec<TmMatch> {
         self.ensure_tm();
         let own_s = self.source_of(f, r);
@@ -3583,6 +3589,7 @@ impl AppState {
         None
     }
 
+    #[cfg(test)]
     /// Нитки рядка: кожен запис глосарія, що є в оригіналі, і чи передає його переклад (власний відповідник, варіант, нічого, ще не перекладено).
     pub fn strands(&self, f: usize, r: usize) -> Vec<(transly_core::strands::Strand, Term)> {
         let terms = self.terms();
@@ -3590,6 +3597,7 @@ impl AppState {
         transly_core::strands::strands_of(&src, &tgt, &terms).into_iter().filter_map(|s| terms.get(s.term).cloned().map(|t| (s, t))).collect()
     }
 
+    #[cfg(test)]
     /// Назви, які гра визначає сама (предмети, навички, персонажі…) і які згадано в оригіналі рядка, з їхніми поточними перекладами.
     pub fn game_names_in(&self, f: usize, r: usize) -> Vec<(transly_core::gamenames::GameName, String)> {
         let key = (f, r, self.rev);
@@ -3603,6 +3611,7 @@ impl AppState {
         v
     }
 
+    #[cfg(test)]
     fn game_names_now(&self, f: usize, r: usize) -> Vec<(transly_core::gamenames::GameName, String)> {
         let stamp = self.views.iter().map(|v| v.units.len()).sum::<usize>() + self.views.len();
         let mut cache = self.names_cache.borrow_mut();
@@ -4152,7 +4161,7 @@ impl AppState {
             .into_iter()
             .filter_map(|t| {
                 let p = &d.pairs[t.pair];
-                (!known.contains(&p.key) && !self.is_dismissed("auto", &p.key)).then(|| LearnedView { en: p.en.clone(), uk: p.uk.clone(), key: p.key.clone(), rows: p.rows, of: p.of, share: p.share, sure: p.sure(), alts: p.alts.iter().map(|a| a.0.clone()).collect(), src: t.src, dst: t.dst })
+                (!known.contains(&p.key) && !self.is_dismissed("auto", &p.key)).then(|| LearnedView { en: p.en.clone(), uk: p.uk.clone(), key: p.key.clone(), rows: p.rows, of: p.of, share: p.share, sure: p.sure(), src: t.src, dst: t.dst })
             })
             .collect()
     }

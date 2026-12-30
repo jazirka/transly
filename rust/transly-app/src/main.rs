@@ -1190,7 +1190,7 @@ impl App {
 
     /// Меню кнопки «Запустити» (`#runpop`): що запускати (гра з початку чи поточна сцена) і за якого персонажа.
     fn run_menu(&mut self, ui: &mut egui::Ui) {
-        let items = [("Запустити гру", "Записати переклад із чернетками й запустити гру для тестування", "game"), ("Поточна сцена", "Гра починається там, де цей текст видно: зі сцени, з меню предметів чи навичок або з бою", "flag")];
+        let items = [("Гра з початку", "Переклад із чернетками, для тестування", "game"), ("З поточної сцени", "Де видно цей рядок", "flag")];
         let mut run = None;
         for (i, (name, sub, ic)) in items.iter().enumerate() {
             let idx = i + 1;
@@ -1226,6 +1226,19 @@ impl App {
 }
 
 /// Заголовок розділу в списку (`.pj-h`): відступи 6 зверху, 2 знизу, 10 ліворуч, 12 пікселів, приглушений.
+/// Пункт нижнього рядка: значок 13 px і текст 11 px, відступ 5 по боках, підсвітка при наведенні.
+fn status_chip(ui: &mut egui::Ui, icon: &str, text: &str, ink: Color32, name: &str) -> egui::Response {
+    let g = ui.painter().layout_no_wrap(text.to_string(), ip(11.0), ink);
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 10.0 + 13.0 + 5.0, 20.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+    if resp.hovered() {
+        ui.painter().rect_filled(r, CornerRadius::same(crate::theme::R2), GHOST_HOVER);
+    }
+    icons::paint(ui, Rect::from_center_size(pos2(r.left() + 5.0 + 6.5, r.center().y), vec2(13.0, 13.0)), icon, ink);
+    ui.painter().galley(pos2(r.left() + 5.0 + 13.0 + 5.0, r.center().y - g.size().y / 2.0), g, ink);
+    resp
+}
+
 fn inbox_head(ui: &mut egui::Ui, text: &str) {
     let g = ui.painter().layout_no_wrap(text.to_string(), ip(12.5), MUTE);
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0 + g.size().y + 2.0), Sense::hover());
@@ -2041,7 +2054,8 @@ impl App {
                         let for_run = self.st.build_is_for_run();
                         let rs = if building && for_run { RunState::Building(secs) } else if self.st.game_running() { RunState::Game } else { RunState::Idle };
                         let name = if self.run_cfg == 2 { "З поточної сцени" } else { "Гра з початку" };
-                        let sel = pill(ui, None, Some("game"), name, true, false).on_hover_text("Що запускати: гру з початку чи зі сцени поточного рядка; персонаж");
+                        let sel = pill(ui, None, Some("game"), name, true, false);
+                        let sel = if ui.memory(|m| m.is_popup_open(ui.make_persistent_id("runpop"))) { sel } else { sel.on_hover_text("Що запускати") };
                         pop_left_keep(ui, &sel, "runpop", 290.0, |ui| self.run_menu(ui));
                         if (rs != RunState::Idle || building) && stop_button(ui, if building { "Зупинити збірку" } else { "Зупинити гру" }, if building { "Зупинити збірку: у гру нічого не запишеться" } else { "Закрити гру негайно (без збереження в самій грі)" }).clicked() {
                             self.message = if building { self.st.cancel_build() } else { self.st.close_game() };
@@ -2076,13 +2090,13 @@ impl App {
         });
     }
 
-    /// Показник прогресу проєкту на верхній панелі: смужка за станами рядків і «N% перекладено»; наведення розкриває картку, що означає кожне число.
+    /// Показник прогресу проєкту на верхній панелі: смужка за станами рядків і «N% перекладено»; наведення дає зведення.
     fn progress_chip(&self, ui: &mut egui::Ui, screen_w: f32) {
         let p = self.st.progress();
         let done = p.draft + p.sent + p.approved;
         let pct = (done * 100).checked_div(p.total).unwrap_or(0);
         let bar_w = if screen_w > 1500.0 { 110.0 } else if screen_w > 1180.0 { 80.0 } else { 60.0 };
-        let lead = ui.painter().layout_no_wrap(format!("{pct}%"), ipw(13.0, 600), TEXT);
+        let lead = ui.painter().layout_no_wrap(format!("{pct}%"), mp(13.0), TEXT);
         let tail = (screen_w > 1050.0).then(|| ui.painter().layout_no_wrap("перекладено".to_string(), ip(12.5), MUTE));
         let w = 8.0 + bar_w + 9.0 + lead.size().x + tail.as_ref().map_or(0.0, |t| 5.0 + t.size().x) + 8.0;
         let (rect, resp) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
@@ -2098,56 +2112,7 @@ impl App {
         if let Some(t) = tail {
             ui.painter().galley(pos2(x, rect.center().y - t.size().y / 2.0), t, MUTE);
         }
-        resp.on_hover_ui(|ui| self.progress_card(ui, &p));
-    }
-
-    /// Картка прогресу (при наведенні): що означає «перекладено» й кожен стан, плюс поточний файл, файли, помилки QA й сеанс.
-    fn progress_card(&self, ui: &mut egui::Ui, p: &state::Counts) {
-        ui.set_width(372.0);
-        let done = p.draft + p.sent + p.approved;
-        let pct = |n: usize| (n * 100).checked_div(p.total).unwrap_or(0);
-        ui.label(RichText::new("Прогрес перекладу проєкту").font(ipw(13.5, 600)).color(TEXT));
-        ui.add_space(2.0);
-        ui.label(RichText::new(format!("Перекладено {} з {} рядків ({}%): це рядки, у яких уже є переклад — чернетки, надіслані й вичитані разом.", fmt_n(done), fmt_n(p.total), pct(done))).font(ip(12.5)).color(MUTE));
-        ui.add_space(8.0);
-        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
-        layout::status_bar(ui.painter(), bar, p, TRACK);
-        ui.add_space(8.0);
-        let rows: [(Color32, &str, &str, usize); 4] = [
-            (theme::ST_APPROVED, "Вичитано", "переклад перевірено й затверджено", p.approved),
-            (theme::ST_SENT, "Надіслано на вичитку", "чекає, поки хтось перевірить", p.sent),
-            (theme::ST_DRAFT, "Чернетки", "переклад є, але ще не надіслано", p.draft),
-            (DIM, "Без перекладу", "лишилося зробити", p.total.saturating_sub(done)),
-        ];
-        for (col, name, what, n) in rows {
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
-            ui.painter().circle_filled(pos2(r.left() + 5.0, r.top() + 10.0), 4.0, col);
-            ui.painter().text(pos2(r.left() + 18.0, r.top() + 10.0), Align2::LEFT_CENTER, name, ip(13.0), TEXT);
-            ui.painter().text(pos2(r.left() + 18.0, r.top() + 26.0), Align2::LEFT_CENTER, what, ip(11.5), DIM);
-            ui.painter().text(pos2(r.right(), r.top() + 10.0), Align2::RIGHT_CENTER, format!("{} · {}%", fmt_n(n), pct(n)), mp(12.0), MUTE);
-        }
-        ui.add_space(4.0);
-        let (sep, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-        ui.painter().hline(sep.x_range(), sep.center().y, Stroke::new(1.0_f32, LINE));
-        ui.add_space(6.0);
-        let counts = self.st.file_counts();
-        let finished = counts.iter().filter(|c| c.total > 0 && c.draft + c.sent + c.approved == c.total).count();
-        let errs: usize = self.st.inbox.items.iter().filter(|i| i.kind == transly_core::inbox::InboxKind::Error).map(|i| i.rows.len()).sum();
-        let mins = ((chrono::Utc::now().timestamp_millis() - self.st.session_start) / 60000).max(0);
-        let mut lines: Vec<(String, String, Color32)> = Vec::new();
-        if let Some(f) = self.st.file {
-            if let (Some(c), Some(name)) = (counts.get(f), self.st.file_names().get(f)) {
-                lines.push((format!("Поточний файл {name}"), format!("{} з {}", fmt_n(c.draft + c.sent + c.approved), fmt_n(c.total)), MUTE));
-            }
-        }
-        lines.push(("Файлів перекладено повністю".into(), format!("{} з {}", finished, counts.len()), MUTE));
-        lines.push(("Помилки QA".into(), if errs == 0 { "немає".to_string() } else { errs.to_string() }, if errs == 0 { OK } else { BAD }));
-        lines.push(("За цей сеанс".into(), format!("{} {} · {mins} хв", self.st.session_edits, transly_core::plural::plural_form(self.st.session_edits as i64, ["зміна", "зміни", "змін"])), MUTE));
-        for (l, v, c) in lines {
-            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
-            ui.painter().text(r.left_center(), Align2::LEFT_CENTER, l, ip(12.5), MUTE);
-            ui.painter().text(r.right_center(), Align2::RIGHT_CENTER, v, mp(12.0), c);
-        }
+        resp.on_hover_text(format!("Перекладено {} з {} рядків: чернетки, надіслані й вичитані разом", fmt_n(done), fmt_n(p.total)));
     }
 
     /// Знайдено нову збірку, яку можна завантажити.
@@ -2821,7 +2786,7 @@ impl App {
     }
 
     fn statusbar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("status").exact_height(24.0).show_separator_line(false).frame(egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(egui::Margin::symmetric(10, 0))).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("status").exact_height(28.0).show_separator_line(false).frame(egui::Frame::new().fill(Color32::TRANSPARENT).inner_margin(egui::Margin { left: 10, right: 5, top: 0, bottom: 0 })).show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
                 let small = |t: String, c: Color32| RichText::new(t).size(crate::theme::snap(11.0)).color(c);
@@ -2846,20 +2811,24 @@ impl App {
                         }
                     }
                     if self.st.is_open() {
+                        // справа наліво: QA, «чекають вичитування», сесія
                         self.qa_chip(ui);
                         if let Some(f) = self.st.file {
-                            let n = self.st.row_count(f);
                             let c = self.st.filter_counts(f);
                             if c[3] > 0 {
                                 // рядки, що чекають вичитування: клік показує лише їх
-                                let r = ui.add(egui::Label::new(small(format!("{} {}", c[3], transly_core::plural::plural_form(c[3] as i64, ["чекає вичитування", "чекають вичитування", "чекають вичитування"])), MUTE)).sense(Sense::click()));
-                                if r.on_hover_text(format!("Показати лише ці рядки · вичитано {} з {}", c[4], n)).clicked() {
+                                let text = format!("{} {}", c[3], transly_core::plural::plural_form(c[3] as i64, ["чекає вичитування", "чекають вичитування", "чекають вичитування"]));
+                                let r = status_chip(ui, "send", &text, MUTE, &format!("Чекають вичитування: {}", c[3]));
+                                if r.on_hover_text("Рядки, надіслані на вичитку, яких ще ніхто не вичитав. Клік показує лише їх").clicked() {
                                     self.st.filter = Filter::Sent;
                                 }
-                            } else {
-                                ui.label(small(format!("Вичитано {} з {}", c[4], n), MUTE));
                             }
                         }
+                        // сесія: скільки змін зроблено від запуску застосунку і скільки він працює
+                        let mins = ((now as i64 - self.st.session_start) / 60000).max(0);
+                        let dur = if mins >= 60 { format!("{} год {} хв", mins / 60, mins % 60) } else { format!("{mins} хв") };
+                        let text = format!("{} {} · {dur}", self.st.session_edits, transly_core::plural::plural_form(self.st.session_edits as i64, ["зміна", "зміни", "змін"]));
+                        status_chip(ui, "history", &text, MUTE, "Сесія").on_hover_text("Сесія: зміни, зроблені від запуску застосунку, і скільки він працює");
                     }
                 });
                 let room_right = right.response.rect.left() - 14.0;
@@ -6382,7 +6351,7 @@ mod ui_tests {
     #[test]
     fn the_working_pane_follows_the_last_click() {
         let data = game("panes");
-        let mut app = App { right_secs: [[false, true, false, false]; 2], ..App::default() };
+        let mut app = App { right_secs: [[true, false, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
         app.st.row = Some(0);
         let mut h = harness(app);
@@ -6458,7 +6427,7 @@ mod ui_tests {
     #[test]
     fn the_table_header_has_one_field_with_filter_tokens() {
         let data = game("tokens");
-        let mut app = App { right_secs: [[false, true, false, false]; 2], ..App::default() };
+        let mut app = App { right_secs: [[true, false, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
         app.st.row = Some(0);
         let mut h = harness(app);
@@ -6643,7 +6612,7 @@ mod ui_tests {
     #[test]
     fn closing_a_side_column_gives_its_room_to_the_canvas() {
         let data = game("closecols");
-        let mut app = App { right_secs: [[false, true, false, false]; 2], ..App::default() };
+        let mut app = App { right_secs: [[true, false, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
         app.st.row = Some(0);
         let mut h = harness(app);
@@ -7168,7 +7137,6 @@ mod ui_tests {
     fn a_learned_pair_gets_a_thread_a_chip_and_a_consistency_guard() {
         let mut app = construction_game("threads");
         warm_usage(&app);
-        app.right_secs = [[false, true, false, false]; 2];
         let ring = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Take the ring off").unwrap();
         app.st.row = Some(ring);
         app.focus = true;
@@ -7183,7 +7151,6 @@ mod ui_tests {
         h.state_mut().draft = "Зніми каблучку".into();
         h.state_mut().draft_for = Some((0, ring));
         h.run();
-        h.get_by_label("Вивчено: take → зніми");
         assert!(h.query_by_label_contains("У вас «take» зазвичай").is_none(), "слово є — сторожа нема");
         h.state_mut().draft = "Бери каблучку".into();
         h.run();
@@ -7211,7 +7178,7 @@ mod ui_tests {
         let page = |t: &str| format!(r#"{{"conditions":{{}},"list":[{},{},{}],"trigger":0}}"#, cmd(101, r#""",0,0,2"#), cmd(401, &format!("\"{t}\"")), cmd(0, ""));
         let ev = |id: i64| format!(r#"{{"id":{id},"name":"EV{id}","x":1,"y":1,"pages":[{}]}}"#, page("Welcome to the village, traveler"));
         std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{},{},{},{}]}}"#, ev(1), ev(2), ev(3), ev(4))).unwrap();
-        let mut app = App { right_secs: [[false, true, false, false]; 2], ..App::default() };
+        let mut app = App { right_secs: [[true, false, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
         let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
         let rows: Vec<usize> = (0..app.st.row_count(f)).filter(|r| app.st.source_of(f, *r) == "Welcome to the village, traveler").collect();
@@ -8212,7 +8179,7 @@ mod ui_tests {
             let mut app = App::default();
             app.st.open_game(&root).unwrap();
             app.st.row = Some(0);
-            app.right_secs = [[false, true, false, false], [false, true, false, false]];
+            app.right_secs = [[true, false, false, false], [true, false, false, false]];
             Harness::builder().with_size(egui::vec2(w, 640.0)).build_state(|ctx, app: &mut App| {
                 theme::apply(ctx);
                 app.frame(ctx);
@@ -8224,7 +8191,7 @@ mod ui_tests {
         let mut narrow = mk(1024.0);
         narrow.run();
         assert!(narrow.state().squeeze_right, "у вузькому вікні для таблиці права колонка згортається");
-        narrow.get_by_label("Права панель: Пов’язане: терміни, пам’ять, однакові рядки").click();
+        narrow.get_by_label("Права панель: Історія рядка: хто, коли й що змінював").click();
         narrow.run();
         narrow.run();
         assert!(!narrow.state().squeeze_right && narrow.state().right_force, "клік по смужці показує колонку попри брак місця");
@@ -11043,7 +11010,7 @@ mod ui_tests {
         std::fs::create_dir_all(&data).unwrap();
         let row = |i: usize, n: &str| format!(r#"{{"id":{i},"name":"{n}","nickname":"","profile":"","note":""}}"#);
         std::fs::write(data.join("Actors.json"), format!("[null,{},{},{}]", row(1, "Guard [Torso]"), row(2, "Guard [Head]"), row(3, "Guard [Leg]"))).unwrap();
-        let mut app = App { right_secs: [[false, true, false, false]; 2], ..App::default() };
+        let mut app = App { right_secs: [[true, false, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
         for (src, dst) in [("Guard [Torso]", "Вартовий [Тулуб]"), ("Guard [Head]", "Вартовий [Голова]"), ("Guard [Leg]", "Вартовий [Нога]")] {
             let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == src).unwrap();
@@ -11913,7 +11880,7 @@ mod ui_tests {
         // селектор: що запускати
         h.get_by_label("Гра з початку").click();
         h.run_steps(3);
-        assert!(h.query_all_by_label_contains("Поточна сцена").count() > 0);
+        assert!(h.query_all_by_label_contains("З поточної сцени").count() > 0);
         assert!(h.query_by_label("Налаштувати збірку…").is_none(), "налаштування збірки живуть у стані збірки внизу");
     }
 
@@ -12638,7 +12605,7 @@ mod ui_tests {
         h.state_mut().right_secs = [[false; 4]; 2];
         h.state_mut().left_open = false;
         shot(&mut h, "22-columns-closed");
-        h.state_mut().right_secs = [[false, true, false, false]; 2];
+        h.state_mut().right_secs = [[true, false, false, false]; 2];
         h.state_mut().left_open = true;
         // клавіатурне кільце фокусу: кілька Tab у таблиці
         for _ in 0..4 {
@@ -12704,7 +12671,7 @@ mod ui_tests {
         h.state_mut().hist_cmp.insert(1);
         shot(&mut h, "08c-activity-compare");
         h.state_mut().hist_cmp.clear();
-        h.state_mut().right_secs = [[false, true, false, false]; 2];
+        h.state_mut().right_secs = [[true, false, false, false]; 2];
         h.state_mut().focus = false;
         h.state_mut().st.file = Some(map);
         h.state_mut().st.row = Some(1);

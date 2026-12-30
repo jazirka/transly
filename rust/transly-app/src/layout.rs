@@ -326,17 +326,20 @@ pub(crate) fn list_badge(ui: &egui::Ui, left: f32, mid_y: f32, label: Option<&st
 
 /// Смуга виконання за станами: вичитано (зелений), надіслано (синій), чернетка (жовтий) за порядком, решта — доріжка. Одна для файлів, сцен і верхньої панелі.
 pub(crate) fn status_bar(painter: &egui::Painter, bar: Rect, c: &state::Counts, track: Color32) {
-    let r = CornerRadius::same(((bar.height() / 2.0).round() as u8).max(1));
-    painter.rect_filled(bar, r, track);
+    let r = ((bar.height() / 2.0).round() as u8).max(1);
+    painter.rect_filled(bar, CornerRadius::same(r), track);
     if c.total == 0 {
         return;
     }
+    // заповнена частина — «таблетка» зі скругленням з обох боків (перший відрізок скруглений зліва, останній справа)
+    let parts: Vec<(usize, Color32)> = [(c.approved, ST_APPROVED), (c.sent, ST_SENT), (c.draft, ST_DRAFT)].into_iter().filter(|(n, _)| *n > 0).collect();
     let mut x = bar.left();
-    for (n, col) in [(c.approved, ST_APPROVED), (c.sent, ST_SENT), (c.draft, ST_DRAFT)] {
-        let w = bar.width() * n as f32 / c.total as f32;
-        if w > 0.0 {
-            painter.rect_filled(Rect::from_min_size(pos2(x, bar.top()), vec2(w.max(1.0), bar.height())), CornerRadius::ZERO, col);
-        }
+    let last = parts.len().saturating_sub(1);
+    for (k, (n, col)) in parts.iter().enumerate() {
+        let w = (bar.width() * *n as f32 / c.total as f32).max(1.0);
+        let rr = r.min((w / 2.0).floor() as u8);
+        let radius = CornerRadius { nw: if k == 0 { rr } else { 0 }, sw: if k == 0 { rr } else { 0 }, ne: if k == last { rr } else { 0 }, se: if k == last { rr } else { 0 } };
+        painter.rect_filled(Rect::from_min_size(pos2(x, bar.top()), vec2(w, bar.height())), radius, *col);
         x += w;
     }
 }
@@ -605,26 +608,6 @@ fn quiet_thread(painter: &egui::Painter, from: Rect, to: Rect, color: Color32, h
         })
         .collect();
     painter.add(egui::Shape::line(pts, Stroke::new(if hovered { 1.4_f32 } else { 1.0 }, color.gamma_multiply(if hovered { 0.68 } else { 0.38 }))));
-}
-
-fn thread_chip(ui: &mut egui::Ui, dot: Color32, en: &str, uk: &str, pending: bool) -> egui::Response {
-    let font = ip(13.0);
-    let g_en = ui.painter().layout_no_wrap(en.to_string(), font.clone(), TEXT);
-    let g_ar = ui.painter().layout_no_wrap("→".to_string(), font.clone(), MUTE);
-    let g_uk = ui.painter().layout_no_wrap(uk.to_string(), font, if pending { MUTE } else { TEXT });
-    let w = 12.0 + 8.0 + 6.0 + g_en.size().x + 7.0 + g_ar.size().x + 7.0 + g_uk.size().x + 12.0;
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, 24.0), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{en} → {uk}")));
-    let r = CornerRadius::same(12);
-    ui.painter().rect(rect, r, if resp.hovered() { BTN_HOVER } else { PANEL2 }, Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-    let cy = rect.center().y;
-    ui.painter().circle_filled(pos2(rect.left() + 16.0, cy), 4.0, dot);
-    let mut x = rect.left() + 12.0 + 8.0 + 6.0;
-    for (g, wd) in [(g_en.clone(), g_en.size().x), (g_ar.clone(), g_ar.size().x), (g_uk.clone(), g_uk.size().x)] {
-        ui.painter().galley(pos2(x, cy - g.size().y / 2.0), g, TEXT);
-        x += wd + 7.0;
-    }
-    resp
 }
 
 /// Заголовок картки: великі літери 12 і, за потреби, підпис; колір підпису й лівий відступ: у `.ph` (панелі) — 10 і підпис кольору тексту (`.lt-f`), у `.thr>.lbl` (картка «Внески») — 12 і приглушений лічильник.
@@ -1621,38 +1604,28 @@ impl App {
         let edit = self.focus && !self.scene_mode;
         let mi = usize::from(edit);
         // три розділи: Активність, Пов’язане, Обговорення; картинки рядка вбудовано в «Редагування» (справа від полів) і в таблицю (мініатюра з великим прев’ю при наведенні)
-        let nsec = 3;
         egui::SidePanel::right("rightcol").exact_width(ctx.data(|d| d.get_temp::<(f32, f32)>(egui::Id::new("panel-w"))).unwrap_or((306.0, 396.0)).1).resizable(false).show_separator_line(false).frame(egui::Frame::new()).show(ctx, |ui| {
             let full = ui.max_rect();
             // смужка значків
             let rx = full.right() - 34.0;
-            let hint_related = match (self.st.file, self.st.row) {
-                (Some(f), Some(r)) => !self.st.tm_matches(f, r).is_empty() || self.st.group_info(f, r).is_some() || (!edit && !self.st.issues(f, r, &self.draft).is_empty()),
-                _ => false,
-            };
-            let tips = [("history", "Історія рядка: хто, коли й що змінював"), ("link", "Пов’язане: терміни, пам’ять, однакові рядки"), ("cmt", "Обговорення"), ("image", "Картинки рядка: іконка, обличчя, ворог, картинка")];
-            for (i, (ic, tip)) in tips.iter().enumerate().take(nsec) {
-                let r = Rect::from_min_size(pos2(rx, full.top() + RAIL_TOP + i as f32 * 34.0), vec2(28.0, 28.0));
-                let on = self.right_secs[mi][i] && !self.squeeze_right;
-                let resp = rail_button(ui, r, ui.id().with(("rrail", i)), ic, on, self.lit(Pane::Right), true);
-                // «Пов'язане» закрите, а для рядка є що показати (збіг пам'яті, примітка QA, повтори): крапка кольору теми на значку
-                if i == 1 && !on && hint_related {
-                    let c = pos2(r.right() - 4.0, r.top() + 4.0);
-                    ui.painter().circle_filled(c, 5.0, BG);
-                    ui.painter().circle_filled(c, 3.5, accent_solid());
-                }
+            // дві кнопки: «Історія рядка» (розділ 0) і «Обговорення» (розділ 2); «Пов’язане» з правої панелі прибрано
+            let tips = [(0usize, "history", "Історія рядка: хто, коли й що змінював"), (2usize, "cmt", "Обговорення")];
+            for (k, (sec, ic, tip)) in tips.iter().enumerate() {
+                let r = Rect::from_min_size(pos2(rx, full.top() + RAIL_TOP + k as f32 * 34.0), vec2(28.0, 28.0));
+                let on = self.right_secs[mi][*sec] && !self.squeeze_right;
+                let resp = rail_button(ui, r, ui.id().with(("rrail", *sec)), ic, on, self.lit(Pane::Right), true);
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("Права панель: {tip}")));
                 if resp.on_hover_text(*tip).clicked() {
                     if self.squeeze_right {
                         // колонку згорнуто через брак місця: клік показує її попри це
                         self.right_force = true;
-                        self.right_secs[mi][i] = true;
+                        self.right_secs[mi][*sec] = true;
                     } else {
-                        self.right_secs[mi][i] = !self.right_secs[mi][i];
+                        self.right_secs[mi][*sec] = !self.right_secs[mi][*sec];
                     }
                 }
             }
-            let on: Vec<usize> = (0..nsec).filter(|i| self.right_secs[mi][*i] && !self.squeeze_right).collect();
+            let on: Vec<usize> = [0usize, 2].into_iter().filter(|i| self.right_secs[mi][*i] && !self.squeeze_right).collect();
             if on.is_empty() {
                 return;
             }
@@ -1693,7 +1666,7 @@ impl App {
                 card_lr(0, 0).outer_margin(egui::Margin::ZERO).show(&mut cui, |ui| {
                     ui.set_min_height(each - 2.0);
                     ui.set_max_height(each - 2.0);
-                    let title = ["Активність", "Пов’язане", "Обговорення"][*sec];
+                    let title = ["Історія", "", "Обговорення"][*sec];
                     ui.spacing_mut().item_spacing.y = 0.0; // після заголовка одразу тіло (у вебі проміжків між ними немає)
                     let (h, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
                     ui.painter().rect_filled(h, card_top(), PANEL);
@@ -1705,7 +1678,6 @@ impl App {
                     }
                     match *sec {
                         0 => self.activity_body(ui),
-                        1 => self.related_body(ui),
                         _ => self.comments_body(ui),
                     }
                 });
@@ -2152,75 +2124,6 @@ impl App {
         }
     }
 
-    /// «Пов’язане»: збіги пам’яті, слова глосарія, примітки QA, однакові рядки, довідкові мови.
-    fn related_body(&mut self, ui: &mut egui::Ui) {
-        let (Some(f), Some(r)) = (self.st.file, self.st.row) else {
-            empty_note(ui, "Оберіть рядок");
-            return;
-        };
-        let fade_out = egui::ScrollArea::vertical().id_salt("relscroll").auto_shrink([false; 2]).show(ui, |ui| {
-            egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 6, bottom: 12 }).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 8.0;
-                let iss = if self.scene_mode || self.focus { Vec::new() } else { self.st.issues(f, r, &self.draft) };
-                for (key, all) in qa_banners(ui, &iss) {
-                    if all {
-                        self.st.mute_issue_kind(&key);
-                    } else {
-                        self.st.ignore_issue(f, r, &key);
-                    }
-                }
-                for m in self.st.tm_matches(f, r) {
-                    // `.thc.mem`: сітка «стовпчик 12 + 1fr», проміжки 12/6, поля 7×10, рамка 1, радіус 8; крапка 9 кольору `#7d828b` по центру першого блока,
-                    // підказка й кнопка вирівняні по тексту (відступ 24)
-                    egui::Frame::new().fill(PANEL2).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(10, 7)).show(ui, |ui| {
-                        ui.set_width(ui.available_width() - 6.0); // у вебі `.thc{margin-right:6px}`
-                        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-                        // текст, позначка й підказка переносяться в ширину картки (`.thc-t{flex-wrap:wrap}`): довгий переклад не виходить за край
-                        let avail = ui.available_width();
-                        let wcol = (avail - 24.0).max(60.0);
-                        let short = |s: &str, n: usize| -> String {
-                            let flat = s.replace('\n', " ");
-                            if flat.chars().count() > n { format!("{}…", flat.chars().take(n).collect::<String>()) } else { flat }
-                        };
-                        let gt = ui.painter().layout(short(&m.t, 140), mp(13.0), TEXT, wcol);
-                        let gp = ui.painter().layout_no_wrap(format!("пам’ять {}%", m.score), mp(12.5), accent_text());
-                        let pill_w = gp.size().x + 16.0;
-                        let inline = gt.rows.len() == 1 && gt.size().x + 8.0 + pill_w <= wcol;
-                        let gh = ui.painter().layout(format!("«{}» · {}", short(&m.s, 70), m.src.trim_end_matches(".json")), mp(11.0), MUTE, wcol);
-                        let line_h = 22.0_f32;
-                        let text_h = if inline { line_h.max(gt.size().y) } else { gt.size().y + 2.0 + line_h };
-                        let (blk, _) = ui.allocate_exact_size(vec2(avail, text_h + 2.0 + gh.size().y), Sense::hover());
-                        let tx = blk.left() + 24.0;
-                        let t_top = if inline { blk.top() + (text_h - gt.size().y) / 2.0 } else { blk.top() };
-                        let t_w = gt.size().x;
-                        ui.painter().galley(pos2(tx, t_top), gt, TEXT);
-                        let pill = if inline { Rect::from_min_size(pos2(tx + t_w + 8.0, blk.top() + (text_h - line_h) / 2.0), vec2(pill_w, line_h)) } else { Rect::from_min_size(pos2(tx, blk.top() + text_h - line_h), vec2(pill_w, line_h)) };
-                        ui.painter().rect(pill, CornerRadius::same(crate::theme::R1), crate::theme::TAG_FILL, Stroke::new(1.0_f32, accent_ring()), StrokeKind::Inside);
-                        ui.painter().galley(pos2(pill.left() + 8.0, pill.center().y - gp.size().y / 2.0), gp, accent_text());
-                        ui.painter().galley(pos2(tx, blk.top() + text_h + 2.0), gh, MUTE);
-                        ui.painter().circle_filled(pos2(blk.left() + 4.5, blk.center().y), 4.5, Color32::from_rgb(0x7d, 0x82, 0x8b));
-                        ui.add_space(12.0);
-                        ui.horizontal(|ui| {
-                            ui.add_space(24.0);
-                            if ui.add(egui::Button::new(RichText::new("Підставити").font(mp(11.0)).color(TEXT)).fill(Color32::TRANSPARENT).stroke(Stroke::new(1.0_f32, crate::theme::EDGE)).corner_radius(CornerRadius::same(8)).min_size(vec2(89.0, 28.0))).clicked() {
-                                self.draft = m.t.clone();
-                                self.draft_for = Some((f, r));
-                                if self.cell_edit.is_none() {
-                                    self.st.edit(f, r, &m.t);
-                                }
-                            }
-                        });
-                    });
-                }
-                self.strands_ui(ui, f, r);
-                if !self.focus {
-                    self.repeats_row(ui, f, r);
-                }
-            });
-        });
-        scroll_fade(&fade_out, ui, BG);
-    }
-
     /// Порожній стан: гру ще не відкрито. Замість тексту про кнопку, якої на екрані нема, — справжні кнопки.
     fn welcome(&mut self, ui: &mut egui::Ui) {
         let area = ui.max_rect();
@@ -2345,38 +2248,6 @@ impl App {
         (fill, act, show)
     }
 
-    /// Рядок «Повтори» у «Пов’язаному» (режим таблиці): та сама капсула з меню, стан словами й кнопка «Поширити».
-    fn repeats_row(&mut self, ui: &mut egui::Ui, f: usize, r: usize) {
-        let Some(info) = self.st.copies_info(f, r) else { return };
-        let todo = info.fills + info.updates;
-        let (mut fill, mut act, mut show) = (None::<bool>, None::<u8>, false);
-        egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, CARD_LINE)).corner_radius(CornerRadius::same(CARD_R)).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(STAR_W + repeats_part_w(ui, info.others + 1), 32.0), Sense::hover());
-                let (a, b, c) = self.repeats_group(ui, &info, rect.left_center(), "rel");
-                fill = a;
-                act = act.or(b);
-                show = c;
-                let mut st = Vec::new();
-                if info.fills > 0 {
-                    st.push(format!("порожніх {}", info.fills));
-                }
-                if info.updates > 0 {
-                    st.push(format!("старіших {}", info.updates));
-                }
-                if info.edited > 0 {
-                    st.push(format!("змінених вручну {}", info.edited));
-                }
-                ui.label(RichText::new(if st.is_empty() { "усі збігаються".to_string() } else { st.join(", ") }).size(crate::theme::snap(12.5)).color(if todo > 0 { WARN } else { MUTE }));
-                if todo > 0 && plain_button(ui, &format!("Поширити на {todo}")).on_hover_text("Скопіювати переклад цього рядка в порожні й старіші повтори (чернетки, можна скасувати)").clicked() {
-                    fill = Some(false);
-                }
-            });
-        });
-        self.repeats_apply(f, r, fill, act, show);
-    }
-
     /// Виконує вибране в капсулі «Повтори» (нижня панель поля перекладу): поширити, змінити головного, відкрити таблицю.
     pub(crate) fn repeats_apply(&mut self, f: usize, r: usize, fill: Option<bool>, act: Option<u8>, show: bool) {
         if let Some(with_edited) = fill {
@@ -2392,74 +2263,6 @@ impl App {
             self.scene_mode = false;
             self.win_search[1] = false;
             self.message = format!("Таблиця: у пошуку «{q}»");
-        }
-    }
-
-    /// Нитки рядка в «Пов’язаному»: картка на кожен запис глосарія, що є в оригіналі (слово, фраза, конструкція з пропуском),
-    /// зі станом у перекладі; і картки назв, які гра визначає сама (предмети, персонажі…) з їхнім перекладом у базі даних.
-    fn strands_ui(&mut self, ui: &mut egui::Ui, f: usize, r: usize) {
-        use transly_core::strands::{StrandKind, StrandState};
-        let strands = self.st.strands(f, r);
-        let names = self.st.game_names_in(f, r);
-        if strands.is_empty() && names.is_empty() && self.st.learned_threads(f, r, &self.st.target_of(f, r)).is_empty() {
-            return;
-        }
-        let mut open: Option<(String, String)> = None;
-        let mut add: Option<(String, String, Vec<String>)> = None;
-        let mut no: Option<String> = None;
-        let shown = if self.draft_for == Some((f, r)) { self.draft.clone() } else { self.st.target_of(f, r) };
-        let learned = self.st.learned_threads(f, r, &shown);
-        // як у старому: «таблетки» з кольоровою крапкою — слово → переклад; підказка каже, що це й який стан
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-            for (s, t) in &strands {
-                let (state, _) = match s.state {
-                    StrandState::Ok => ("є в перекладі", OK),
-                    StrandState::Alt => ("передано варіантом", INFO),
-                    StrandState::Missing => ("немає в перекладі", BAD),
-                    StrandState::Pending => ("ще не перекладено", MUTE),
-                };
-                let kind = match s.kind {
-                    StrandKind::Word => "слово",
-                    StrandKind::Phrase => "фраза",
-                    StrandKind::Construction => "конструкція",
-                };
-                let resp = thread_chip(ui, crate::term_color(s.ci), &t.en, &t.uk, false);
-                resp.on_hover_text(format!("{kind} · {state}"));
-            }
-            for (g, tr) in &names {
-                let resp = thread_chip(ui, MUTE, &g.name, if tr.is_empty() { "ще не перекладено" } else { tr }, tr.is_empty());
-                if resp.on_hover_text(format!("Назва з гри · {} · клік: показати", g.file.trim_end_matches(".json"))).clicked() {
-                    open = Some((g.file.clone(), g.key.clone()));
-                }
-            }
-            // вивчені пари (автословник): світла крапка; клік — «→ У глосарій» чи «Не так»
-            let mut seen = std::collections::HashSet::new();
-            for l in learned.iter().filter(|l| seen.insert(l.key.clone())) {
-                let resp = thread_chip(ui, accent_text(), &l.en, &l.uk, l.dst.is_none());
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Вивчено: {} → {}", l.en, l.uk)));
-                let tip = format!("Вивчено з ваших перекладів: {} з {} рядків ({} %). Клік: додати в глосарій", l.rows, l.of, (l.share * 100.0).round() as i64);
-                let resp = resp.on_hover_text(tip);
-                pop(ui, &resp, &format!("lchip-{}", l.key), |ui| {
-                    if mi(ui, "→ У глосарій", true).clicked() {
-                        add = Some((l.en.clone(), l.uk.clone(), l.alts.clone()));
-                    }
-                    if mi(ui, "Не так (не показувати)", true).clicked() {
-                        no = Some(l.key.clone());
-                    }
-                });
-            }
-        });
-        if let Some((en, uk, alts)) = add {
-            self.message = self.st.auto_add(&en, &uk, &alts);
-        }
-        if let Some(k) = no {
-            self.st.dismiss("auto", &k);
-        }
-        if let Some((file, key)) = open {
-            self.st.open_ref(&file, &key);
-            self.draft_for = None;
-            self.cell_edit = None;
         }
     }
 

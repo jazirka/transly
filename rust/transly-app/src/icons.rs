@@ -31,7 +31,8 @@ fn body(name: &str) -> (&'static str, bool) {
         "history" => ("<path d='M2.5 8a5.5 5.5 0 1 0 1.8-4.1M2.5 2.5v3h3M8 5v3.2l2 1.3'/>", false),
         "link" => ("<path d='M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1'/>", false),
         "trash" => ("<path d='M3 4.5h10M6 4.5V3h4v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5M7 7v4M9 7v4'/>", false),
-        "send" => ("<path d='M14 2L7 9M14 2l-4.5 12-2.5-5-5-2.5z'/>", false),
+        // «надіслати»: стрілка вгору з лотка (замість паперового літачка)
+        "send" => ("<path d='M8 10V2.4M4.9 5.4L8 2.3l3.1 3.1M2.5 9.5v4h11v-4'/>", false),
         "copies" => ("<rect x='5.5' y='5.5' width='8' height='8' rx='1.8'/><path d='M3 10.5V4.8C3 3.8 3.8 3 4.8 3h5.7'/>", false),
         "open" => ("<path d='M6 3h7v7M13 3L5 11'/>", false),
         "locate" => ("<circle cx='8' cy='8' r='3'/><path d='M8 1.5v2.8M8 11.7v2.8M1.5 8h2.8M11.7 8h2.8'/>", false),

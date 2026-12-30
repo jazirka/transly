@@ -862,7 +862,7 @@ fn cfg_row(ui: &mut egui::Ui, icon: &str, title: &str, sub: &str, on: bool) -> (
     let tg = ui.painter().layout(title.to_string(), ipw(13.0, 500), TEXT, w - 20.0 - 24.0 - go_w);
     let sg = ui.painter().layout(sub.to_string(), ip(12.5), MUTE, w - 20.0 - 24.0 - go_w);
     let title_h = tg.size().y.max(16.0);
-    let (rect, _) = ui.allocate_exact_size(vec2(w, 8.0 + title_h + 2.0 + sg.size().y.max(12.0 * 1.35) + 8.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(w, 6.0 + title_h + 1.0 + sg.size().y.max(12.0 * 1.35) + 6.0), Sense::hover());
     let go_r = Rect::from_min_max(pos2(rect.right() - go_w, rect.top()), rect.right_bottom());
     let main_r = Rect::from_min_max(rect.left_top(), pos2(go_r.left(), rect.bottom()));
     let main = ui.interact(main_r, ui.id().with(("cfg-main", title)), Sense::click());
@@ -870,17 +870,18 @@ fn cfg_row(ui: &mut egui::Ui, icon: &str, title: &str, sub: &str, on: bool) -> (
     main.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, on, format!("{title}: {sub}")));
     go.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Запустити «{title}»")));
     let hov = main.hovered() || go.hovered();
+    let hl = rect.shrink2(vec2(2.0, 1.0));
     if on {
-        ui.painter().rect(rect, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.15), Stroke::new(1.0_f32, over_color(PANEL, Color32::WHITE, 0.26)), StrokeKind::Inside);
+        ui.painter().rect(hl, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.15), Stroke::new(1.0_f32, over_color(PANEL, Color32::WHITE, 0.26)), StrokeKind::Inside);
     } else if hov {
-        ui.painter().rect_filled(rect, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.08));
+        ui.painter().rect_filled(hl, CornerRadius::same(8), over_color(PANEL, Color32::WHITE, 0.08));
     }
-    let top = rect.top() + 8.0;
+    let top = rect.top() + 6.0;
     icons::paint(ui, Rect::from_min_size(pos2(rect.left() + 10.0, top + (title_h - 16.0) / 2.0), vec2(16.0, 16.0)), icon, if on { TEXT } else { MUTE });
     ui.painter().galley(pos2(rect.left() + 34.0, top + (title_h - tg.size().y) / 2.0), tg, TEXT);
-    ui.painter().galley(pos2(rect.left() + 34.0, top + title_h + 2.0), sg, MUTE);
+    ui.painter().galley(pos2(rect.left() + 34.0, top + title_h + 1.0), sg, MUTE);
     if hov || on {
-        icons::paint(ui, Rect::from_center_size(go_r.center(), vec2(16.0, 16.0)), "play", if go.hovered() { OK } else { OK.gamma_multiply(0.85) });
+        icons::paint(ui, Rect::from_center_size(go_r.center(), vec2(12.0, 12.0)), "play", if go.hovered() { OK } else { OK.gamma_multiply(0.85) });
     }
     (main.clicked(), go.clicked())
 }
@@ -2818,7 +2819,7 @@ impl App {
                             if c[3] > 0 {
                                 // рядки, що чекають вичитування: клік показує лише їх
                                 let text = format!("{} {}", c[3], transly_core::plural::plural_form(c[3] as i64, ["чекає вичитування", "чекають вичитування", "чекають вичитування"]));
-                                let r = status_chip(ui, "send", &text, MUTE, &format!("Чекають вичитування: {}", c[3]));
+                                let r = status_chip(ui, "eye", &text, MUTE, &format!("Чекають вичитування: {}", c[3]));
                                 if r.on_hover_text("Рядки, надіслані на вичитку, яких ще ніхто не вичитав. Клік показує лише їх").clicked() {
                                     self.st.filter = Filter::Sent;
                                 }

@@ -12061,6 +12061,150 @@ mod ui_tests {
         h.render().unwrap().save(dir.join("font-src-hover.png")).unwrap();
     }
 
+    /// Варіанти смужки прогресу, намальовані самим застосунком (шрифти й фарби справжні): `TRANSLY_SHOTS=<тека> cargo test -p transly-app progress_variants_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn progress_variants_shot() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        const T: f32 = 108369.0;
+        // (колір, кількість): вичитано, надіслано, чернетки, без перекладу
+        let st: [(Color32, f32, &str); 4] = [(theme::ST_APPROVED, 29.0, "вичитано"), (theme::ST_SENT, 3996.0, "надіслано"), (theme::ST_DRAFT, 38235.0, "чернетки"), (Color32::from_rgb(0x58, 0x5b, 0x62), 66109.0, "без перекладу")];
+        let bar_bg = Color32::from_rgb(0x25, 0x27, 0x2a);
+        let names = ["1. Таблетки: короткі відрізки збільшено", "2. Еквалайзер: чотири стовпчики", "3. Метро: станції по порядку роботи", "4. Крапки: кожен стан має хоча б одну", "5. Шеврони: числа всередині", "6. Дві лінії: загальна й за станами", "7. Драбинка: три рядки з числами"];
+        let mut h = Harness::builder().with_size(egui::vec2(440.0, 52.0 * names.len() as f32 + 8.0)).with_pixels_per_point(2.0).build_ui(move |ui| {
+            theme::apply(ui.ctx());
+            ui.painter().rect_filled(ui.max_rect(), CornerRadius::ZERO, bar_bg);
+            let fmt = |n: f32| fmt_n(n as usize);
+            let sq = |v: f32| v.sqrt();
+            for (k, name) in names.iter().enumerate() {
+                let top = 4.0 + 52.0 * k as f32;
+                let row = Rect::from_min_size(pos2(8.0, top), vec2(424.0, 44.0));
+                if k > 0 {
+                    ui.painter().hline(row.x_range(), top - 4.0, Stroke::new(1.0_f32, LINE));
+                }
+                ui.painter().text(pos2(row.left(), row.top() + 3.0), Align2::LEFT_TOP, *name, ip(10.5), DIM);
+                let cy = row.top() + 29.0;
+                let pct = ui.painter().layout_no_wrap("38%".into(), mp(13.0), TEXT);
+                match k {
+                    0 => {
+                        // таблетки: ширина за коренем із кількості, але не вужче 7 px; проміжок 2
+                        let total_w = 150.0;
+                        let weights: Vec<f32> = [sq(st[0].1), sq(st[1].1), sq(st[2].1), sq(st[3].1)].to_vec();
+                        let sum: f32 = weights.iter().sum();
+                        let mut ws: Vec<f32> = weights.iter().map(|w| (w / sum * total_w).max(7.0)).collect();
+                        let k2 = total_w / ws.iter().sum::<f32>();
+                        ws.iter_mut().for_each(|w| *w *= k2);
+                        let mut x = row.left();
+                        for (i, w) in ws.iter().enumerate() {
+                            ui.painter().rect_filled(Rect::from_min_size(pos2(x, cy - 4.0), vec2(*w - 2.0, 8.0)), CornerRadius::same(4), st[i].0);
+                            x += *w;
+                        }
+                        ui.painter().galley(pos2(x + 6.0, cy - pct.size().y / 2.0), pct, TEXT);
+                    }
+                    1 => {
+                        let maxv = st[3].1;
+                        let order = [3usize, 2, 1, 0];
+                        let mut x = row.left();
+                        for i in order {
+                            let hgt = 3.0 + 17.0 * sq(st[i].1 / maxv);
+                            ui.painter().rect_filled(Rect::from_min_max(pos2(x, cy + 9.0 - hgt), pos2(x + 9.0, cy + 9.0)), CornerRadius { nw: 3, ne: 3, sw: 1, se: 1 }, st[i].0);
+                            x += 12.0;
+                        }
+                        ui.painter().galley(pos2(x + 6.0, cy - pct.size().y / 2.0), pct, TEXT);
+                    }
+                    2 => {
+                        let maxv = st[3].1;
+                        let xs = [row.left() + 30.0, row.left() + 80.0, row.left() + 130.0, row.left() + 180.0];
+                        let order = [3usize, 2, 1, 0];
+                        for w in 0..3 {
+                            ui.painter().line_segment([pos2(xs[w], cy - 4.0), pos2(xs[w + 1], cy - 4.0)], Stroke::new(2.0_f32, if st[order[w + 1]].1 > 0.0 { st[order[w + 1]].0.gamma_multiply(0.7) } else { LINE }));
+                        }
+                        for (w, i) in order.iter().enumerate() {
+                            let r = 3.0 + 4.0 * sq(st[*i].1 / maxv);
+                            ui.painter().circle_filled(pos2(xs[w], cy - 4.0), r, st[*i].0);
+                            let g = ui.painter().layout_no_wrap(fmt(st[*i].1), mp(9.5), MUTE);
+                            ui.painter().galley(pos2(xs[w] - g.size().x / 2.0, cy + 6.0), g, MUTE);
+                        }
+                        ui.painter().galley(pos2(xs[3] + 22.0, cy - 4.0 - pct.size().y / 2.0), pct, TEXT);
+                    }
+                    3 => {
+                        // 34 крапки: частки за коренем, але кожен непорожній стан має хоча б одну
+                        let n = 34usize;
+                        let weights: Vec<f32> = [sq(st[0].1), sq(st[1].1), sq(st[2].1), sq(st[3].1)].to_vec();
+                        let sum: f32 = weights.iter().sum();
+                        let mut cnt: Vec<usize> = weights.iter().map(|w| ((w / sum * n as f32).round() as usize).max(1)).collect();
+                        while cnt.iter().sum::<usize>() > n {
+                            let m = cnt.iter().enumerate().max_by_key(|(_, c)| **c).map(|(i, _)| i).unwrap();
+                            cnt[m] -= 1;
+                        }
+                        while cnt.iter().sum::<usize>() < n {
+                            let m = cnt.iter().enumerate().max_by_key(|(_, c)| **c).map(|(i, _)| i).unwrap();
+                            cnt[m] += 1;
+                        }
+                        let mut x = row.left() + 2.0;
+                        for (i, c) in cnt.iter().enumerate() {
+                            for _ in 0..*c {
+                                ui.painter().circle_filled(pos2(x, cy), 2.5, st[i].0);
+                                x += 6.0;
+                            }
+                        }
+                        ui.painter().galley(pos2(x + 4.0, cy - pct.size().y / 2.0), pct, TEXT);
+                    }
+                    4 => {
+                        // шеврони за порядком роботи: без перекладу → чернетки → надіслано → вичитано
+                        let order = [3usize, 2, 1, 0];
+                        let short = |v: f32| if v >= 10000.0 { format!("{}к", (v / 1000.0).round() as i64) } else if v >= 1000.0 { format!("{:.1}к", v / 1000.0).replace('.', ",") } else { format!("{}", v as i64) };
+                        let mut x = row.left();
+                        for (n, i) in order.iter().enumerate() {
+                            let (w, hgt) = (58.0, 22.0);
+                            let (y0, y1) = (cy - hgt / 2.0 - 1.0, cy + hgt / 2.0 - 1.0);
+                            let tip = 7.0;
+                            let pts = vec![pos2(x, y0), pos2(x + w - tip, y0), pos2(x + w, (y0 + y1) / 2.0), pos2(x + w - tip, y1), pos2(x, y1), pos2(x + if n == 0 { 0.0 } else { tip }, (y0 + y1) / 2.0)];
+                            ui.painter().add(egui::Shape::convex_polygon(pts, st[*i].0.gamma_multiply(0.30), Stroke::new(1.0_f32, st[*i].0.gamma_multiply(0.8))));
+                            let g = ui.painter().layout_no_wrap(short(st[*i].1), mp(11.0), TEXT);
+                            ui.painter().galley(pos2(x + 4.0 + (w - 8.0 - g.size().x) / 2.0 + if n == 0 { 0.0 } else { 3.0 }, (y0 + y1) / 2.0 - g.size().y / 2.0), g, TEXT);
+                            x += w - 2.0;
+                        }
+                    }
+                    5 => {
+                        let w = 150.0;
+                        let done = st[0].1 + st[1].1 + st[2].1;
+                        // верхня лінія: перекладено до решти (за кількістю)
+                        let tr = Rect::from_min_size(pos2(row.left(), cy - 9.0), vec2(w, 5.0));
+                        ui.painter().rect_filled(tr, CornerRadius::same(3), Color32::from_rgb(0x1b, 0x1c, 0x1f));
+                        ui.painter().rect_filled(Rect::from_min_size(tr.min, vec2(w * done / T, 5.0)), CornerRadius::same(3), theme::ST_DRAFT);
+                        // нижня лінія: перекладене за станами, у коренях, щоб малі були видні
+                        let parts = [(st[0].0, sq(st[0].1)), (st[1].0, sq(st[1].1)), (st[2].0, sq(st[2].1))];
+                        let sum: f32 = parts.iter().map(|p| p.1).sum();
+                        let mut ws: Vec<f32> = parts.iter().map(|p| (p.1 / sum * w).max(7.0)).collect();
+                        let k2 = w / ws.iter().sum::<f32>();
+                        ws.iter_mut().for_each(|x| *x *= k2);
+                        let mut x = row.left();
+                        for (i, wi) in ws.iter().enumerate() {
+                            ui.painter().rect_filled(Rect::from_min_size(pos2(x, cy + 1.0), vec2(*wi - 1.5, 5.0)), CornerRadius::same(3), parts[i].0);
+                            x += *wi;
+                        }
+                        ui.painter().galley(pos2(row.left() + w + 8.0, cy - pct.size().y / 2.0 - 1.0), pct, TEXT);
+                    }
+                    _ => {
+                        // три мінірядки: кожен стан своєю довжиною (корінь від кількості) і числом
+                        let maxv = st[2].1;
+                        for (n, i) in [2usize, 1, 0].iter().enumerate() {
+                            let y = row.top() + 19.0 + n as f32 * 9.5;
+                            let l = 6.0 + 90.0 * sq(st[*i].1 / maxv);
+                            ui.painter().rect_filled(Rect::from_min_size(pos2(row.left(), y), vec2(l, 5.0)), CornerRadius::same(3), st[*i].0);
+                            ui.painter().text(pos2(row.left() + l + 6.0, y + 2.5), Align2::LEFT_CENTER, format!("{} {}", fmt(st[*i].1), st[*i].2), mp(8.5), MUTE);
+                        }
+                        ui.painter().galley(pos2(row.left() + 230.0, cy - pct.size().y / 2.0), pct, TEXT);
+                    }
+                }
+            }
+        });
+        h.run_steps(3);
+        h.render().unwrap().save(dir.join("progress-variants.png")).unwrap();
+    }
+
     /// Перелік підписів усіх кнопок на екранах і в меню (для наведення порядку в назвах): `TRANSLY_SHOTS=<тека> cargo test -p transly-app buttons_inventory -- --ignored`.
     #[test]
     #[ignore]

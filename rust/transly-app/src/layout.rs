@@ -4383,7 +4383,7 @@ impl App {
                             ui.fonts(|f| f.layout_job(job))
                         }
                     };
-                    let mut edit = egui::TextEdit::multiline(&mut self.draft).desired_rows(4).desired_width(f32::INFINITY).font(ip(15.0)).layouter(&mut lay).frame(false).margin(vec2(14.0, 12.0)).min_size(vec2(0.0, 120.0));
+                    let mut edit = egui::TextEdit::multiline(&mut self.draft).desired_rows(if help { transly_core::wrap::HELP_LINES } else { 4 }).desired_width(f32::INFINITY).font(ip(15.0)).layouter(&mut lay).frame(false).margin(vec2(14.0, 12.0)).min_size(vec2(0.0, 120.0));
                     if let Some(g) = &ghost {
                         edit = edit.hint_text(RichText::new(&g.text).italics().font(ip(15.0)).color(GHOST_INK));
                     }

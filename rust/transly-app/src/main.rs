@@ -1234,13 +1234,18 @@ impl App {
 /// Заголовок розділу в списку (`.pj-h`): відступи 6 зверху, 2 знизу, 10 ліворуч, 12 пікселів, приглушений.
 /// Пункт нижнього рядка: значок 13 px і текст 11 px, відступ 5 по боках, підсвітка при наведенні.
 fn status_chip(ui: &mut egui::Ui, icon: &str, text: &str, ink: Color32, name: &str) -> egui::Response {
+    status_chip_with(ui, |ui, c| icons::paint(ui, Rect::from_center_size(c, vec2(13.0, 13.0)), icon, ink), text, ink, name)
+}
+
+/// Те саме зі своїм значком (наприклад, значок стану з єдиної системи).
+fn status_chip_with(ui: &mut egui::Ui, paint_icon: impl FnOnce(&egui::Ui, egui::Pos2), text: &str, ink: Color32, name: &str) -> egui::Response {
     let g = ui.painter().layout_no_wrap(text.to_string(), ip(11.0), ink);
     let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 10.0 + 13.0 + 5.0, 20.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
     if resp.hovered() {
         ui.painter().rect_filled(r, CornerRadius::same(crate::theme::R2), GHOST_HOVER);
     }
-    icons::paint(ui, Rect::from_center_size(pos2(r.left() + 5.0 + 6.5, r.center().y), vec2(13.0, 13.0)), icon, ink);
+    paint_icon(ui, pos2(r.left() + 5.0 + 6.5, r.center().y));
     ui.painter().galley(pos2(r.left() + 5.0 + 13.0 + 5.0, r.center().y - g.size().y / 2.0), g, ink);
     resp
 }
@@ -2934,7 +2939,7 @@ impl App {
                             if c[3] > 0 {
                                 // рядки, що чекають вичитування: клік показує лише їх
                                 let text = format!("{} {}", c[3], transly_core::plural::plural_form(c[3] as i64, ["чекає вичитування", "чекають вичитування", "чекають вичитування"]));
-                                let r = status_chip(ui, "eye", &text, MUTE, &format!("Чекають вичитування: {}", c[3]));
+                                let r = status_chip_with(ui, |ui, c| paint_state(ui, c, RowStatus::Sent, None), &text, MUTE, &format!("Чекають вичитування: {}", c[3]));
                                 if r.on_hover_text("Рядки, надіслані на вичитку, яких ще ніхто не вичитав. Клік показує лише їх").clicked() {
                                     self.st.filter = Filter::Sent;
                                 }
@@ -3037,14 +3042,8 @@ impl App {
         let errs: usize = self.st.inbox.items.iter().filter(|i| i.kind == transly_core::inbox::InboxKind::Error).map(|i| i.rows.len()).sum();
         let label = if errs == 0 { "QA чисто".to_string() } else { format!("{errs} {}", transly_core::plural::plural_form(errs as i64, ["помилка", "помилки", "помилок"])) };
         let ink = if errs == 0 { OK } else { Color32::from_rgb(0xff, 0xb3, 0xb8) };
-        let g = ui.painter().layout_no_wrap(label.clone(), ip(11.0), ink);
-        let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 10.0 + 13.0 + 5.0, 20.0), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("QA: {label}")));
-        if resp.hovered() {
-            ui.painter().rect_filled(r, CornerRadius::same(crate::theme::R2), GHOST_HOVER);
-        }
-        icons::paint(ui, Rect::from_center_size(pos2(r.left() + 5.0 + 6.5, r.center().y), vec2(13.0, 13.0)), if errs == 0 { "check" } else { "warn" }, ink);
-        ui.painter().galley(pos2(r.left() + 5.0 + 13.0 + 5.0, r.center().y - g.size().y / 2.0), g, ink);
+        // чисто — зелена галочка; помилки — той самий червоний трикутник, що в рядках
+        let resp = status_chip_with(ui, |ui, c| if errs == 0 { icons::paint(ui, Rect::from_center_size(c, vec2(13.0, 13.0)), "check", ink) } else { paint_state(ui, c, RowStatus::Untranslated, Some(true)) }, &label, ink, &format!("QA: {label}"));
         pop_right_at(ui, &resp.on_hover_text("Помилки QA в проєкті: клік показує, що потребує уваги"), "qapop", 340.0, true, |ui| self.inbox_menu(ui));
     }
 

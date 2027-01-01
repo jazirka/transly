@@ -4364,6 +4364,7 @@ impl App {
                 let help = self.st.is_help_row(f, r);
                 let (game_w15, game_lines) = if help { (self.game_text_width_help(15.0), transly_core::wrap::HELP_LINES) } else { (self.game_text_width(15.0), self.game_lines()) };
                 let mut overflow_y: Option<f32> = None;
+                let mut overflow_to = 0.0_f32;
                 let out = frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let game = game_tr.clone();
@@ -4472,6 +4473,8 @@ impl App {
                     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.0), Sense::hover());
                     if let (Some(d), Some(y)) = (&decor, overflow_y) {
                         crate::gameview::fill_overflow_zone(ui.painter(), d, bar.x_range(), y, bar.top());
+                        overflow_to = bar.top();
+                        let _ = y;
                     }
                     let ring = theme::over(BG, accent(), 0.60);
                     let bar_fill = if ghost.is_some() { theme::over(BG, accent(), 0.12) } else { PANEL };
@@ -4566,7 +4569,7 @@ impl App {
                 });
                 // значок збоку від зайвого рядка опису: гра цей рядок не покаже
                 if let Some(y) = overflow_y {
-                    let c = pos2(out.response.rect.left() - 16.0, y + 0.5 * 15.0 * crate::gameview::LINE_RATIO);
+                    let c = pos2(out.response.rect.left() - 16.0, (y + overflow_to.max(y)) / 2.0);
                     let hit = Rect::from_center_size(c, vec2(22.0, 22.0));
                     let resp = ui.interact(hit, ui.id().with(("help-over", r)), Sense::hover());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "Опис не вміщається у вікно підказки"));

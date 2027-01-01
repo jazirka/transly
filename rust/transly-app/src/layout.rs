@@ -636,116 +636,6 @@ fn card_head_x(ui: &mut egui::Ui, title: &str, sub: Option<&str>, sub_col: Color
     }
 }
 
-/// Зауваження QA смугами-попередженнями (як `.st-warn` у налаштуваннях): кольорова смуга зліва, круглий значок «!», перше речення жирним, далі текст.
-/// Червона — помилка, жовта — порада.
-pub(crate) fn qa_banners(ui: &mut egui::Ui, issues: &[transly_core::qa::Issue]) -> Vec<(String, bool)> {
-    let mut out: Vec<(String, bool)> = Vec::new();
-    let split = |m: &str| -> (String, String) {
-        match m.find(". ") {
-            Some(p) => (m[..=p].to_string(), m[p + 2..].trim().to_string()),
-            None => (m.to_string(), String::new()),
-        }
-    };
-    // одна примітка: звичайна смуга; кілька — одна картка зі списком (а не стопка однакових смуг із повторами кнопок)
-    if issues.len() == 1 {
-        let i = &issues[0];
-        let (head, rest) = split(&i.message);
-        let bad = i.severity == transly_core::qa::Severity::Bad;
-        // порада (жовта) має «Лишити так»; помилку лишити не можна: її виправляють
-        match crate::stshell::warn_banner_act(ui, bad, &head, &rest, (!bad).then_some("Лишити так")) {
-            1 => out.push((i.key.clone(), false)),
-            2 => out.push((i.key.clone(), true)),
-            _ => {}
-        }
-        return out;
-    }
-    if issues.is_empty() {
-        return out;
-    }
-    let any_bad = issues.iter().any(|i| i.severity == transly_core::qa::Severity::Bad);
-    let tint = if any_bad { BAD } else { WARN };
-    let (bg, ring) = (theme::over(BG, tint, 0.14), theme::over(BG, tint, 0.60));
-    let n = issues.len();
-    let title = format!("{n} {} до рядка", transly_core::plural::plural_form(n as i64, ["зауваження", "зауваження", "зауважень"]));
-    egui::Frame::new().fill(bg).stroke(Stroke::new(1.0_f32, ring)).corner_radius(CornerRadius::same(crate::theme::R3)).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-        let warns = issues.iter().filter(|i| i.severity != transly_core::qa::Severity::Bad).count();
-        let stacked = ui.available_width() < 330.0;
-        let head = |ui: &mut egui::Ui, out: &mut Vec<(String, bool)>| {
-            let (c, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-            ui.painter().circle_filled(c.center(), 11.0, tint);
-            ui.painter().text(c.center(), Align2::CENTER_CENTER, "!", ipw(14.0, 800), Color32::from_rgb(0x1b, 0x1c, 0x1f));
-            ui.label(RichText::new(&title).font(ipw(12.5, 700)).color(Color32::WHITE));
-            if warns > 0 {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(RichText::new("Лишити все так").font(ip(12.5)).color(TEXT)).min_size(vec2(0.0, 28.0))).on_hover_text("Бачили й згодні: примітки зникнуть, поки ви не зміните рядок знову").clicked() {
-                        for i in issues.iter().filter(|i| i.severity != transly_core::qa::Severity::Bad) {
-                            out.push((i.key.clone(), false));
-                        }
-                    }
-                });
-            }
-        };
-        if stacked {
-            ui.horizontal(|ui| {
-                let (c, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-                ui.painter().circle_filled(c.center(), 11.0, tint);
-                ui.painter().text(c.center(), Align2::CENTER_CENTER, "!", ipw(14.0, 800), Color32::from_rgb(0x1b, 0x1c, 0x1f));
-                ui.label(RichText::new(&title).font(ipw(12.5, 700)).color(Color32::WHITE));
-            });
-            if warns > 0 && ui.add(egui::Button::new(RichText::new("Лишити все так").font(ip(12.5)).color(TEXT)).min_size(vec2(0.0, 28.0))).on_hover_text("Бачили й згодні: примітки зникнуть, поки ви не зміните рядок знову").clicked() {
-                for i in issues.iter().filter(|i| i.severity != transly_core::qa::Severity::Bad) {
-                    out.push((i.key.clone(), false));
-                }
-            }
-        } else {
-            ui.horizontal(|ui| head(ui, &mut out));
-        }
-        for (k, i) in issues.iter().enumerate() {
-            let (h, rest) = split(&i.message);
-            let bad = i.severity == transly_core::qa::Severity::Bad;
-            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-            ui.painter().hline(line.x_range(), line.center().y, Stroke::new(1.0_f32, ring));
-            ui.horizontal(|ui| {
-                let dot = ui.allocate_exact_size(vec2(8.0, 18.0), Sense::hover()).0;
-                ui.painter().circle_filled(dot.center(), 3.0, if bad { BAD } else { WARN });
-                let menu_w = if bad { 0.0 } else { 30.0 };
-                ui.scope(|ui| {
-                    ui.set_max_width((ui.available_width() - menu_w).max(80.0));
-                    let mut job = egui::text::LayoutJob::default();
-                    job.append(&h, 0.0, egui::TextFormat { font_id: ipw(12.5, 700), color: Color32::WHITE, ..Default::default() });
-                    if !rest.is_empty() {
-                        job.append(&format!(" {rest}"), 0.0, egui::TextFormat { font_id: ip(12.5), color: TEXT, ..Default::default() });
-                    }
-                    ui.add(egui::Label::new(job).wrap());
-                });
-                if !bad {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (r, resp) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-                        if resp.hovered() {
-                            ui.painter().rect_filled(r, CornerRadius::same(8), GHOST_HOVER);
-                        }
-                        icons::paint(ui, Rect::from_center_size(r.center(), vec2(16.0, 16.0)), "dots", if resp.hovered() { Color32::WHITE } else { TEXT });
-                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Дії з приміткою: {h}")));
-                        let resp = resp.on_hover_text("Лишити так або більше не питати про цей тип");
-                        crate::pop(ui, &resp, &format!("qa-note-{k}"), |ui| {
-                            ui.set_min_width(260.0);
-                            if crate::mi(ui, "Лишити так", true).clicked() {
-                                out.push((i.key.clone(), false));
-                            }
-                            if crate::mi(ui, "Не питати про цей тип у проєкті", true).clicked() {
-                                out.push((i.key.clone(), true));
-                            }
-                        });
-                    });
-                }
-            });
-        }
-    });
-    out
-}
-
 /// Пунктирний розділювач продовження опису (колір `EDGE`): починається й закінчується повним штрихом, проміжки однакові;
 /// `inset` — відступ від країв області (у картці оригіналу 0, у полі перекладу 14, щоб лінії збігалися).
 pub(crate) fn dashed_divider(ui: &mut egui::Ui, inset: f32) {
@@ -4533,6 +4423,34 @@ impl App {
                             }
                         }
                     }
+                    // зауваження без місця в тексті (термін не за глосарієм, рядок задовгий…): тонкі смуги всередині поля; правий клік — «Лишити так» / «Вимкнути правило»
+                    for iss in row_issues.iter().filter(|i| i.key != "codes" && !underlined.contains(&i.key)) {
+                        let bad = iss.severity == transly_core::qa::Severity::Bad;
+                        let tint = if bad { BAD } else { theme::ADVICE };
+                        let (strip, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
+                        ui.painter().rect_filled(strip, CornerRadius::ZERO, theme::over(BG, tint, 0.10));
+                        ui.painter().hline(strip.x_range(), strip.top(), Stroke::new(1.0_f32, tint.gamma_multiply(0.5)));
+                        paint_state(ui, pos2(strip.left() + 22.0, strip.center().y), RowStatus::Untranslated, Some(bad));
+                        let fix_w = iss.fix.as_ref().map_or(0.0, |f| ui.painter().layout_no_wrap(f.label.clone(), ip(12.5), TEXT).size().x + 34.0);
+                        let shown = fit_font(ui, &iss.message, strip.width() - 44.0 - fix_w - 14.0, ip(12.5));
+                        ui.painter().text(pos2(strip.left() + 38.0, strip.center().y), Align2::LEFT_CENTER, shown, ip(12.5), if bad { Color32::from_rgb(0xff, 0xb3, 0xb8) } else { TEXT });
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Зауваження: {}", crate::underline::title_of(iss))));
+                        if let Some(fix) = &iss.fix {
+                            let bl = ui.painter().layout_no_wrap(fix.label.clone(), ip(12.5), TEXT);
+                            let br = Rect::from_min_size(pos2(strip.right() - 14.0 - bl.size().x - 20.0, strip.center().y - 11.0), vec2(bl.size().x + 20.0, 22.0));
+                            let bresp = ui.interact(br, ui.id().with(("strip-fix", r, iss.key.clone())), Sense::click());
+                            bresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Виправити: {}", fix.label)));
+                            ui.painter().rect_filled(br, CornerRadius::same(6), if bresp.hovered() { accent() } else { theme::over(BG, accent(), 0.85) });
+                            ui.painter().galley(pos2(br.center().x - bl.size().x / 2.0, br.center().y - bl.size().y / 2.0), bl, Color32::WHITE);
+                            if bresp.clicked() {
+                                fix_from_line = Some(fix.text.clone());
+                            }
+                        }
+                        if resp.secondary_clicked() {
+                            self.ul_menu = Some((r, iss.key.clone(), pos2(strip.left() + 38.0, strip.bottom() + 2.0)));
+                            span_menu_taken = true;
+                        }
+                    }
                     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.0), Sense::hover());
                     if let (Some(d), Some(y)) = (&decor, overflow_y) {
                         crate::gameview::fill_overflow_zone(ui.painter(), d, bar.x_range(), y, bar.top());
@@ -4928,20 +4846,6 @@ impl App {
                         }
                         if never {
                             self.st.dismiss("guard", &l.key);
-                        }
-                    }
-                }
-                // примітки QA одразу під полем (помилку виправляють у полі, тож вона має бути поруч), далі повтори й внески
-                let mut iss = self.st.issues(f, r, &self.draft);
-                // пропущені коди показує подільник усередині поля, тож у картці їх нема
-                iss.retain(|i| i.key != "codes" && !underlined.contains(&i.key));
-                if !iss.is_empty() {
-                    ui.add_space(12.0);
-                    for (key, all) in qa_banners(ui, &iss) {
-                        if all {
-                            self.st.mute_issue_kind(&key);
-                        } else {
-                            self.st.ignore_issue(f, r, &key);
                         }
                     }
                 }

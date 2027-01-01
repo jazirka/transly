@@ -2166,27 +2166,28 @@ impl App {
             ui.painter().rect_filled(Rect::from_min_size(top.min, vec2(fw, 5.0)), CornerRadius::same(3), theme::ST_DRAFT);
         }
         // нижня лінія: перекладене за станами, відрізки не вужчі за 7 px
-        let parts: [(Color32, &str, &str, usize, Filter); 3] = [
-            (theme::ST_APPROVED, "Вичитано", "Переклад перевірено й затверджено", p.approved, Filter::Approved),
-            (theme::ST_SENT, "Надіслано на вичитку", "Чекає, поки хтось перевірить", p.sent, Filter::Sent),
-            (theme::ST_DRAFT, "Чернетки", "Переклад є, але ще не надіслано", p.draft, Filter::Draft),
+        let parts: [(Color32, &str, usize, Filter); 3] = [
+            (theme::ST_APPROVED, "Вичитано", p.approved, Filter::Approved),
+            (theme::ST_SENT, "Надіслано", p.sent, Filter::Sent),
+            (theme::ST_DRAFT, "Чернетки", p.draft, Filter::Draft),
         ];
-        let weights: Vec<f32> = parts.iter().map(|x| (x.3 as f32).sqrt()).collect();
+        let weights: Vec<f32> = parts.iter().map(|x| (x.2 as f32).sqrt()).collect();
         let sum: f32 = weights.iter().sum();
         let mut widths: Vec<f32> = weights.iter().map(|wt| if sum > 0.0 { (wt / sum * bar_w).max(7.0) } else { 0.0 }).collect();
-        let shown: Vec<usize> = (0..3).filter(|k| parts[*k].3 > 0).collect();
+        let shown: Vec<usize> = (0..3).filter(|k| parts[*k].2 > 0).collect();
         let total_w: f32 = shown.iter().map(|k| widths[*k]).sum();
         if total_w > 0.0 {
             for k in &shown {
                 widths[*k] *= bar_w / total_w;
             }
         }
+        let mut hover_info: Option<(Color32, String, String, String)> = None;
         let low = Rect::from_min_size(pos2(rect.left() + 8.0, cy + 1.0), vec2(bar_w, 5.0));
         ui.painter().rect_filled(low, CornerRadius::same(3), TRACK);
         let mut x = low.left();
         let mut clicked: Option<Filter> = None;
         for k in shown {
-            let (col, name, what, n, filter) = &parts[k];
+            let (col, name, n, filter) = &parts[k];
             let seg = Rect::from_min_size(pos2(x, low.top()), vec2((widths[k] - 1.5).max(3.0), 5.0));
             // область наведення вища й ширша за сам відрізок, щоб у малий можна було влучити
             let hit = Rect::from_min_max(pos2(seg.left() - 1.5, rect.top() + 1.0), pos2(seg.right() + 1.5, rect.bottom() - 1.0));
@@ -2196,23 +2197,27 @@ impl App {
             ui.painter().rect_filled(if sresp.hovered() { seg.expand2(vec2(0.0, 1.5)) } else { seg }, CornerRadius::same(3), fill);
             let share = (*n * 100) as f32 / p.total.max(1) as f32;
             let share_txt = if share < 1.0 { "менше 1%".to_string() } else { format!("{}%", share.round() as i64) };
-            let sresp = sresp.on_hover_ui(|ui| {
-                ui.set_min_width(230.0);
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
-                ui.painter().circle_filled(pos2(r.left() + 4.0, r.center().y), 4.0, *col);
-                ui.painter().text(pos2(r.left() + 16.0, r.center().y), Align2::LEFT_CENTER, *name, ipw(13.0, 600), TEXT);
-                ui.label(RichText::new(*what).font(ip(12.5)).color(MUTE));
-                ui.add_space(6.0);
-                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
-                ui.painter().text(r.left_center(), Align2::LEFT_CENTER, format!("{} рядків", fmt_n(*n)), mp(12.0), TEXT);
-                ui.painter().text(r.right_center(), Align2::RIGHT_CENTER, share_txt.clone(), mp(12.0), MUTE);
-                ui.add_space(6.0);
-                ui.label(RichText::new("Клік показує в таблиці лише ці рядки").font(ip(11.5)).color(DIM));
-            });
+            // підказка без окремого вікна: один рядок ліворуч від смужки («● Надіслано 4 148 · 4%»)
+            if sresp.hovered() {
+                hover_info = Some((*col, name.to_string(), fmt_n(*n), share_txt.clone()));
+            }
             if sresp.clicked() {
                 clicked = Some(*filter);
             }
             x += widths[k];
+        }
+        if let Some((col, name, count, share)) = &hover_info {
+            let parts = [(name.clone(), ipw(13.0, 500), TEXT), (count.clone(), mp(12.5), TEXT), (format!("· {share}"), mp(12.5), MUTE)];
+            let gs: Vec<_> = parts.iter().map(|(t, f, c)| ui.painter().layout_no_wrap(t.clone(), f.clone(), *c)).collect();
+            let total: f32 = 10.0 + 7.0 + gs.iter().map(|g| g.size().x).sum::<f32>() + 7.0 * 2.0;
+            let mut x = rect.left() - 12.0 - total;
+            ui.painter().circle_filled(pos2(x + 5.0, cy), 5.0, *col);
+            x += 10.0 + 7.0;
+            for (g, (_, _, c)) in gs.into_iter().zip(&parts) {
+                let w = g.size().x;
+                ui.painter().galley(pos2(x, cy - g.size().y / 2.0), g, *c);
+                x += w + 7.0;
+            }
         }
         ui.painter().galley(pos2(top.right() + 9.0, cy - lead.size().y / 2.0), lead, TEXT);
         // верхня лінія й відсоток: загальне зведення
@@ -12361,7 +12366,7 @@ mod ui_tests {
         let mut h = harness(app);
         h.run_steps(3);
         h.get_by_label_contains("Прогрес перекладу");
-        h.get_by_label_contains("Показати рядки: Надіслано на вичитку").click();
+        h.get_by_label_contains("Показати рядки: Надіслано").click();
         h.run_steps(2);
         assert_eq!(h.state().st.filter, Filter::Sent);
         h.get_by_label_contains("Показати рядки: Чернетки").click();
@@ -12594,6 +12599,32 @@ mod ui_tests {
         press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
         h.run_steps(3);
         assert!(!h.state().legend_open, "Esc закрив легенду");
+    }
+
+    /// Наведення на відрізок смужки прогресу: один рядок ліворуч від смужки («Надіслано 4 148 · 4%»), без окремого вікна.
+    #[test]
+    fn hovering_a_progress_segment_shows_one_line_beside_the_bar() {
+        let base = std::env::temp_dir().join(format!("transly-ui-progline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let items = serde_json::json!([null, {"id":1,"name":"A","description":"","note":"","price":1}, {"id":2,"name":"B","description":"","note":"","price":1}]);
+        std::fs::write(data.join("Items.json"), items.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.key_of(0, *r) == "[1].name").unwrap();
+        app.st.submit(0, r, "Надіслано").unwrap();
+        let mut h = harness(app);
+        h.run_steps(4);
+        let node = h.get_by_label_contains("Показати рядки: Надіслано");
+        let b = node.bounding_box().unwrap();
+        h.input_mut().events.push(egui::Event::PointerMoved(pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)));
+        h.run_steps(3);
+        if let Ok(dir) = std::env::var("TRANSLY_SHOTS") {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(std::path::Path::new(&dir).join("progress-hover.png")).unwrap();
+        }
     }
 
     /// Єдині значки стану в таблиці й списку (`TRANSLY_SHOTS=<тека> cargo test -p transly-app status_icons_shot -- --ignored`).

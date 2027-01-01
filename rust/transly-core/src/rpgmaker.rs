@@ -94,7 +94,7 @@ fn is_map(n: &str) -> bool {
 const SYSTEM_ARRAYS: [&str; 5] = ["elements", "skillTypes", "weaponTypes", "armorTypes", "equipTypes"];
 const SYSTEM_TERMS: [&str; 3] = ["basic", "commands", "params"];
 
-static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\[A-Za-z]+\[[0-9]+\]|\\[{}.|!><^$]").unwrap());
+static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\[Ff][BbIiRr]|\\[A-Za-z]+\[[0-9]+\]|\\[{}.|!><^$]").unwrap());
 static LETTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{L}").unwrap());
 
 /// Рядки без літер (`\p[1]`, `...`, `---`) не потребують перекладу й лише додають шум.

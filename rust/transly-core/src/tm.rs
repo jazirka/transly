@@ -27,7 +27,7 @@ pub struct TmMatch {
     pub score: i64,
 }
 
-static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\[A-Za-z]+\[[0-9]+\]|\\[{}.|!><^$]").unwrap());
+static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\[Ff][BbIiRr]|\\[A-Za-z]+\[[0-9]+\]|\\[{}.|!><^$]").unwrap());
 static NON_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}]+").unwrap());
 
 /// Малі літери, коди й усе, що не літера й не цифра, — пробіли; краї обрізано.

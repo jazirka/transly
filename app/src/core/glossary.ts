@@ -133,7 +133,7 @@ function tokens(text: string): Token[] {
 /** A source text split into words once, so many terms can be tried against it cheaply. */
 export interface PreparedText { text: string; tokens: Token[] }
 /** Control codes (`\\N[1]`, `\\C[2]`) are not words: they are blanked out before the text is split. */
-const CODES = /\\[A-Za-z]+\[\d+\]|\\[{}.|!><^$]/g;
+const CODES = /\\[Ff][BbIiRr]|\\[A-Za-z]+\[\d+\]|\\[{}.|!><^$]/g;
 export const prepareText = (text: string): PreparedText => { const blank = text.replace(CODES, m => ' '.repeat(m.length)); return { text: blank, tokens: tokens(blank) }; };
 
 const termKeyCache = new Map<string, string[]>();

@@ -163,14 +163,14 @@ pub fn plan_wrap(text: &str, o: &WrapOptions) -> WrapResult {
 
 /// Кінець речення (з урахуванням закриваючих лапок і кодів кольору/паузи наприкінці рядка).
 fn ends_sentence(line: &str) -> bool {
-    static TAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:\\[A-Za-z]+\[\d*\]|\\[.|!^<>{}$]|\s)+$"#).unwrap());
+    static TAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:\\[Ff][BbIiRr]|\\[A-Za-z]+\[\d*\]|\\[.|!^<>{}$]|\s)+$"#).unwrap());
     let t = TAIL.replace(line, "");
     t.chars().last().is_some_and(|c| matches!(c, '.' | '…' | '!' | '?' | ':' | '»' | '”' | '“' | '"' | '\u{2019}'))
 }
 
 /// Початок репліки (з урахуванням кодів кольору на початку рядка): лапки чи тире.
 fn starts_speech(line: &str) -> bool {
-    static HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^(?:\s|\\[A-Za-z]+\[\d*\])+"#).unwrap());
+    static HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^(?:\s|\\[Ff][BbIiRr]|\\[A-Za-z]+\[\d*\])+"#).unwrap());
     let t = HEAD.replace(line, "");
     let mut it = t.chars();
     match it.next() {
@@ -354,13 +354,13 @@ fn heal_wrap_hyphens(text: &str, hyphen_char: &str, short: &dyn Fn(&str) -> bool
 
 /// Останній видимий символ рядка (без кодів `\c[0]`, `\!` і пробілів наприкінці).
 fn last_visible_char(line: &str) -> Option<char> {
-    static TAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:\\[A-Za-z]+\[\d*\]|\\[.|!^<>{}$]|\s)+$"#).unwrap());
+    static TAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:\\[Ff][BbIiRr]|\\[A-Za-z]+\[\d*\]|\\[.|!^<>{}$]|\s)+$"#).unwrap());
     TAIL.replace(line, "").chars().last()
 }
 
 /// Перший видимий символ рядка (без кодів на початку).
 fn first_visible_char(line: &str) -> Option<char> {
-    static HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^(?:\s|\\[A-Za-z]+\[\d*\])+"#).unwrap());
+    static HEAD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^(?:\s|\\[Ff][BbIiRr]|\\[A-Za-z]+\[\d*\])+"#).unwrap());
     HEAD.replace(line, "").chars().next()
 }
 

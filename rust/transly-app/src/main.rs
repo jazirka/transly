@@ -12361,6 +12361,77 @@ mod ui_tests {
         h.render().unwrap().save(dir.join("cv-long-2.png")).unwrap();
     }
 
+    /// Опис предмета в редакторі (основа для мокапа «перенос описів»): `TRANSLY_SHOTS=<тека> cargo test -p transly-app desc_wrap_shot -- --ignored`.
+    #[test]
+    #[ignore]
+    fn desc_wrap_shot() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-descshot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"Termina"}"#).unwrap();
+        let items = serde_json::json!([null,
+            {"id":1,"name":"Kitchen Knife","description":"A small kitchen knife. Its modest size is balanced by speed and ease of handling.","note":"","price":10},
+            {"id":2,"name":"Iron Axe","description":"A heavy woodcutter's axe. Slow, but it splits almost anything.","note":"","price":40}]);
+        std::fs::write(data.join("Items.json"), items.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.key_of(0, *r) == "[1].description").unwrap();
+        app.st.edit(0, r, "Невеликий кухонний ніж. Свої скромні розміри він зрівноважує швидкістю та зручністю у використанні.");
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        h.render().unwrap().save(dir.join("desc-wrap.png")).unwrap();
+    }
+
+    /// `\fb` (жирний) і `\fi` (курсив) — перемикачі, як у грі: перший код вмикає, другий вимикає, `\fr` скидає.
+    #[test]
+    fn the_bold_and_italic_switches_style_the_text_and_never_show_up_as_text() {
+        let data = game("gamefont");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let ctx = egui::Context::default();
+        let font = FontId::proportional(15.0);
+        let (job, _) = app.game_layout(&ctx, r"\fbдуже важливо\fb, а це \fiшепіт\fi.", false, &font, 4.0, 300.0);
+        let part = |needle: &str| job.sections.iter().find(|s| job.text[s.byte_range.clone()].contains(needle)).map(|s| s.format.clone()).unwrap();
+        assert_eq!(job.text, "дуже важливо, а це шепіт.", "коди не лишилися в тексті");
+        assert_eq!(part("дуже").extra_letter_spacing, crate::gameview::BOLD_SPACING, "жирний");
+        assert!(!part("дуже").italics);
+        assert!(part("шепіт").italics && part("шепіт").extra_letter_spacing == 0.0, "курсив");
+        assert!(!part(", а це").italics && part(", а це").extra_letter_spacing == 0.0, "між кодами — звичайний текст");
+        let (job, _) = app.game_layout(&ctx, r"\FB\FIразом\FRпотім", false, &font, 4.0, 300.0);
+        let sec = |needle: &str| job.sections.iter().find(|s| job.text[s.byte_range.clone()].contains(needle)).map(|s| s.format.clone()).unwrap();
+        assert!(sec("разом").italics && sec("разом").extra_letter_spacing > 0.0, "обидва разом");
+        assert!(!sec("потім").italics && sec("потім").extra_letter_spacing == 0.0, r"\fr скидає жирний і курсив");
+    }
+
+    /// Знімок: жирний і курсив у перекладі (`TRANSLY_SHOTS=<тека> cargo test -p transly-app font_switch_shot -- --ignored`).
+    #[test]
+    #[ignore]
+    fn font_switch_shot() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-fbshot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let items = serde_json::json!([null, {"id":1,"name":"Note","description":"\\fbVery important\\fb, and this is a \\fiwhisper\\fi.","note":"","price":1}]);
+        std::fs::write(data.join("Items.json"), items.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.key_of(0, *r) == "[1].description").unwrap();
+        app.st.edit(0, r, "\\fbДуже важливо\\fb, а це \\fiшепіт\\fi.");
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        h.render().unwrap().save(dir.join("font-switch.png")).unwrap();
+    }
+
     /// Перелік підписів усіх кнопок на екранах і в меню (для наведення порядку в назвах): `TRANSLY_SHOTS=<тека> cargo test -p transly-app buttons_inventory -- --ignored`.
     #[test]
     #[ignore]

@@ -1,5 +1,5 @@
 /** RPG Maker escape codes: \C[2], \V[1], \N[3], \I[5], \{ \} \. \| \! \> \< \^ \$ \\ */
-const CODE = /\\[A-Za-z]+\[\d+\]|\\[{}.|!><^$]|\\\\/g;
+const CODE = /\\[Ff][BbIiRr]|\\[A-Za-z]+\[\d+\]|\\[{}.|!><^$]|\\\\/g;
 /** The pattern of one control code, for building other patterns from it. */
 export const CODE_SOURCE = CODE.source;
 

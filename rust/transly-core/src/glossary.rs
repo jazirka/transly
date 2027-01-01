@@ -287,7 +287,7 @@ pub struct PreparedText {
     pub text: String,
     pub tokens: Vec<Token>,
 }
-static CODES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\[A-Za-z]+\[[0-9]+\]|\\[{}.|!><^$]").unwrap());
+static CODES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\[Ff][BbIiRr]|\\[A-Za-z]+\[[0-9]+\]|\\[{}.|!><^$]").unwrap());
 /// Керівні коди (`\N[1]`, `\C[2]`) — не слова: перед розбиттям вони замінюються пробілами.
 pub fn prepare_text(text: &str) -> PreparedText {
     let blank = CODES.replace_all(text, |c: &regex::Captures| " ".repeat(c[0].len())).into_owned();

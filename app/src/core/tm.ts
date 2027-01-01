@@ -4,7 +4,7 @@ import { unwrap } from './wrap';
 export interface TmEntry { s: string; t: string; /** where it came from, e.g. file name or "Імпорт" */ src: string }
 export interface TmMatch extends TmEntry { score: number }
 
-const norm = (t: string) => t.toLowerCase().replace(/\\[A-Za-z]+\[\d+\]|\\[{}.|!><^$]/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const norm = (t: string) => t.toLowerCase().replace(/\\[Ff][BbIiRr]|\\[A-Za-z]+\[\d+\]|\\[{}.|!><^$]/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const words = (t: string): string[] => norm(t).split(' ').filter(Boolean);
 
 /** Words as numbers (one table for all lookups): long texts are compared word by word, which is a few hundred times less work than letter by letter. */

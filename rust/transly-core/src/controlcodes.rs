@@ -6,8 +6,8 @@ use regex::Regex;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-/// Джерело шаблону одного коду (для побудови інших шаблонів).
-pub const CODE_SOURCE: &str = r"\\[A-Za-z]+\[[0-9]+\]|\\[{}.|!><^$]|\\\\";
+/// Джерело шаблону одного коду (для побудови інших шаблонів). Окрім `\C[2]`, `\{`… це коди без дужок `\fb` (жирний, перемикач), `\fi` (курсив, перемикач) і `\fr` (скинути шрифт): вони стоять упритул до тексту (`\fbважливо\fb`).
+pub const CODE_SOURCE: &str = r"\\[Ff][BbIiRr]|\\[A-Za-z]+\[[0-9]+\]|\\[{}.|!><^$]|\\\\";
 static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(CODE_SOURCE).unwrap());
 static WIDTH_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"{CODE_SOURCE}|\\G")).unwrap());
 
@@ -125,4 +125,30 @@ pub fn with_codes(source: &str, target: &str, miss: &[String]) -> String {
         out.splice(p.pos..p.pos, p.text);
     }
     from16(&out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_font_switches_are_codes_not_text() {
+        let s = r"\fbдуже важливо\fb, а це \fiшепіт\fi.";
+        assert_eq!(codes_of(s), vec![r"\fb", r"\fb", r"\fi", r"\fi"], "коди без дужок, упритул до слів");
+        assert_eq!(visible_text(s), "дуже важливо, а це шепіт.", "у довжині й переносі коди не враховуються");
+        assert_eq!(display_length(s), 25);
+        assert_eq!(codes_of(r"\FBТак\FR"), vec![r"\FB", r"\FR"], "будь-який регістр, \\fr скидає шрифт");
+        // інші коди не зачеплені: `\fs[20]` лишається одним кодом
+        assert_eq!(codes_of(r"\fs[20]Так\C[2]"), vec![r"\fs[20]", r"\C[2]"]);
+    }
+
+    #[test]
+    fn a_dropped_font_switch_is_reported_and_restored() {
+        let (src, tgt) = (r"\fbVery important\fb, and \fiwhisper\fi.", "Дуже важливо, а це шепіт.");
+        let miss = missing_codes(src, tgt);
+        assert_eq!(miss.len(), 4, "у перекладі немає жодного з чотирьох кодів");
+        let (ok, lost) = (r"\fbДуже важливо\fb, а це \fiшепіт\fi.", r"\fbДуже важливо, а це \fiшепіт\fi.");
+        assert!(missing_codes(src, ok).is_empty());
+        assert_eq!(missing_codes(src, lost), vec![r"\fb"], "пропущений другий \\fb (жирний не вимкнено)");
+    }
 }

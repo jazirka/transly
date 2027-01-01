@@ -30,6 +30,9 @@ pub(crate) fn set_guide_style(v: u8) {
     GUIDE_STYLE.store(v, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Додаткова відстань між літерами жирного тексту (`\\fb`): жирні літери ширші; за цим же ознакою `finish_decor` дорисовує їм товщину.
+pub(crate) const BOLD_SPACING: f32 = 0.4;
+
 /// Через скільки секунд форма за родом змінюється на другу в режимі чергування.
 const FLIP_SECS: f64 = 2.5;
 
@@ -47,10 +50,13 @@ impl App {
         // `\{` і `\}` міняють розмір шрифту кроками по 12 (у грі 28 → 16 → …): від 24 вниз, до 96 вгору; тут пропорційно розміру поля
         let base_px = self.game_window().1.round() as i32;
         let mut game_px: i32 = base_px;
+        // `\fb` (жирний) і `\fi` (курсив) — перемикачі: перший код вмикає, другий вимикає; `\fr` скидає шрифт
+        let style = std::cell::Cell::new((false, false));
         let flush = |job: &mut LayoutJob, buf: &mut String, count: &mut usize, c: Color32, px: i32| {
             if !buf.is_empty() {
                 let fid = FontId { size: font.size * px as f32 / base_px as f32, family: font.family.clone() };
-                job.append(buf, 0.0, TextFormat { font_id: fid, color: c, line_height: Some(line_h), ..Default::default() });
+                let (bold, italic) = style.get();
+                job.append(buf, 0.0, TextFormat { font_id: fid, color: c, line_height: Some(line_h), italics: italic, extra_letter_spacing: if bold { BOLD_SPACING } else { 0.0 }, ..Default::default() });
                 *count += buf.chars().count();
                 buf.clear();
             }
@@ -75,6 +81,21 @@ impl App {
             if chars.get(i + 1) == Some(&'\\') {
                 buf.push('\\');
                 i += 2;
+                continue;
+            }
+            if let (Some('f' | 'F'), Some(k @ ('b' | 'B' | 'i' | 'I' | 'r' | 'R'))) = (chars.get(i + 1).copied(), chars.get(i + 2).copied()) {
+                flush(&mut job, &mut buf, &mut count, color, game_px);
+                let (bold, italic) = style.get();
+                match k.to_ascii_lowercase() {
+                    'b' => style.set((!bold, italic)),
+                    'i' => style.set((bold, !italic)),
+                    _ => {
+                        style.set((false, false));
+                        color = Color32::WHITE;
+                        game_px = base_px;
+                    }
+                }
+                i += 3;
                 continue;
             }
             if let Some(c @ ('{' | '}')) = chars.get(i + 1).copied() {
@@ -255,4 +276,19 @@ pub(crate) fn finish_decor(painter: &egui::Painter, d: &GameDecor, galley: &std:
     let dirs = [(-1.0_f32, 0.0_f32), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)];
     let outline: Vec<egui::Shape> = dirs.iter().map(|(dx, dy)| egui::Shape::galley_with_override_text_color(pos + vec2(dx * r, dy * r), galley.clone(), Color32::from_black_alpha(128))).collect();
     painter.set(d.outline, egui::Shape::Vec(outline));
+    // жирний текст (`\fb`): ті самі літери ще раз, зі зсувом, — лише ті ділянки, що помічені жирними
+    let job = &galley.job;
+    if job.sections.iter().any(|s| s.format.extra_letter_spacing == BOLD_SPACING) {
+        let mut bold_job = (**job).clone();
+        for sec in bold_job.sections.iter_mut() {
+            if sec.format.extra_letter_spacing != BOLD_SPACING {
+                sec.format.color = Color32::TRANSPARENT;
+            }
+        }
+        let overlay = painter.layout_job(bold_job);
+        let off = (size / 28.0 * 0.9).max(0.6);
+        for dx in [-off * 0.5, off * 0.5] {
+            painter.add(egui::Shape::galley(pos + vec2(dx, 0.0), overlay.clone(), Color32::WHITE));
+        }
+    }
 }

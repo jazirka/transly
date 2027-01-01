@@ -355,6 +355,8 @@ struct App {
     /// «Пошук скрізь»: (запит, вибраний результат); None — закрито.
     search_win: Option<usearch::SearchUi>,
     code_win: Option<codeview::CodeWin>,
+    /// Легенда значків стану (кнопка «?» у нижній смузі).
+    legend_open: bool,
     /// Останні запити єдиного пошуку (у пам'яті, до закриття застосунку).
     search_history: Vec<String>,
     /// Відмічені прапорцями рядки таблиці: (файл, рядки).
@@ -524,7 +526,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, legend_open: false, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -1711,6 +1713,41 @@ impl App {
             }
         }
         self.statusbar(ctx);
+        if self.legend_open {
+            let screen = ctx.screen_rect();
+            let r = egui::Area::new(egui::Id::new("legend-pop")).order(egui::Order::Foreground).pivot(Align2::RIGHT_BOTTOM).fixed_pos(pos2(screen.right() - 10.0, screen.bottom() - 34.0)).show(ctx, |ui| {
+                egui::Frame::new().fill(DIALOG_BG).stroke(Stroke::new(1.0_f32, theme::EDGE)).corner_radius(CornerRadius::same(R2)).shadow(ctx.style().visuals.popup_shadow).inner_margin(egui::Margin::symmetric(6, 6)).show(ui, |ui| {
+                    ui.set_width(260.0);
+                    ui.label(RichText::new("ЗНАЧКИ").font(ipw(11.0, 600)).color(DIM));
+                    ui.add_space(2.0);
+                    let rows: [(&str, RowStatus, Option<bool>); 6] = [
+                        ("Без перекладу", RowStatus::Untranslated, None),
+                        ("Чернетка", RowStatus::Draft, None),
+                        ("Надіслано на вичитку", RowStatus::Sent, None),
+                        ("Вичитано", RowStatus::Approved, None),
+                        ("Помилка: гра покаже неправильно", RowStatus::Untranslated, Some(true)),
+                        ("Порада: можна покращити", RowStatus::Untranslated, Some(false)),
+                    ];
+                    for (name, st, mark) in rows {
+                        let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+                        paint_state(ui, pos2(rr.left() + 14.0, rr.center().y), st, mark);
+                        ui.painter().text(pos2(rr.left() + 32.0, rr.center().y), Align2::LEFT_CENTER, name, ip(12.5), TEXT);
+                    }
+                });
+            });
+            // клік поза легендою закриває її
+            if ctx.input(|i| i.pointer.any_pressed()) {
+                if let Some(p) = ctx.input(|i| i.pointer.interact_pos()) {
+                    let near_btn = Rect::from_min_max(pos2(screen.right() - 40.0, screen.bottom() - 30.0), screen.right_bottom()).contains(p);
+                    if !r.response.rect.contains(p) && !near_btn {
+                        self.legend_open = false;
+                    }
+                }
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.legend_open = false;
+            }
+        }
         self.settings_window(ctx);
         self.app_settings_window(ctx);
         self.relay_auto();
@@ -2852,6 +2889,19 @@ impl App {
                 // праворуч: щит QA, сесія, лічильник вичитування (малюються першими, щоб знати, скільки місця лишилось ліворуч)
                 let right = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 14.0;
+                    // «?»: легенда значків стану й проблем
+                    {
+                        let (r, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Значки: що вони означають"));
+                        let on = self.legend_open;
+                        if on || resp.hovered() {
+                            ui.painter().rect_filled(r, CornerRadius::same(6), over_color(BG, Color32::WHITE, if on { 0.14 } else { 0.08 }));
+                        }
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, "?", ipw(12.0, 600), if on { TEXT } else { MUTE });
+                        if resp.on_hover_text("Що означають значки").clicked() {
+                            self.legend_open = !self.legend_open;
+                        }
+                    }
                     // нова версія: тихий текст унизу справа, клік робить усе сам (завантажить, збереже проєкт, перезапустить), без кнопки й статусів
                     if self.update_ready() {
                         let busy = self.upd.rx.is_some() || self.upd.want_install;
@@ -12361,6 +12411,57 @@ mod ui_tests {
         h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(-3000.0, 0.0), modifiers: egui::Modifiers::NONE });
         h.run_steps(6);
         h.render().unwrap().save(dir.join("cv-long-2.png")).unwrap();
+    }
+
+    /// Пропущені керівні коди: усередині поля червоний подільник «Немає в перекладі: …» з кнопкою «Додати»; картки зауважень для цього нема.
+    #[test]
+    fn missing_codes_get_a_divider_inside_the_field_with_one_add_button() {
+        let base = std::env::temp_dir().join(format!("transly-ui-divider-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let list = serde_json::json!([{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":["\\C[2]Very important\\C[0], and a whisper."]},{"code":0,"indent":0,"parameters":[]}]);
+        let map = serde_json::json!({"displayName":"Hall","events":[null,{"id":1,"name":"e","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map001.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r).contains("Very important")).unwrap();
+        app.st.edit(0, r, "Дуже важливо, і тиха думка.");
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        if let Ok(dir) = std::env::var("TRANSLY_SHOTS") {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(std::path::Path::new(&dir).join("divider.png")).unwrap();
+        }
+        h.get_by_label("Додати пропущені коди").click();
+        h.run_steps(6);
+        let t = h.state().draft.clone();
+        assert!(t.contains("\\C[2]") && t.contains("\\C[0]"), "коди вставлено в переклад: {t}");
+        assert!(h.query_by_label("Додати пропущені коди").is_none(), "подільник зник, коли кодів не бракує");
+    }
+
+    /// «?» у нижній смузі відкриває легенду значків; Esc закриває.
+    #[test]
+    fn the_question_mark_in_the_status_bar_opens_the_legend_of_icons() {
+        let data = game("legend");
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let mut h = harness(app);
+        h.run_steps(3);
+        assert!(!h.state().legend_open);
+        h.get_by_label("Значки: що вони означають").click();
+        h.run_steps(3);
+        assert!(h.state().legend_open, "клік відкрив легенду");
+        if let Ok(dir) = std::env::var("TRANSLY_SHOTS") {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(std::path::Path::new(&dir).join("legend.png")).unwrap();
+        }
+        press(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+        h.run_steps(3);
+        assert!(!h.state().legend_open, "Esc закрив легенду");
     }
 
     /// Єдині значки стану в таблиці й списку (`TRANSLY_SHOTS=<тека> cargo test -p transly-app status_icons_shot -- --ignored`).

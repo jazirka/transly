@@ -4353,6 +4353,7 @@ impl App {
                 let help = self.st.is_help_row(f, r);
                 let (game_w15, game_lines) = if help { (self.game_text_width_help(15.0), transly_core::wrap::HELP_LINES) } else { (self.game_text_width(15.0), self.game_lines()) };
                 let mut overflow_y: Option<f32> = None;
+                let mut add_codes: Option<String> = None;
                 let mut overflow_to = 0.0_f32;
                 let out = frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -4459,6 +4460,35 @@ impl App {
                             self.flush_cont();
                         }
                     }
+                    // подільник «Немає в перекладі»: червона смуга з кодами, яких бракує, і однією кнопкою
+                    if ghost.is_none() && !draft_snap.trim().is_empty() {
+                        if let Some(iss) = self.st.issues(f, r, &draft_snap).into_iter().find(|i| i.key == "codes") {
+                            let codes = iss.codes.clone().unwrap_or_default();
+                            let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+                            ui.painter().rect_filled(strip, CornerRadius::ZERO, theme::over(BG, BAD, 0.12));
+                            ui.painter().hline(strip.x_range(), strip.top(), Stroke::new(1.0_f32, BAD.gamma_multiply(0.7)));
+                            let lab = ui.painter().layout_no_wrap("Немає в перекладі:".into(), ip(12.0), BAD);
+                            let mut x = strip.left() + 14.0;
+                            ui.painter().galley(pos2(x, strip.center().y - lab.size().y / 2.0), lab.clone(), BAD);
+                            x += lab.size().x + 10.0;
+                            for c in &codes {
+                                let g = ui.painter().layout_no_wrap(c.clone(), mp(12.5), Color32::from_rgb(0xff, 0xd0, 0xcb));
+                                let chip = Rect::from_min_size(pos2(x, strip.center().y - 10.0), vec2(g.size().x + 14.0, 20.0));
+                                ui.painter().rect_filled(chip, CornerRadius::same(5), theme::over(BG, BAD, 0.26));
+                                ui.painter().galley(pos2(chip.left() + 7.0, chip.center().y - g.size().y / 2.0), g, Color32::from_rgb(0xff, 0xd0, 0xcb));
+                                x += chip.width() + 6.0;
+                            }
+                            let bl = ui.painter().layout_no_wrap("Додати".into(), ip(12.5), TEXT);
+                            let br = Rect::from_min_size(pos2(strip.right() - 14.0 - bl.size().x - 20.0, strip.center().y - 11.0), vec2(bl.size().x + 20.0, 22.0));
+                            let resp = ui.interact(br, ui.id().with(("add-codes", r)), Sense::click());
+                            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Додати пропущені коди"));
+                            ui.painter().rect_filled(br, CornerRadius::same(6), if resp.hovered() { accent() } else { theme::over(BG, accent(), 0.85) });
+                            ui.painter().galley(pos2(br.center().x - bl.size().x / 2.0, br.center().y - bl.size().y / 2.0), bl, Color32::WHITE);
+                            if resp.on_hover_text("Вставити пропущені коди в переклад").clicked() {
+                                add_codes = iss.fix.as_ref().map(|f| f.text.clone());
+                            }
+                        }
+                    }
                     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.0), Sense::hover());
                     if let (Some(d), Some(y)) = (&decor, overflow_y) {
                         crate::gameview::fill_overflow_zone(ui.painter(), d, bar.x_range(), y, bar.top());
@@ -4556,6 +4586,9 @@ impl App {
                     }
                     focused || cont_focus
                 });
+                if let Some(t) = add_codes.take() {
+                    self.draft = t;
+                }
                 // значок збоку від зайвого рядка опису: гра цей рядок не покаже
                 if let Some(y) = overflow_y {
                     let c = pos2(out.response.rect.left() - 16.0, (y + overflow_to.max(y)) / 2.0);
@@ -4827,7 +4860,9 @@ impl App {
                     }
                 }
                 // примітки QA одразу під полем (помилку виправляють у полі, тож вона має бути поруч), далі повтори й внески
-                let iss = self.st.issues(f, r, &self.draft);
+                let mut iss = self.st.issues(f, r, &self.draft);
+                // пропущені коди показує подільник усередині поля, тож у картці їх нема
+                iss.retain(|i| i.key != "codes");
                 if !iss.is_empty() {
                     ui.add_space(12.0);
                     for (key, all) in qa_banners(ui, &iss) {

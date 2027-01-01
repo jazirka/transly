@@ -4470,6 +4470,9 @@ impl App {
                         }
                     }
                     let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 49.0), Sense::hover());
+                    if let (Some(d), Some(y)) = (&decor, overflow_y) {
+                        crate::gameview::fill_overflow_zone(ui.painter(), d, bar.x_range(), y, bar.top());
+                    }
                     let ring = theme::over(BG, accent(), 0.60);
                     let bar_fill = if ghost.is_some() { theme::over(BG, accent(), 0.12) } else { PANEL };
                     ui.painter().rect_filled(bar, CornerRadius { nw: 0, ne: 0, sw: CARD_R - 1, se: CARD_R - 1 }, bar_fill);
@@ -4563,7 +4566,7 @@ impl App {
                 });
                 // значок збоку від зайвого рядка опису: гра цей рядок не покаже
                 if let Some(y) = overflow_y {
-                    let c = pos2(out.response.rect.left() - 16.0, y);
+                    let c = pos2(out.response.rect.left() - 16.0, y + 0.5 * 15.0 * crate::gameview::LINE_RATIO);
                     let hit = Rect::from_center_size(c, vec2(22.0, 22.0));
                     let resp = ui.interact(hit, ui.id().with(("help-over", r)), Sense::hover());
                     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "Опис не вміщається у вікно підказки"));

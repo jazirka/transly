@@ -127,11 +127,8 @@ fn wrap_issues(unit: &UnitLike, target: &str, plan: &WrapPlan) -> Vec<Issue> {
         }
         out.push(i);
     }
+    // опис для вікна підказки: про зайві рядки каже значок збоку від поля, окремого зауваження QA нема
     if crate::wrap::is_help_unit(&m) {
-        let n = lines_shown(plan, &m, target);
-        if n > crate::wrap::HELP_LINES {
-            out.push(Issue::new("lines", Severity::Warn, IssueCat::Style, format!("Опис займає {n} {}, а вікно підказки в грі показує лише {}: зайве гра обріже, гравець цього не побачить. Скоротіть текст", if n < 5 { "рядки" } else { "рядків" }, crate::wrap::HELP_LINES)));
-        }
         return out;
     }
     let max = plan.settings.max_lines;

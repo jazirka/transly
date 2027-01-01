@@ -228,12 +228,14 @@ impl App {
 
 /// Місця в черзі фігур під обмежувачі й контур літер: резервуються ДО поля, заповнюються після (щоб лежати під текстом поля).
 pub(crate) struct GameDecor {
+    /// Червона зона зайвих рядків опису: місце під текстом, заповнюється, коли відомо, де починається нижня смуга поля.
+    zone: egui::layers::ShapeIdx,
     guides: egui::layers::ShapeIdx,
     outline: egui::layers::ShapeIdx,
 }
 
 pub(crate) fn reserve_decor(painter: &egui::Painter) -> GameDecor {
-    GameDecor { guides: painter.add(egui::Shape::Noop), outline: painter.add(egui::Shape::Noop) }
+    GameDecor { zone: painter.add(egui::Shape::Noop), guides: painter.add(egui::Shape::Noop), outline: painter.add(egui::Shape::Noop) }
 }
 
 /// Обмежувачі розміру вікна гри й контур літер. Права межа — де гра переломить рядок; нижня — де закінчується вікно (`lines` рядків):
@@ -245,8 +247,7 @@ pub(crate) fn finish_decor(painter: &egui::Painter, d: &GameDecor, galley: &std:
 /// Колір «гра цього не покаже»: зайві рядки опису, що не вміщається у вікно підказки.
 pub(crate) const OVERFLOW_INK: Color32 = Color32::from_rgb(0xff, 0x6e, 0x64);
 
-/// Те саме, а для опису у вікні підказки (`help` — прямокутник поля): перші `lines` рядків лежать на трохи світлішому тлі («вікно гри»),
-/// межа вікна й усе під нею до кінця тексту — червоні, коли рядків більше, ніж вміщає вікно. Повертає висоту (у координатах екрана) першого
+/// Те саме, а для опису у вікні підказки (`help` — прямокутник поля): межа вікна й усе під нею (до нижньої смуги поля, по всій ширині) — червоні, коли рядків більше, ніж вміщає вікно. Повертає висоту (у координатах екрана) першого
 /// зайвого рядка, щоб поставити біля нього значок.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn finish_decor_in(painter: &egui::Painter, d: &GameDecor, galley: &std::sync::Arc<egui::Galley>, pos: egui::Pos2, size: f32, text_w: f32, lines: Option<usize>, help: Option<Rect>) -> Option<f32> {
@@ -289,11 +290,8 @@ pub(crate) fn finish_decor_in(painter: &egui::Painter, d: &GameDecor, galley: &s
     }
     // опис у вікні підказки, що не вміщається: «вікно» (перші рядки) трохи світліше, а від його межі до кінця тексту — червоне
     let mut overflow_y = None;
-    if let (Some(area), true) = (help, over) {
-        let text_end = (pos.y + galley.size().y + 12.0).max(bottom + line_h);
-        shapes.insert(0, egui::Shape::rect_filled(Rect::from_min_max(pos2(area.left(), area.top()), pos2(area.right(), bottom)), CornerRadius::ZERO, Color32::from_white_alpha(7)));
-        shapes.insert(1, egui::Shape::rect_filled(Rect::from_min_max(pos2(area.left(), bottom), pos2(area.right(), text_end)), CornerRadius::ZERO, OVERFLOW_INK.gamma_multiply(0.14)));
-        overflow_y = Some(bottom + line_h / 2.0);
+    if help.is_some() && over {
+        overflow_y = Some(bottom);
     }
     painter.set(d.guides, egui::Shape::Vec(shapes));
     // контур літер: чорний, напівпрозорий (у грі 4 px; тут пропорційно шрифту)
@@ -317,4 +315,10 @@ pub(crate) fn finish_decor_in(painter: &egui::Painter, d: &GameDecor, galley: &s
         }
     }
     overflow_y
+}
+
+
+/// Заливає червоним усе під межею вікна до нижньої смуги поля, по всій ширині рамки, з кутками.
+pub(crate) fn fill_overflow_zone(painter: &egui::Painter, d: &GameDecor, frame_x: egui::Rangef, from_y: f32, to_y: f32) {
+    painter.set(d.zone, egui::Shape::rect_filled(Rect::from_min_max(pos2(frame_x.min, from_y), pos2(frame_x.max, to_y)), CornerRadius::ZERO, OVERFLOW_INK.gamma_multiply(0.14)));
 }

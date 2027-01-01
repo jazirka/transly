@@ -12361,7 +12361,7 @@ mod ui_tests {
         h.render().unwrap().save(dir.join("cv-long-2.png")).unwrap();
     }
 
-    /// Опис для вікна підказки, що не вміщається в два рядки: значок збоку (гра обріже зайве), QA-зауваження, а вміщений опис без значка.
+    /// Опис для вікна підказки, що не вміщається в два рядки: значок збоку (гра обріже зайве) без окремого зауваження QA, а вміщений опис без значка.
     #[test]
     fn a_description_longer_than_the_help_window_gets_a_gutter_icon_and_a_qa_note() {
         let base = std::env::temp_dir().join(format!("transly-ui-helpwin-{}", std::process::id()));
@@ -12387,8 +12387,7 @@ mod ui_tests {
         h.run_steps(8);
         h.get_by_label("Опис не вміщається у вікно підказки");
         let t = h.state().st.target_of(0, r);
-        let note = h.state().st.issues(0, r, &t).into_iter().find(|i| i.key == "lines").expect("зауваження про рядки");
-        assert!(note.message.contains("вікно підказки"), "{}", note.message);
+        assert!(h.state().st.issues(0, r, &t).iter().all(|i| i.key != "lines"), "про зайві рядки каже значок, окремого зауваження QA нема");
     }
 
     /// Опис предмета в редакторі (основа для мокапа «перенос описів»): `TRANSLY_SHOTS=<тека> cargo test -p transly-app desc_wrap_shot -- --ignored`.

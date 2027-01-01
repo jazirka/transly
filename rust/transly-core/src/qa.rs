@@ -127,6 +127,13 @@ fn wrap_issues(unit: &UnitLike, target: &str, plan: &WrapPlan) -> Vec<Issue> {
         }
         out.push(i);
     }
+    if crate::wrap::is_help_unit(&m) {
+        let n = lines_shown(plan, &m, target);
+        if n > crate::wrap::HELP_LINES {
+            out.push(Issue::new("lines", Severity::Warn, IssueCat::Style, format!("Опис займає {n} {}, а вікно підказки в грі показує лише {}: зайве гра обріже, гравець цього не побачить. Скоротіть текст", if n < 5 { "рядки" } else { "рядків" }, crate::wrap::HELP_LINES)));
+        }
+        return out;
+    }
     let max = plan.settings.max_lines;
     if unit.kind.as_deref() == Some("dialogue") && max > 0 {
         // «При збірці» і «у тексті»: рядки, які гра справді покаже; «вимкнено»: рядки як написано

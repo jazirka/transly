@@ -12361,6 +12361,36 @@ mod ui_tests {
         h.render().unwrap().save(dir.join("cv-long-2.png")).unwrap();
     }
 
+    /// Опис для вікна підказки, що не вміщається в два рядки: значок збоку (гра обріже зайве), QA-зауваження, а вміщений опис без значка.
+    #[test]
+    fn a_description_longer_than_the_help_window_gets_a_gutter_icon_and_a_qa_note() {
+        let base = std::env::temp_dir().join(format!("transly-ui-helpwin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let items = serde_json::json!([null, {"id":1,"name":"Knife","description":"A small kitchen knife. Its modest size is balanced by speed and ease of handling.","note":"","price":1}]);
+        std::fs::write(data.join("Items.json"), items.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.key_of(0, *r) == "[1].description").unwrap();
+        assert!(app.st.is_help_row(0, r), "опис предмета показується у вікні підказки");
+        app.st.row = Some(r);
+        app.focus = true;
+        app.st.edit(0, r, "Невеликий ніж.");
+        let mut h = harness(app);
+        h.run_steps(6);
+        assert!(h.query_by_label("Опис не вміщається у вікно підказки").is_none(), "короткий опис — без значка");
+        let long = "Невеликий кухонний ніж. Свої скромні розміри він зрівноважує швидкістю та зручністю у використанні, а ще його легко тримати однією рукою в тісному проході, навіть у темряві довгої ночі.";
+        h.state_mut().st.edit(0, r, long);
+        h.state_mut().draft = long.to_string();
+        h.run_steps(8);
+        h.get_by_label("Опис не вміщається у вікно підказки");
+        let t = h.state().st.target_of(0, r);
+        let note = h.state().st.issues(0, r, &t).into_iter().find(|i| i.key == "lines").expect("зауваження про рядки");
+        assert!(note.message.contains("вікно підказки"), "{}", note.message);
+    }
+
     /// Опис предмета в редакторі (основа для мокапа «перенос описів»): `TRANSLY_SHOTS=<тека> cargo test -p transly-app desc_wrap_shot -- --ignored`.
     #[test]
     #[ignore]
@@ -12379,7 +12409,7 @@ mod ui_tests {
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
         let r = (0..app.st.row_count(0)).find(|r| app.st.key_of(0, *r) == "[1].description").unwrap();
-        app.st.edit(0, r, "Невеликий кухонний ніж. Свої скромні розміри він зрівноважує швидкістю та зручністю у використанні.");
+        app.st.edit(0, r, "Невеликий кухонний ніж. Свої скромні розміри він зрівноважує швидкістю та зручністю у використанні, а ще його легко тримати однією рукою в тісному проході, навіть у темряві довгої ночі.");
         app.st.row = Some(r);
         app.focus = true;
         let mut h = harness(app);

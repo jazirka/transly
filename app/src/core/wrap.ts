@@ -143,7 +143,12 @@ export interface WrapPlan {
 type MessageLike = { kind?: string | undefined; key?: string | undefined; face?: string | undefined };
 
 /** A unit that is a message in the game's window (RPG Maker dialogue and scrolling text). Ren'Py lines (`L12`) are shaped by their engine. */
-export const isMessageUnit = (u: MessageLike): boolean => (u.kind === 'dialogue' || u.kind === 'scroll') && !/(^|\u241F)L\d+$/.test(u.key ?? '');
+/** How many lines the help window shows (the description of an item, a weapon, a skill…), and the text padding inside it. */
+export const HELP_LINES = 2;
+export const HELP_PAD = 6;
+/** The description for the help window: the game does not wrap it and shows two lines only. */
+export const isHelpUnit = (u: MessageLike): boolean => u.kind === 'description' && (u.key ?? '').endsWith('.description');
+export const isMessageUnit = (u: MessageLike): boolean => ((u.kind === 'dialogue' || u.kind === 'scroll') && !/(^|\u241F)L\d+$/.test(u.key ?? '')) || isHelpUnit(u);
 
 /** True when the width is counted in pixels and there is a way to measure them. */
 export const usesPixels = (plan: WrapPlan): boolean => plan.settings.unit === 'px' && !!plan.measure;
@@ -151,7 +156,7 @@ export const usesPixels = (plan: WrapPlan): boolean => plan.settings.unit === 'p
 /** The width of one message in what `measureOf` counts; 0 = nothing to wrap by. A face picture takes room from the text. */
 export function widthOf(plan: WrapPlan, unit: MessageLike): number {
   if (plan.disabled) return 0;
-  if (usesPixels(plan)) return pixelBudget(!!unit.face, { ...MV_WINDOW, width: plan.settings.px.width, font: plan.settings.px.font });
+  if (usesPixels(plan)) return pixelBudget(!!unit.face, { ...MV_WINDOW, width: plan.settings.px.width, font: plan.settings.px.font }) - (isHelpUnit(unit) ? HELP_PAD : 0);
   return limitFor(plan.limit || DEFAULT_LINE_LIMIT, unit.face);
 }
 
@@ -164,7 +169,7 @@ export const measureOf = (plan: WrapPlan): ((text: string) => number) => {
 /** Wrap one message the way the project is set up; the text is returned as it was when there is no width to wrap by. */
 export function wrapMessage(plan: WrapPlan, unit: MessageLike, text: string): WrapResult {
   const s = plan.settings;
-  return planWrap(text, { width: widthOf(plan, unit), measure: measureOf(plan), hyphen: s.hyphen, hyphenChar: s.hyphenChar, minLeft: s.minLeft, minRight: s.minRight, keep: s.keep, maxLines: unit.kind === 'dialogue' ? s.maxLines : 0 });
+  return planWrap(text, { width: widthOf(plan, unit), measure: measureOf(plan), hyphen: s.hyphen, hyphenChar: s.hyphenChar, minLeft: s.minLeft, minRight: s.minRight, keep: s.keep, maxLines: unit.kind === 'dialogue' ? s.maxLines : isHelpUnit(unit) ? HELP_LINES : 0 });
 }
 
 /** The parts of a plan that change the result, as one short text (for caches). */

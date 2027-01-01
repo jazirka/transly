@@ -5954,6 +5954,11 @@ impl AppState {
         self.game_file_named(name).map(|f| transly_core::locate::view_text(&f))
     }
 
+    /// Рядок — опис для вікна підказки (`description` предмета, зброї, навички…): гра показує його у два рядки.
+    pub fn is_help_row(&self, f: usize, r: usize) -> bool {
+        self.unit(f, r).is_some_and(|u| transly_core::wrap::is_help_unit(&transly_core::wrap::MessageLike { kind: Some(transly_core::build::kind_str(&u.kind).into()), key: Some(u.key.clone()), face: None, source: None }))
+    }
+
     /// Де в файлі гри лежить значення цього рядка: (файл, рядок у `game_data_view`, ключ). Той самий код, яким збірка пише переклад.
     pub fn row_code_location(&self, f: usize, r: usize) -> Option<(String, usize, String)> {
         let name = self.views.get(f)?.name.clone();

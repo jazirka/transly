@@ -4360,7 +4360,10 @@ impl App {
                 let draft_snap = self.draft.clone();
                 let tr_view = if tr_raw || ghost.is_some() { crate::pictures::IconView::none(&draft_snap) } else { self.icon_view(ui.ctx(), &draft_snap, nbsp15) };
                 let game_tr = if tr_raw || ghost.is_some() { None } else { self.game_field_job_for(&ui.ctx().clone(), &draft_snap, 15.0, Some((f, r))) };
-                let (game_w15, game_lines) = (self.game_text_width(15.0), self.game_lines());
+                // опис для вікна підказки: вужчий на відступ і лише два рядки; що не вміщається, позначено червоним зі значком збоку
+                let help = self.st.is_help_row(f, r);
+                let (game_w15, game_lines) = if help { (self.game_text_width_help(15.0), transly_core::wrap::HELP_LINES) } else { (self.game_text_width(15.0), self.game_lines()) };
+                let mut overflow_y: Option<f32> = None;
                 let out = frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     let game = game_tr.clone();
@@ -4387,7 +4390,7 @@ impl App {
                     let decor = game_tr.as_ref().map(|_| crate::gameview::reserve_decor(ui.painter()));
                     let teo = edit.show(ui);
                     if let Some(d) = &decor {
-                        crate::gameview::finish_decor(ui.painter(), d, &teo.galley, teo.galley_pos, 15.0, game_w15, Some(game_lines));
+                        overflow_y = crate::gameview::finish_decor_in(ui.painter(), d, &teo.galley, teo.galley_pos, 15.0, game_w15, Some(game_lines), help.then_some(teo.response.rect));
                     }
                     dst_show = Some((teo.galley_pos, teo.galley.clone()));
                     if let Some((_, slots)) = &game_tr {
@@ -4558,6 +4561,20 @@ impl App {
                     }
                     focused || cont_focus
                 });
+                // значок збоку від зайвого рядка опису: гра цей рядок не покаже
+                if let Some(y) = overflow_y {
+                    let c = pos2(out.response.rect.left() - 16.0, y);
+                    let hit = Rect::from_center_size(c, vec2(22.0, 22.0));
+                    let resp = ui.interact(hit, ui.id().with(("help-over", r)), Sense::hover());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, "Опис не вміщається у вікно підказки"));
+                    ui.painter().circle_filled(c, 9.0, crate::gameview::OVERFLOW_INK);
+                    ui.painter().text(c + vec2(0.0, 0.5), Align2::CENTER_CENTER, "!", ipw(12.0, 700), BG);
+                    resp.on_hover_ui(|ui| {
+                        ui.set_max_width(320.0);
+                        ui.label(RichText::new("Цей рядок не вміститься").font(ipw(13.0, 600)).color(crate::gameview::OVERFLOW_INK));
+                        ui.label(RichText::new(format!("Вікно підказки в грі показує лише {} рядки. Решту гра обріже: гравець цього не побачить. Скоротіть текст або поставте розрив раніше.", transly_core::wrap::HELP_LINES)).font(ip(12.5)).color(TEXT));
+                    });
+                }
                 if ghost.is_some() {
                     dashed_round_rect(ui.painter(), out.response.rect.shrink(0.75), CARD_R as f32, Stroke::new(1.5_f32, theme::over(BG, accent(), 0.75)));
                 }

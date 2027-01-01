@@ -211,6 +211,12 @@ impl App {
         (w - 2.0 * WIN_PAD) * size / font
     }
 
+    /// Ширина тексту у вікні підказки гри (опис предмета): на відступ тексту вужча, ніж у вікні повідомлень.
+    pub(crate) fn game_text_width_help(&self, size: f32) -> f32 {
+        let (_, font) = self.game_window();
+        self.game_text_width(size) - transly_core::wrap::HELP_PAD as f32 * size / font
+    }
+
     /// Скільки рядків вміщає вікно повідомлень гри.
     pub(crate) fn game_lines(&self) -> usize {
         match self.st.wrap_settings().max_lines {
@@ -233,6 +239,17 @@ pub(crate) fn reserve_decor(painter: &egui::Painter) -> GameDecor {
 /// Обмежувачі розміру вікна гри й контур літер. Права межа — де гра переломить рядок; нижня — де закінчується вікно (`lines` рядків):
 /// коли текст довший, нижня межа червоніє. `size` — шрифт поля, `text_w` — ширина тексту у вікні гри в пікселях поля.
 pub(crate) fn finish_decor(painter: &egui::Painter, d: &GameDecor, galley: &std::sync::Arc<egui::Galley>, pos: egui::Pos2, size: f32, text_w: f32, lines: Option<usize>) {
+    finish_decor_in(painter, d, galley, pos, size, text_w, lines, None);
+}
+
+/// Колір «гра цього не покаже»: зайві рядки опису, що не вміщається у вікно підказки.
+pub(crate) const OVERFLOW_INK: Color32 = Color32::from_rgb(0xff, 0x6e, 0x64);
+
+/// Те саме, а для опису у вікні підказки (`help` — прямокутник поля): перші `lines` рядків лежать на трохи світлішому тлі («вікно гри»),
+/// межа вікна й усе під нею до кінця тексту — червоні, коли рядків більше, ніж вміщає вікно. Повертає висоту (у координатах екрана) першого
+/// зайвого рядка, щоб поставити біля нього значок.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finish_decor_in(painter: &egui::Painter, d: &GameDecor, galley: &std::sync::Arc<egui::Galley>, pos: egui::Pos2, size: f32, text_w: f32, lines: Option<usize>, help: Option<Rect>) -> Option<f32> {
     // нижня межа вікна малюється лише там, де для неї є місце (поле перекладу); у полі оригіналу — лише права межа
     let lines_n = lines.unwrap_or(DEFAULT_LINES);
     let line_h = size * LINE_RATIO;
@@ -248,7 +265,7 @@ pub(crate) fn finish_decor(painter: &egui::Painter, d: &GameDecor, galley: &std:
             // пунктир: права межа й (для перекладу) нижня межа вікна
             shapes.extend(egui::Shape::dashed_line(&[pos2(right + 2.0, top), pos2(right + 2.0, low)], Stroke::new(1.0_f32, ink), 3.0, 3.0));
             if lines.is_some() {
-                let bottom_ink = if over { WARN.gamma_multiply(0.8) } else { ink };
+                let bottom_ink = if over && help.is_some() { OVERFLOW_INK.gamma_multiply(0.9) } else if over { WARN.gamma_multiply(0.8) } else { ink };
                 shapes.extend(egui::Shape::dashed_line(&[pos2(pos.x - 2.0, bottom + 2.0), pos2(right + 2.0, bottom + 2.0)], Stroke::new(1.0_f32, bottom_ink), 3.0, 3.0));
             }
         }
@@ -269,6 +286,14 @@ pub(crate) fn finish_decor(painter: &egui::Painter, d: &GameDecor, galley: &std:
             shapes.push(egui::Shape::line_segment([pos2(right + 2.0, low - 7.0), pos2(right + 2.0, low)], t));
         }
         _ => {}
+    }
+    // опис у вікні підказки, що не вміщається: «вікно» (перші рядки) трохи світліше, а від його межі до кінця тексту — червоне
+    let mut overflow_y = None;
+    if let (Some(area), true) = (help, over) {
+        let text_end = (pos.y + galley.size().y + 12.0).max(bottom + line_h);
+        shapes.insert(0, egui::Shape::rect_filled(Rect::from_min_max(pos2(area.left(), area.top()), pos2(area.right(), bottom)), CornerRadius::ZERO, Color32::from_white_alpha(7)));
+        shapes.insert(1, egui::Shape::rect_filled(Rect::from_min_max(pos2(area.left(), bottom), pos2(area.right(), text_end)), CornerRadius::ZERO, OVERFLOW_INK.gamma_multiply(0.14)));
+        overflow_y = Some(bottom + line_h / 2.0);
     }
     painter.set(d.guides, egui::Shape::Vec(shapes));
     // контур літер: чорний, напівпрозорий (у грі 4 px; тут пропорційно шрифту)
@@ -291,4 +316,5 @@ pub(crate) fn finish_decor(painter: &egui::Painter, d: &GameDecor, galley: &std:
             painter.add(egui::Shape::galley(pos + vec2(dx, 0.0), overlay.clone(), Color32::WHITE));
         }
     }
+    overflow_y
 }

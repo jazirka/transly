@@ -1,6 +1,6 @@
 import { displayLength, missingCodes, withCodes } from './controlCodes';
 import { candidateTerms, hasTermIn, prepareText, targetHasTerm, termsStamp } from './glossary';
-import { isMessageUnit, limitFor, linesShown, maxLineWidth, planSig, tooWide, unitWord, wrapLines, wrapMessage } from './wrap';
+import { HELP_LINES, isHelpUnit, isMessageUnit, limitFor, linesShown, maxLineWidth, planSig, tooWide, unitWord, wrapLines, wrapMessage } from './wrap';
 import type { WrapPlan } from './wrap';
 import { plural } from './plural';
 import { runRules } from './qarules';
@@ -67,6 +67,11 @@ function wrapIssues(unit: UnitLike, target: string, plan: WrapPlan): Issue[] {
   if (wide.count && mode !== 'build') {
     const r = wrapMessage(plan, unit, target);
     out.push({ key: 'wrap', severity: 'warn', cat: 'style', message: `Рядок задовгий для вікна: ${Math.round(wide.widest)} ${unitWord(plan)}, зазвичай до ${wide.width}. ${r.changed ? 'Натисніть «Перенести за шириною»' : 'Слово не вміщається, скоротіть його'}`, ...(r.changed ? { fix: { label: 'Перенести за шириною', text: r.text } } : {}) });
+  }
+  if (isHelpUnit(unit)) {
+    const n = linesShown(plan, unit, target);
+    if (n > HELP_LINES) out.push({ key: 'lines', severity: 'warn', cat: 'style', message: `Опис займає ${n} ${n < 5 ? 'рядки' : 'рядків'}, а вікно підказки в грі показує лише ${HELP_LINES}: зайве гра обріже, гравець цього не побачить. Скоротіть текст` });
+    return out;
   }
   const max = plan.settings.maxLines;
   if (unit.kind === 'dialogue' && max > 0) {

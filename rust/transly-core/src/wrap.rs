@@ -533,9 +533,19 @@ fn is_renpy_line(key: &str) -> bool {
     }
 }
 
-/// Одиниця, що є повідомленням у вікні гри (діалог і прокрутний текст RPG Maker).
+/// Скільки рядків показує вікно підказки (опис предмета, зброї, навички тощо).
+pub const HELP_LINES: usize = 2;
+/// Відступ тексту від лівого краю вікна підказки (`textPadding` у RPG Maker MV): рядок там на стільки вужчий, ніж у вікні повідомлень.
+pub const HELP_PAD: f64 = 6.0;
+
+/// Опис для вікна підказки: поле `description` предмета, зброї, броні, навички, стану. Гра не переносить його сама й показує лише два рядки.
+pub fn is_help_unit(u: &MessageLike) -> bool {
+    u.kind.as_deref() == Some("description") && u.key.as_deref().is_some_and(|k| k.ends_with(".description"))
+}
+
+/// Одиниця, що є повідомленням у вікні гри (діалог, прокрутний текст RPG Maker і опис у вікні підказки).
 pub fn is_message_unit(u: &MessageLike) -> bool {
-    matches!(u.kind.as_deref(), Some("dialogue") | Some("scroll")) && !is_renpy_line(u.key.as_deref().unwrap_or(""))
+    (matches!(u.kind.as_deref(), Some("dialogue") | Some("scroll")) && !is_renpy_line(u.key.as_deref().unwrap_or(""))) || is_help_unit(u)
 }
 
 /// Ширина лічиться в пікселях і є чим міряти.
@@ -549,7 +559,8 @@ pub fn width_of(plan: &WrapPlan, unit: &MessageLike) -> f64 {
         return 0.0;
     }
     if uses_pixels(plan) {
-        return pixel_budget(unit.face.as_deref().is_some_and(|f| !f.is_empty()), GameWindow { width: plan.settings.px.width as f64, font: plan.settings.px.font as f64, ..MV_WINDOW });
+        let b = pixel_budget(unit.face.as_deref().is_some_and(|f| !f.is_empty()), GameWindow { width: plan.settings.px.width as f64, font: plan.settings.px.font as f64, ..MV_WINDOW });
+        return if is_help_unit(unit) { b - HELP_PAD } else { b };
     }
     limit_for(if plan.limit != 0.0 { plan.limit } else { DEFAULT_LINE_LIMIT }, unit.face.as_deref())
 }
@@ -588,7 +599,7 @@ pub fn wrap_message(plan: &WrapPlan, unit: &MessageLike, text: &str) -> WrapResu
             min_left: s.min_left as usize,
             min_right: s.min_right as usize,
             keep: s.keep,
-            max_lines: if unit.kind.as_deref() == Some("dialogue") { s.max_lines as usize } else { 0 },
+            max_lines: if unit.kind.as_deref() == Some("dialogue") { s.max_lines as usize } else if is_help_unit(unit) { HELP_LINES } else { 0 },
         },
     );
     r.changed = r.text != text;

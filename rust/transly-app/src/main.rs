@@ -12280,6 +12280,42 @@ mod ui_tests {
         assert_eq!(h.state().st.filter, Filter::Draft);
     }
 
+    /// Довгий рядок у переглядачі коду можна гортати вбік: ширина області за справжньою шириною найдовшого рядка.
+    #[test]
+    fn the_code_view_is_as_wide_as_its_longest_line() {
+        let (game, data) = options_plugin_game("cvwide");
+        let long = format!("var a=\"{}\";var tail=\"THE END\";\n", "x=1;".repeat(400));
+        std::fs::write(game.join("js").join("plugins").join("Long.js"), long).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.open_code_view("THE END", None);
+        let mut h = harness(app);
+        h.run_steps(5);
+        let w = h.state().code_win.as_ref().unwrap().max_w.expect("ширину виміряно");
+        assert!(w > 1500.0, "рядок із 1,6 тис. знаків ширший за вікно (є що гортати), а не {w}");
+    }
+
+    /// Довгий рядок у переглядачі коду: початок і хвіст після прокручування вбік (`TRANSLY_SHOTS=<тека> cargo test -p transly-app codeview_scroll_shot -- --ignored`).
+    #[test]
+    #[ignore]
+    fn codeview_scroll_shot() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let (game, data) = options_plugin_game("cvscroll");
+        let long = format!("var a=\"{}\";if(name==='Options')drawIcon(5);var tail=\"THE END OF THE LONG LINE\";\n", "x=1;".repeat(400));
+        std::fs::write(game.join("js").join("plugins").join("Long.js"), long).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.open_code_view("THE END", None);
+        let mut h = harness(app);
+        h.run_steps(40);
+        h.render().unwrap().save(dir.join("cv-long-1.png")).unwrap();
+        h.input_mut().events.push(egui::Event::PointerMoved(pos2(700.0, 300.0)));
+        h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(-3000.0, 0.0), modifiers: egui::Modifiers::NONE });
+        h.run_steps(6);
+        h.render().unwrap().save(dir.join("cv-long-2.png")).unwrap();
+    }
+
     /// Перелік підписів усіх кнопок на екранах і в меню (для наведення порядку в назвах): `TRANSLY_SHOTS=<тека> cargo test -p transly-app buttons_inventory -- --ignored`.
     #[test]
     #[ignore]

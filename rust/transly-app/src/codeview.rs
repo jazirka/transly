@@ -10,7 +10,10 @@ const ROW_H: f32 = 20.0;
 const FILE_H: f32 = 28.0;
 const FILES_W: f32 = 260.0;
 /// Довгі (мінімізовані) рядки показуються фрагментом навколо збігу.
-const MAX_SHOWN: usize = 320;
+/// Довгі (мінімізовані) рядки показуються до стількох знаків (далі «…»): їх можна гортати вбік.
+const MAX_SHOWN: usize = 6000;
+/// У буфер копіювання рядок збігу потрапляє лише фрагментом навколо збігу.
+const COPY_SHOWN: usize = 320;
 
 pub(crate) struct CodeWin {
     q: String,
@@ -25,6 +28,10 @@ pub(crate) struct CodeWin {
     cur_hit: usize,
     file: Option<usize>,
     lines: Arc<Vec<String>>,
+    /// Найдовший показаний рядок у знаках (для ширини прокручуваної області).
+    max_cols: usize,
+    /// Справжня ширина найдовшого рядка (вимірюється розкладкою при першому показі файлу).
+    pub(crate) max_w: Option<f32>,
     /// Рядок, до якого треба прокрутити код (від 1).
     scroll_to: Option<usize>,
     /// Запит, для якого пораховано збіги.
@@ -72,14 +79,14 @@ fn char_find_all(hay: &str, needle: &str, case: bool) -> Vec<(usize, usize)> {
 }
 
 /// Що показати від рядка коду: (текст, зсув у символах від початку рядка). Довгий рядок обрізається навколо першого збігу.
-fn shown_slice(line: &str, needle: &str, case: bool) -> (String, usize) {
+fn shown_slice(line: &str, needle: &str, case: bool, max: usize) -> (String, usize) {
     let n = line.chars().count();
-    if n <= MAX_SHOWN {
+    if n <= max {
         return (line.to_string(), 0);
     }
     let first = char_find_all(line, needle, case).first().map_or(0, |m| m.0);
-    let from = first.saturating_sub(MAX_SHOWN / 3);
-    let to = (from + MAX_SHOWN).min(n);
+    let from = first.saturating_sub(max / 3);
+    let to = (from + max).min(n);
     let mut s: String = line.chars().skip(from).take(to - from).collect();
     if from > 0 {
         s.insert(0, '…');
@@ -98,7 +105,7 @@ pub(crate) fn copy_context(file: &str, lines: &[String], line: usize, needle: &s
     let body: String = (from..(line + 3).min(lines.len()))
         .map(|i| {
             let text = if i + 1 == line {
-                shown_slice(&lines[i], needle, case).0
+                shown_slice(&lines[i], needle, case, COPY_SHOWN).0
             } else if lines[i].chars().count() > OTHER {
                 format!("{}…", lines[i].chars().take(OTHER).collect::<String>())
             } else {
@@ -133,6 +140,8 @@ impl App {
             cur_hit: 0,
             file: None,
             lines: Arc::new(Vec::new()),
+            max_cols: 0,
+            max_w: None,
             scroll_to: None,
             searched: (String::new(), false),
             dirty_at: None,
@@ -219,9 +228,14 @@ impl App {
         w.err.clear();
         let text = w.files.get(fi).map(|(name, js)| if *js { self.st.game_js_read(name) } else { self.st.game_data_view(name).ok_or_else(|| format!("Не вдалося показати {name}")) });
         match text {
-            Some(Ok(t)) => w.lines = Arc::new(t.lines().map(String::from).collect()),
+            Some(Ok(t)) => {
+                w.lines = Arc::new(t.lines().map(String::from).collect());
+                w.max_cols = w.lines.iter().map(|l| l.chars().count().min(MAX_SHOWN + 2)).max().unwrap_or(0);
+                w.max_w = None;
+            }
             Some(Err(e)) => {
                 w.lines = Arc::new(Vec::new());
+                w.max_cols = 0;
                 w.err = e;
             }
             None => {}
@@ -418,20 +432,40 @@ impl App {
                 let total = w.lines.len() as f32 * ROW_H + 16.0;
                 let want_scroll = w.scroll_to.take();
                 let needle = w.q.trim().to_string();
+                let max_cols = w.max_cols;
+                let max_w = w.max_w;
                 let area = egui::ScrollArea::both().id_salt("codeview-code").auto_shrink([false, false]).show_viewport(&mut cui, |ui, vp| {
-                    ui.set_height(total);
+                    // ширина вмісту — за найдовшим рядком, щоб довгі рядки гортались убік
+                    let cw = ui.fonts(|f| f.glyph_width(&mp(12.5), '0'));
+                    let text_w = match max_w {
+                        Some(x) => x,
+                        None => {
+                            let longest = w.lines.iter().max_by_key(|l| l.chars().count()).map(|l| shown_slice(l, "", false, MAX_SHOWN).0).unwrap_or_default();
+                            let x = ui.painter().layout_no_wrap(longest, mp(12.5), TEXT).size().x;
+                            w.max_w = Some(x);
+                            x
+                        }
+                    };
+                    let content_w = (66.0 + text_w.max(max_cols as f32 * cw) + 24.0).max(code_r.width() - 14.0);
+                    ui.allocate_exact_size(vec2(content_w, total), Sense::hover());
                     let top = ui.min_rect().top();
                     let left = ui.min_rect().left();
                     if let Some(l) = want_scroll {
                         let y0 = 8.0 + (l.saturating_sub(1)) as f32 * ROW_H;
-                        ui.scroll_to_rect(Rect::from_min_max(pos2(left, top + y0 - 3.0 * ROW_H), pos2(left + 10.0, top + y0 + 4.0 * ROW_H)), Some(egui::Align::Center));
+                        // по горизонталі — до самого збігу (у довгому рядку він може бути далеко праворуч)
+                        let col = w.lines.get(l.saturating_sub(1)).map_or(0, |ln| {
+                            let (s, _) = shown_slice(ln, &needle, w.case, MAX_SHOWN);
+                            if needle.chars().count() >= 2 { char_find_all(&s, &needle, w.case).first().map_or(0, |m| m.0) } else { 0 }
+                        });
+                        let x0 = left + 66.0 + col as f32 * cw;
+                        ui.scroll_to_rect(Rect::from_min_max(pos2((x0 - 60.0).max(left), top + y0 - 3.0 * ROW_H), pos2(x0 + 260.0, top + y0 + 4.0 * ROW_H)), Some(egui::Align::Center));
                     }
                     let first = ((vp.top() - 8.0) / ROW_H).floor().max(0.0) as usize;
                     let last = (((vp.bottom() - 8.0) / ROW_H).ceil() as usize + 1).min(w.lines.len());
                     for i in first..last {
                         let line_no = i + 1;
                         let y = top + 8.0 + i as f32 * ROW_H;
-                        let row = Rect::from_min_size(pos2(left, y), vec2(code_r.width() - 14.0, ROW_H));
+                        let row = Rect::from_min_size(pos2(left, y), vec2(content_w, ROW_H));
                         let is_hit = hit_lines.contains(&line_no);
                         if Some(line_no) == cur_line || Some(line_no) == pin_line {
                             ui.painter().rect_filled(row, CornerRadius::ZERO, theme::over(BG, accent(), 0.30));
@@ -439,7 +473,7 @@ impl App {
                             ui.painter().rect_filled(row, CornerRadius::ZERO, theme::over(BG, accent(), 0.14));
                         }
                         ui.painter().text(pos2(left + 52.0, row.center().y), Align2::RIGHT_CENTER, line_no.to_string(), mp(12.0), DIM);
-                        let (shown, _from) = shown_slice(&w.lines[i], &needle, w.case);
+                        let (shown, _from) = shown_slice(&w.lines[i], &needle, w.case, MAX_SHOWN);
                         let mut job = LayoutJob::default();
                         job.wrap.max_width = f32::INFINITY;
                         let plain = TextFormat { font_id: mp(12.5), color: TEXT, ..Default::default() };
@@ -533,6 +567,16 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_line_is_shown_in_full_for_scrolling_but_a_huge_one_is_cut_around_the_match() {
+        let long: String = "a;".repeat(1400) + "NEEDLE" + &"b;".repeat(1400);
+        let (s, from) = shown_slice(&long, "NEEDLE", false, MAX_SHOWN);
+        assert_eq!((s.chars().count(), from), (long.chars().count(), 0), "рядок до 6000 знаків показується цілком, його можна гортати вбік");
+        let huge: String = "x".repeat(20_000) + "NEEDLE" + &"y".repeat(20_000);
+        let (s, from) = shown_slice(&huge, "NEEDLE", false, MAX_SHOWN);
+        assert!(s.contains("NEEDLE") && s.chars().count() <= MAX_SHOWN + 2 && from > 0, "завеликий рядок — фрагмент навколо збігу");
+    }
 
     #[test]
     fn copying_a_match_in_a_minified_file_keeps_lines_short() {

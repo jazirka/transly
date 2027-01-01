@@ -4866,46 +4866,48 @@ impl App {
     }
 }
 
-/// Позначка стану рядка, як у старому застосунку: ✓ вичитано, ● чернетка / чекає вичитування, ○ без перекладу, ▲ проблема QA.
-/// Знак примітки QA: коло з «!» (червоне — помилка, жовте — порада); однаковий у списку, таблиці, шапці рядка й під полем.
-fn paint_qa_mark(ui: &egui::Ui, c: egui::Pos2, bad: bool) {
-    // QA — завжди трикутник (стан рядка — коло): помилка заповнена червоним, порада лише контурна жовта з «!»
-    if bad {
-        paint_qa_triangle(ui, c);
-        return;
-    }
-    let tri = vec![pos2(c.x, c.y - 6.0), pos2(c.x + 6.5, c.y + 5.0), pos2(c.x - 6.5, c.y + 5.0), pos2(c.x, c.y - 6.0)];
-    ui.painter().add(egui::Shape::line(tri, Stroke::new(1.5_f32, WARN)));
-    ui.painter().line_segment([pos2(c.x, c.y - 2.2), pos2(c.x, c.y + 1.0)], Stroke::new(1.5_f32, WARN));
-    ui.painter().circle_filled(pos2(c.x, c.y + 3.0), 0.9, WARN);
-}
-
-fn paint_qa_triangle(ui: &egui::Ui, c: egui::Pos2) {
-    let tri = vec![pos2(c.x, c.y - 5.5), pos2(c.x + 5.5, c.y + 4.5), pos2(c.x - 5.5, c.y + 4.5)];
-    ui.painter().add(egui::Shape::convex_polygon(tri, BAD, Stroke::NONE));
-}
-
-/// Значок стану рядка; `mark` — примітка QA: `Some(true)` помилка (червоний трикутник), `Some(false)` порада (жовте коло «!»).
+/// Єдині значки рядка: кожен стан має свою форму, колір і символ. Коло — етапи роботи (без перекладу — порожнє, чернетка — три крапки,
+/// надіслано — дискета, вичитано — галочка); трикутник із «!» — помилка (гра покаже неправильно); ромб із «i» — порада.
+/// Проблема перемагає статус: у рядку завжди один значок (`mark`: `Some(true)` помилка, `Some(false)` порада).
 fn paint_state(ui: &egui::Ui, c: egui::Pos2, s: RowStatus, mark: Option<bool>) {
+    let p = ui.painter();
+    let ink = Stroke::new(1.5_f32, BG);
     if let Some(bad) = mark {
-        if bad { paint_qa_triangle(ui, c) } else { paint_qa_mark(ui, c, false) }
+        if bad {
+            let tri = vec![pos2(c.x, c.y - 6.6), pos2(c.x + 6.8, c.y + 5.2), pos2(c.x - 6.8, c.y + 5.2)];
+            p.add(egui::Shape::convex_polygon(tri, BAD, Stroke::new(1.2_f32, BAD)));
+            p.line_segment([pos2(c.x, c.y - 2.0), pos2(c.x, c.y + 1.4)], ink);
+            p.circle_filled(pos2(c.x, c.y + 3.3), 0.9, BG);
+        } else {
+            let dia = vec![pos2(c.x, c.y - 7.0), pos2(c.x + 7.0, c.y), pos2(c.x, c.y + 7.0), pos2(c.x - 7.0, c.y)];
+            p.add(egui::Shape::convex_polygon(dia, theme::ADVICE, Stroke::new(1.2_f32, theme::ADVICE)));
+            p.circle_filled(pos2(c.x, c.y - 2.6), 0.95, BG);
+            p.line_segment([pos2(c.x, c.y - 0.6), pos2(c.x, c.y + 2.8)], ink);
+        }
         return;
     }
-    let p = ui.painter();
     match s {
         RowStatus::Approved => {
-            p.circle_filled(c, 6.0, OK);
-            p.line_segment([pos2(c.x - 3.0, c.y), pos2(c.x - 1.0, c.y + 2.5)], Stroke::new(1.6_f32, BG));
-            p.line_segment([pos2(c.x - 1.0, c.y + 2.5), pos2(c.x + 3.0, c.y - 2.5)], Stroke::new(1.6_f32, BG));
+            p.circle_filled(c, 6.5, OK);
+            p.line_segment([pos2(c.x - 3.0, c.y), pos2(c.x - 1.0, c.y + 2.5)], Stroke::new(1.7_f32, BG));
+            p.line_segment([pos2(c.x - 1.0, c.y + 2.5), pos2(c.x + 3.0, c.y - 2.5)], Stroke::new(1.7_f32, BG));
         }
         RowStatus::Sent => {
-            p.circle_filled(c, 5.0, INFO);
+            // дискета: той самий значок, що на кнопці «Надіслати»
+            p.circle_filled(c, 6.5, INFO);
+            let body = Rect::from_center_size(c + vec2(0.0, 0.3), vec2(6.4, 6.4));
+            p.rect_stroke(body, CornerRadius::same(1), Stroke::new(1.2_f32, BG), StrokeKind::Inside);
+            p.rect_filled(Rect::from_min_size(pos2(c.x - 1.8, body.top()), vec2(3.6, 2.0)), CornerRadius::ZERO, BG);
+            p.circle_filled(pos2(c.x, c.y + 2.0), 0.9, BG);
         }
         RowStatus::Draft => {
-            p.circle_filled(c, 5.0, WARN);
+            p.circle_filled(c, 6.5, WARN);
+            for dx in [-2.8_f32, 0.0, 2.8] {
+                p.circle_filled(pos2(c.x + dx, c.y), 0.95, BG);
+            }
         }
         RowStatus::Untranslated => {
-            p.circle_stroke(c, 4.5, Stroke::new(1.3_f32, DIM));
+            p.circle_stroke(c, 5.2, Stroke::new(1.3_f32, DIM));
         }
     }
 }
@@ -12359,6 +12361,45 @@ mod ui_tests {
         h.input_mut().events.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(-3000.0, 0.0), modifiers: egui::Modifiers::NONE });
         h.run_steps(6);
         h.render().unwrap().save(dir.join("cv-long-2.png")).unwrap();
+    }
+
+    /// Єдині значки стану в таблиці й списку (`TRANSLY_SHOTS=<тека> cargo test -p transly-app status_icons_shot -- --ignored`).
+    #[test]
+    #[ignore]
+    fn status_icons_shot() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-icons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let line = |t: &str| vec![serde_json::json!({"code":101,"indent":0,"parameters":["",0,0,2,""]}), serde_json::json!({"code":401,"indent":0,"parameters":[t]})];
+        let mut list: Vec<serde_json::Value> = Vec::new();
+        for t in ["Without translation", "A draft line", "A sent line", "An approved line", "\\C[2]Error in codes\\C[0]", "Advice line here"] {
+            list.extend(line(t));
+        }
+        list.push(serde_json::json!({"code":0,"indent":0,"parameters":[]}));
+        let map = serde_json::json!({"displayName":"Hall","events":[null,{"id":1,"name":"e","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map001.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let find = |app: &App, t: &str| (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r).contains(t)).unwrap();
+        let (d, s, a, e, v) = (find(&app, "draft"), find(&app, "sent"), find(&app, "approved"), find(&app, "Error"), find(&app, "Advice"));
+        app.st.edit(0, d, "Чернетка");
+        app.st.submit(0, s, "Надіслано").unwrap();
+        app.st.submit(0, a, "Вичитано").unwrap();
+        app.st.approve_row(0, a).unwrap();
+        app.st.edit(0, e, "Помилка у кодах");
+        app.st.edit(0, v, "Порада  з подвійним пробілом");
+        app.st.file = Some(0);
+        app.st.row = Some(d);
+        let mut h = harness(app);
+        h.run_steps(6);
+        h.render().unwrap().save(dir.join("status-table.png")).unwrap();
+        h.state_mut().focus = true;
+        h.run_steps(6);
+        h.render().unwrap().save(dir.join("status-edit.png")).unwrap();
     }
 
     /// Опис для вікна підказки, що не вміщається в два рядки: значок збоку (гра обріже зайве) без окремого зауваження QA, а вміщений опис без значка.

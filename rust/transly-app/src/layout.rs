@@ -2825,13 +2825,6 @@ impl App {
                     self.st.speaker_filter = Some(name.clone());
                 }
             }
-            ui.separator();
-            ui.label(RichText::new("Довжина відносно оригіналу").color(MUTE).size(crate::theme::snap(11.0)));
-            for (i, l) in ["Усі довжини", "Далеко від оригіналу", "Довші за оригінал", "Коротші за оригінал"].iter().enumerate() {
-                if ui.selectable_label(self.st.len_filter as usize == i, *l).clicked() {
-                    self.st.len_filter = i as u8;
-                }
-            }
             menu_sep(ui);
             if mi(ui, "Скинути всі фільтри", any_filter).clicked() {
                 reset_all = true;
@@ -4155,7 +4148,7 @@ impl App {
                 let lg = ui.painter().layout_no_wrap(label.to_string(), ip(12.5), MUTE);
                 // примітка QA рядка: той самий знак «!», що в списку й під полем (червоний — помилка, жовтий — порада)
                 let qa_mark = self.st.file_bad_rows(f).get(&r).copied();
-                let pr = Rect::from_min_max(pos2(cr.right() - (lg.size().x + 36.0 + if qa_mark.is_some() { 22.0 } else { 0.0 }), cr.top()), cr.right_bottom());
+                let pr = Rect::from_min_max(pos2(cr.right() - (lg.size().x + 36.0), cr.top()), cr.right_bottom());
                 // шлях і тип рядка стискаються, щоб не налізти на позначку стану праворуч (раніше довгий оригінал заходив під неї)
                 let kind = self.st.kind_label(f, r);
                 let kind_w = if kind.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(kind.to_string(), ip(12.5), MUTE).size().x + 24.0 };
@@ -4170,12 +4163,8 @@ impl App {
                     ui.painter().text(pos2(cr.left() + gw + 24.0, cr.center().y), Align2::LEFT_CENTER, kind, ip(12.5), MUTE);
                 }
                 ui.painter().rect_stroke(pr, CornerRadius::same(12), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-                paint_state(ui, pos2(pr.left() + 15.0, pr.center().y), st, None);
-                let lw = lg.size().x;
+                paint_state(ui, pos2(pr.left() + 15.0, pr.center().y), st, qa_mark);
                 ui.painter().galley(pos2(pr.left() + 27.0, pr.center().y - lg.size().y / 2.0), lg, MUTE);
-                if let Some(bad) = qa_mark {
-                    paint_qa_mark(ui, pos2(pr.left() + 27.0 + lw + 12.0, pr.center().y), bad);
-                }
                 ui.add_space(16.0);
                 // картинки рядка: стовпчик справа від оригіналу й поля перекладу; поля вужчають на його ширину
                 let pics = self.current_pics(&ui.ctx().clone());

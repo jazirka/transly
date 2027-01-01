@@ -37,6 +37,8 @@ pub const ROW_HOVER: Color32 = Color32::from_rgb(0x26, 0x28, 0x2c);
 pub const ST_APPROVED: Color32 = OK;
 pub const ST_SENT: Color32 = INFO;
 pub const ST_DRAFT: Color32 = WARN;
+/// Порада QA (фіолетовий ромб «i»): гра запуститься, але текст можна покращити.
+pub const ADVICE: Color32 = Color32::from_rgb(0xb3, 0x92, 0xf0);
 /// Доріжка смуги виконання: ледь темніша за фон списку (світла доріжка була зайвою).
 pub const TRACK: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 70);
 pub const FILTERS_BG: Color32 = Color32::from_rgb(0x22, 0x24, 0x27);

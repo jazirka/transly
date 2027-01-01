@@ -156,10 +156,12 @@ pub enum Filter {
     Draft,
     Sent,
     Approved,
+    /// Рядки із зауваженнями QA (помилки й поради).
+    Problems,
 }
 
 impl Filter {
-    pub const ALL: [Filter; 5] = [Filter::All, Filter::Untranslated, Filter::Draft, Filter::Sent, Filter::Approved];
+    pub const ALL: [Filter; 6] = [Filter::All, Filter::Untranslated, Filter::Draft, Filter::Sent, Filter::Approved, Filter::Problems];
     pub fn label(self) -> &'static str {
         match self {
             Filter::All => "Усі",
@@ -167,6 +169,7 @@ impl Filter {
             Filter::Draft => "Чернетки",
             Filter::Sent => "Надіслано",
             Filter::Approved => "Вичитано",
+            Filter::Problems => "З проблемами",
         }
     }
     fn takes(self, s: RowStatus) -> bool {
@@ -179,7 +182,7 @@ impl Filter {
 struct Visible {
     key: (usize, u8, String, u64),
     rows: Vec<usize>,
-    counts: [usize; 5],
+    counts: [usize; 6],
     /// Номер перерахунку: кеші груп і показаного порядку бачать, що рядки змінились.
     gen: u64,
 }
@@ -1717,6 +1720,8 @@ impl AppState {
             let name = &self.views.get(f)?.name;
             Some(transly_core::groups::rows_of_group(&data, &self.views, id).into_iter().filter(|r| &r.file == name).map(|r| r.key).collect())
         });
+        // рядки із зауваженнями QA рахуються лише коли це потрібно (фільтр «З проблемами» показує число завжди, тож кеш QA греться заздалегідь)
+        let bad_rows = Some(self.file_bad_rows(f));
         let name = self.views.get(f).map(|v| v.name.as_str()).unwrap_or_default();
         let listed = self.rows_filter.as_ref().filter(|rf| rf.touches(name));
         for r in 0..self.row_count(f) {
@@ -1765,7 +1770,11 @@ impl AppState {
                 RowStatus::Sent => 3,
                 RowStatus::Approved => 4,
             }] += 1;
-            if self.filter.takes(st) {
+            let has_problem = bad_rows.as_ref().is_some_and(|m| m.contains_key(&r));
+            if has_problem {
+                v.counts[5] += 1;
+            }
+            if if self.filter == Filter::Problems { has_problem } else { self.filter.takes(st) } {
                 v.rows.push(r);
             }
         }
@@ -1947,7 +1956,7 @@ impl AppState {
     }
 
     /// Скільки рядків файлу в кожному фільтрі (за порядком `Filter::ALL`; пошук враховується).
-    pub fn filter_counts(&self, f: usize) -> [usize; 5] {
+    pub fn filter_counts(&self, f: usize) -> [usize; 6] {
         self.refresh_visible(f);
         self.vis.borrow().counts
     }

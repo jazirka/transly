@@ -84,11 +84,7 @@ export function check(unit: UnitLike, target: string, opts: QaOptions = DEFAULT_
   const out: Issue[] = [];
   const miss = missingCodes(unit.source, target);
   if (miss.length) out.push({ key: 'codes', severity: 'bad', cat: 'error', message: `Пропущено керівні коди: ${miss.join(' ')}`, detail: 'Керівні коди (кольори, імена, змінні) гра підставляє сама; без них текст у грі зламається.', fix: { label: `Вставити ${miss.join(' ')}`, text: withCodes(unit.source, target, miss) }, codes: miss });
-  const dev = lengthDeviation(unit.source, target);
-  // a percentage means little for a few characters (a name of 8 letters in 13 is +63%): the advice needs a difference of a few characters as well
-  if (Math.abs(dev) > opts.tolerancePct && Math.abs(displayLength(target) - displayLength(unit.source)) >= MIN_LENGTH_GAP) {
-    out.push({ key: 'len', severity: 'warn', cat: 'style', message: `Довжина відрізняється від оригіналу на ${dev > 0 ? '+' : ''}${dev}%. Рекомендація: якнайближче до оригіналу` });
-  }
+  // the difference of the length from the original is no longer a problem (the owner's decision)
   if (opts.wrap) out.push(...wrapIssues(unit, target, opts.wrap));
   else if (opts.lineLimit && (unit.kind === 'dialogue' || unit.kind === 'scroll')) {
     const limit = limitFor(opts.lineLimit, unit.face), w = maxLineWidth(target);

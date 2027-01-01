@@ -114,7 +114,7 @@ describe('issues', () => {
     touchTerms(terms);
     expect(activeIssues(u, row, opts).some(i => i.key === 'term')).toBe(false);
     // other settings
-    expect(activeIssues(u, row, { ...opts, tolerancePct: 1 }).some(i => i.key === 'len')).toBe(true);
+    expect(activeIssues(u, row, { ...opts, tolerancePct: 1 })).not.toBe(activeIssues(u, row, opts));   // the length of a row is no longer a problem, but the answer is still remembered per settings
     // a row that was replaced is checked again; ignoring a warning needs no new check
     expect(activeIssues(u, e('Візьми ключ.'), opts).some(i => i.key === 'codes')).toBe(true);
     expect(activeIssues(u, e('Візьми ключ.', { ign: ['codes'] }), opts).some(i => i.key === 'codes')).toBe(false);

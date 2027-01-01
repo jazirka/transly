@@ -358,6 +358,8 @@ struct App {
     code_win: Option<codeview::CodeWin>,
     /// Легенда значків стану (кнопка «?» у нижній смузі).
     legend_open: bool,
+    /// Меню правого кліка по підкресленню зауваження: (рядок, правило, де відкрито).
+    ul_menu: Option<(usize, String, egui::Pos2)>,
     /// Останні запити єдиного пошуку (у пам'яті, до закриття застосунку).
     search_history: Vec<String>,
     /// Відмічені прапорцями рядки таблиці: (файл, рядки).
@@ -527,7 +529,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, legend_open: false, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, legend_open: false, ul_menu: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -3511,11 +3513,6 @@ impl App {
                     stshell::hint(ui, "Порожні зв’язані рядки заповнюються одразу після надсилання чернетками з позначкою «авто» (цю дію можна відмінити в повідомленні). Вичитаний рядок і рядок, який ви змінили пізніше, не перезаписуються без вашого вибору.");
                 }
                 "qa" => {
-                    stshell::grid_row(ui, "Радити, коли переклад відрізняється від оригіналу понад, % (від 5 до 100)", |ui| {
-                        let w = ui.available_width();
-                        let r = stshell::number(ui, egui::DragValue::new(&mut v.tolerance_pct).range(5.0..=100.0).speed(5.0), w);
-                        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::DragValue, true, "Допуск довжини, %"));
-                    });
                     stshell::grid_row(ui, "Найдовший рядок (0 — без межі)", |ui| {
                         let w = ui.available_width();
                         stshell::number(ui, egui::DragValue::new(&mut v.line_limit).range(0.0..=500.0), w);
@@ -6255,10 +6252,9 @@ mod ui_tests {
         h.run();
         h.get_by_label("+ Нова гілка…");
         assert_eq!(h.state().nav_proj.cur, "branches");
-        // «Правила QA»: допуск довжини, найдовший рядок і прапорець правляться тут, і «Зберегти» записує їх у проєкт
+        // «Правила QA»: найдовший рядок і прапорець правляться тут, і «Зберегти» записує їх у проєкт
         h.get_by_label("Правила QA").click();
         h.run();
-        h.get_by_label("Допуск довжини, %");
         let before = h.state().st.settings_view().unwrap().block_errors;
         h.get_by_label("Не надсилати рядок із помилкою QA").click();
         h.run();
@@ -9063,7 +9059,16 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Примітки QA: порада (довжина) — жовте коло «!» і в списку, і під полем, її можна лишити («Лишити так») і вона зникає після
+    /// Наводить вказівник на перше підкреслене місце зауваження в полі перекладу й повертає точку.
+    fn hover_underline(h: &mut Harness<'static, App>) -> egui::Pos2 {
+        let b = h.query_all_by_label_contains("Зауваження:").next().expect("є підкреслене місце").bounding_box().unwrap();
+        let p = pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run_steps(3);
+        p
+    }
+
+    /// Примітки QA: порада (подвійний пробіл) — фіолетовий ромб «!» і в списку, і під полем, її можна лишити («Лишити так») і вона зникає після
     /// затвердження; помилка червона, її лишити не можна. Знімок: `TRANSLY_SHOTS=<тека>`.
     #[test]
     fn qa_advice_is_one_amber_mark_everywhere_and_goes_away_when_accepted_or_approved() {
@@ -9076,22 +9081,23 @@ mod ui_tests {
         app.st.open_game(&data).unwrap();
         let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Army jumpsuit").unwrap();
         let r2 = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Army jumpsuit two").unwrap();
-        app.st.submit(0, r, "Військовий комбінезон").unwrap();
-        app.st.submit(0, r2, "Військовий комбінезон два").unwrap();
-        assert_eq!(app.st.file_bad_rows(0).get(&r).copied(), Some(false), "довжина +62%: порада, не помилка");
+        app.st.submit(0, r, "Військовий  комбінезон").unwrap();
+        app.st.submit(0, r2, "Військовий  комбінезон  два").unwrap();
+        assert_eq!(app.st.file_bad_rows(0).get(&r).copied(), Some(false), "подвійний пробіл: порада, не помилка");
         app.st.row = Some(r);
         app.focus = true;
         let mut h = harness(app);
         h.run_steps(3);
-        assert!(h.query_by_label("Лишити так").is_some(), "у поради є кнопка «Лишити так»");
+        assert!(h.query_all_by_label_contains("Зауваження:").count() > 0, "порада підкреслена в полі");
         if let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) {
             std::fs::create_dir_all(&dir).unwrap();
             h.render().unwrap().save(dir.join("50-qa-advice.png")).unwrap();
         }
-        h.get_by_label("Лишити так").click();
+        hover_underline(&mut h);
+        press(&mut h, egui::Modifiers::ALT, egui::Key::Delete);
         h.run_steps(3);
-        assert!(h.state().st.file_bad_rows(0).get(&r).is_none(), "після «Лишити так» примітки немає");
-        assert!(h.query_by_label("Лишити так").is_none());
+        assert!(h.state().st.file_bad_rows(0).get(&r).is_none(), "після «Лишити так» (Alt+Del) примітки немає");
+        assert!(h.query_all_by_label_contains("Зауваження:").count() == 0, "підкреслення зникло");
         // друга порада зникає при затвердженні
         assert_eq!(h.state().st.file_bad_rows(0).get(&r2).copied(), Some(false));
         h.state_mut().st.approve_row(0, r2).unwrap();
@@ -9185,7 +9191,7 @@ mod ui_tests {
         image::imageops::crop_imm(&img, 36, 715, 310, 60).to_image().save(out.join("corners.png")).unwrap();
     }
 
-    /// «Не питати» під порадою QA ховає цю пораду в усіх рядках проєкту, а «Лишити так» — лише в цьому рядку.
+    /// «Вимкнути це правило» (правий клік по підкресленню) ховає пораду в усіх рядках проєкту, а «Лишити так» (Alt+Del) — лише в цьому рядку.
     #[test]
     fn mute_advice_hides_it_in_every_row_and_keep_hides_it_in_one() {
         let base = std::env::temp_dir().join(format!("transly-ui-qamute-{}", std::process::id()));
@@ -9197,15 +9203,20 @@ mod ui_tests {
         app.st.open_game(&data).unwrap();
         let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Army jumpsuit").unwrap();
         let r2 = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r) == "Army jumpsuit two").unwrap();
-        app.st.submit(0, r, "Військовий комбінезон").unwrap();
-        app.st.submit(0, r2, "Військовий комбінезон два").unwrap();
+        app.st.submit(0, r, "Військовий  комбінезон").unwrap();
+        app.st.submit(0, r2, "Військовий  комбінезон  два").unwrap();
         assert_eq!(app.st.file_bad_rows(0).get(&r2).copied(), Some(false));
         app.st.row = Some(r);
         app.focus = true;
         let mut h = harness(app);
         h.run_steps(3);
-        assert!(h.query_by_label("Не питати").is_some(), "у поради є й «Не питати»");
-        h.get_by_label("Не питати").click();
+        let p = hover_underline(&mut h);
+        // правий клік по підкресленню: меню з «Вимкнути це правило»
+        h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+        h.input_mut().events.push(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+        h.run_steps(3);
+        assert!(h.state().ul_menu.is_some(), "правий клік по підкресленню відкрив меню");
+        h.get_by_label("Вимкнути це правило").click();
         h.run_steps(3);
         assert!(h.state().st.file_bad_rows(0).get(&r).is_none() && h.state().st.file_bad_rows(0).get(&r2).is_none(), "порада зникла в усіх рядках");
         let _ = std::fs::remove_dir_all(&base);

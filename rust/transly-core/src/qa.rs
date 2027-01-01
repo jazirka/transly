@@ -77,9 +77,6 @@ pub fn default_qa() -> QaOptions {
     QaOptions { tolerance_pct: 25.0, terms: Vec::new(), line_limit: None, wrap: None, rules: None }
 }
 
-/// Менше символів різниці від оригіналу ніколи не варте примітки про довжину.
-const MIN_LENGTH_GAP: usize = 6;
-
 /// Відхилення довжини перекладу від оригіналу у відсотках (округлене, як `Math.round`).
 pub fn length_deviation(source: &str, target: &str) -> i64 {
     let s = display_length(source);
@@ -196,11 +193,7 @@ pub fn check(unit: &UnitLike, target: &str, opts: &QaOptions) -> Vec<Issue> {
             repls: None,
         });
     }
-    let dev = length_deviation(&unit.source, target);
-    // відсоток мало значить для кількох символів (ім'я з 8 літер у 13 — це +63%): порада потребує й різниці в кілька символів
-    if dev.abs() as f64 > opts.tolerance_pct && display_length(target).abs_diff(display_length(&unit.source)) >= MIN_LENGTH_GAP {
-        out.push(Issue::new("len", Severity::Warn, IssueCat::Style, format!("Довжина відрізняється від оригіналу на {}{dev}%. Рекомендація: якнайближче до оригіналу", if dev > 0 { "+" } else { "" })));
-    }
+    // різниця довжини від оригіналу більше не вважається проблемою (рішення власника)
     if let Some(plan) = &opts.wrap {
         out.extend(wrap_issues(unit, target, plan));
     } else if let Some(ll) = opts.line_limit.filter(|l| *l != 0.0) {

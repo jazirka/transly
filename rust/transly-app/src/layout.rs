@@ -4333,6 +4333,7 @@ impl App {
                 let mut overflow_y: Option<f32> = None;
                 let mut add_codes: Option<String> = None;
                 let (mut ghost_take, mut ghost_all) = (false, false);
+                let mut span_menu_taken = false;
                 // зауваження QA поточного рядка: місця в тексті підкреслюються, решта (без місця) — у картці під полем
                 let row_issues: Vec<transly_core::qa::Issue> = if ghost.is_none() && !draft_snap.trim().is_empty() { self.st.issues(f, r, &draft_snap) } else { Vec::new() };
                 let mut underlined: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -4378,7 +4379,7 @@ impl App {
                                     crate::underline::paint_line(ui.painter(), rc, line, ink);
                                     let hit = ui.interact(rc.expand2(vec2(1.0, 3.0)), ui.id().with(("ul", r, ii, a)), Sense::hover());
                                     hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("Зауваження: {}", crate::underline::title_of(iss))));
-                                    if hit.hovered() {
+                                    if hit.hovered() || ui.rect_contains_pointer(rc.expand2(vec2(1.0, 3.0))) {
                                         hovered = Some((ii, rc));
                                     }
                                 }
@@ -4388,6 +4389,10 @@ impl App {
                         if let Some((ii, rc)) = hovered {
                             let iss = &row_issues[ii];
                             let (alt, enter, del) = ui.input(|i| (i.modifiers.alt, i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Delete)));
+                            if ui.input(|i| i.pointer.secondary_clicked()) {
+                                self.ul_menu = Some((r, iss.key.clone(), pos2(rc.left(), rc.bottom() + 4.0)));
+                                span_menu_taken = true;
+                            }
                             if alt && enter {
                                 fix_from_line = iss.fix.as_ref().map(|f| f.text.clone());
                             }
@@ -4440,7 +4445,7 @@ impl App {
                     }
                     let te = teo.response;
                     tr_te_id = Some(te.id);
-                    if te.secondary_clicked() {
+                    if te.secondary_clicked() && !span_menu_taken {
                         if self.tr_sel.as_ref().is_none_or(|(tf, tr, _)| (*tf, *tr) != (f, r)) {
                             // без виділення — слово під вказівником
                             if let (Some(p), Some((gp, g))) = (te.interact_pointer_pos(), dst_at.as_ref()) {
@@ -4592,6 +4597,34 @@ impl App {
                     }
                     focused || cont_focus
                 });
+                // меню правого кліка по підкресленню
+                if let Some((mr, key, at)) = self.ul_menu.clone() {
+                    if mr == r {
+                        let mut close = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                        let area = egui::Area::new(egui::Id::new(("ul-menu", r))).order(egui::Order::Foreground).fixed_pos(at).show(ui.ctx(), |ui| {
+                            egui::Frame::new().fill(DIALOG_BG).stroke(Stroke::new(1.0_f32, theme::EDGE)).corner_radius(CornerRadius::same(R2)).shadow(ui.ctx().style().visuals.popup_shadow).inner_margin(egui::Margin::symmetric(5, 5)).show(ui, |ui| {
+                                ui.set_min_width(220.0);
+                                menu_style(ui);
+                                if mi(ui, "Лишити так", true).clicked() {
+                                    self.st.ignore_issue(f, r, &key);
+                                    close = true;
+                                }
+                                if mi(ui, "Вимкнути це правило", true).clicked() {
+                                    self.st.mute_issue_kind(&key);
+                                    close = true;
+                                }
+                            });
+                        });
+                        if !span_menu_taken && ui.input(|i| i.pointer.any_pressed()) && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p)) {
+                            close = true;
+                        }
+                        if close {
+                            self.ul_menu = None;
+                        }
+                    } else {
+                        self.ul_menu = None;
+                    }
+                }
                 if ghost_take {
                     if let Some(g) = &ghost {
                         self.draft = g.text.clone();

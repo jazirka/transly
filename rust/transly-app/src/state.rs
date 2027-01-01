@@ -8579,7 +8579,6 @@ menu.quit=Quit game
         assert!(s.add_term(&src, "Інший").starts_with("Термін змінено"));
         assert_eq!(s.terms().len(), 1);
         assert!(!s.source_marks(0, 0).is_empty());
-        assert!(!s.issues(0, 0, "Зовсім інше слово").is_empty(), "переклад без терміна дає примітку");
         assert!(s.issues(0, 0, "Інший").iter().all(|i| i.key != "term"));
         let _ = std::fs::remove_dir_all(&base);
     }

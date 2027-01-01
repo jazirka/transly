@@ -696,7 +696,10 @@ pub fn qa_rules_revision() -> u32 {
 
 /// Де в перекладі те, про що зауваження, і чим це місце замінить виправлення: різниця між перекладом і виправленим текстом (мінімальні ділянки);
 /// для «літер, яких нема в українській» — самі ці літери (без заміни). Діапазони в символах; порожній результат — підкреслювати нічого.
-fn rule_spans(id: &str, source: &str, target: &str, fixed: Option<&str>) -> (Option<Vec<(usize, usize)>>, Option<Vec<String>>) {
+/// Місця в тексті й чим їх замінить виправлення.
+type SpanInfo = (Option<Vec<(usize, usize)>>, Option<Vec<String>>);
+
+fn rule_spans(id: &str, source: &str, target: &str, fixed: Option<&str>) -> SpanInfo {
     if id == "uk-foreign-letters" {
         let in_source: HashSet<char> = source.chars().filter(|&ch| is_cyr_block(ch)).collect();
         let spans: Vec<(usize, usize)> = target.chars().enumerate().filter(|(_, ch)| is_cyr_block(*ch) && !in_uk_set(*ch) && !in_source.contains(ch)).map(|(i, _)| (i, i + 1)).collect();

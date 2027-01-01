@@ -12390,6 +12390,31 @@ mod ui_tests {
         assert!(h.state().st.issues(0, r, &t).iter().all(|i| i.key != "lines"), "про зайві рядки каже значок, окремого зауваження QA нема");
     }
 
+    /// Картка «N зауважень до рядка» (`TRANSLY_SHOTS=<тека> cargo test -p transly-app qa_card_shot -- --ignored`).
+    #[test]
+    #[ignore]
+    fn qa_card_shot() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-qacard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let list = serde_json::json!([{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":["\\C[2]Very important\\C[0], and a quiet whisper."]},{"code":0,"indent":0,"parameters":[]}]);
+        let map = serde_json::json!({"displayName":"Hall","events":[null,{"id":1,"name":"e","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map001.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r).contains("Very important")).unwrap();
+        app.st.edit(0, r, "Дуже важливо і ще багато-багато зайвих слів, щоб це було сильно довше за оригінал.");
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        h.render().unwrap().save(dir.join("qa-card.png")).unwrap();
+    }
+
     /// Опис предмета в редакторі (основа для мокапа «перенос описів»): `TRANSLY_SHOTS=<тека> cargo test -p transly-app desc_wrap_shot -- --ignored`.
     #[test]
     #[ignore]

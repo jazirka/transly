@@ -1388,7 +1388,12 @@ impl AppState {
                     empty_project(&name, "en", "uk")
                 }
             },
-            Err(_) => empty_project(&name, "en", "uk"),
+            Err(_) => {
+                // новий проєкт: копії (рядки з однаковим оригіналом) заповнюються самі; проєкти, що вже є, лишаються як були («питати»)
+                let mut p = empty_project(&name, "en", "uk");
+                p.settings.insert("linkMode".into(), serde_json::json!("auto"));
+                p
+            }
         };
         // назва теки гри — те, як зветься проєкт, поки перекладач не дасть свою (як `noteFolderName` у вебі)
         if !name.is_empty() && project.settings.get("folderName").and_then(|v| v.as_str()) != Some(name.as_str()) {
@@ -5469,6 +5474,15 @@ impl AppState {
         self.set_project_branch(r)
     }
 
+    /// Тести старого режиму: копії лише підказуються («питати»), а не заповнюються самі.
+    #[cfg(test)]
+    pub fn ask_links(&mut self) {
+        if let Some(p) = self.project.as_mut() {
+            p.settings.insert("linkMode".into(), serde_json::json!("ask"));
+        }
+        self.rev += 1;
+    }
+
     pub fn link_mode(&self) -> transly_core::links::LinkMode {
         transly_core::links::link_mode_of(self.project.as_ref().map(|p| &p.settings))
     }
@@ -6196,6 +6210,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         let mut s = AppState::default();
         s.open_game(&quoted_game(&base)).unwrap();
+        s.ask_links();
         let rows = quoted_rows(&s);
         assert_eq!(rows.len(), 3, "по одному в кожній мапі: {rows:?}");
         assert!(s.views.iter().all(|v| v.units.iter().all(|u| u.source != "...")), "голі крапки лишаються схованими");
@@ -6373,6 +6388,7 @@ mod tests {
         std::fs::write(data.join("Actors.json"), r#"[null,{"id":1,"name":"Brave Hero","nickname":"","profile":"","note":""},{"id":2,"name":"Brave Hero","nickname":"","profile":"","note":""}]"#).unwrap();
         let mut s = AppState::default();
         s.open_game(&data).unwrap();
+        s.ask_links();
         assert!(s.row_count(0) >= 2);
         s.submit(0, 0, "Хоробрий герой").unwrap();
         let m = s.tm_matches(0, 1);
@@ -8254,6 +8270,7 @@ menu.quit=Quit game
         std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{},{},{}]}}"#, ev(1), ev(2), ev(3))).unwrap();
         let mut s = AppState::default();
         s.open_game(&data).unwrap();
+        s.ask_links();
         let f = s.file_names().iter().position(|n| n == "Map001.json").unwrap();
         let rows: Vec<usize> = (0..s.row_count(f)).filter(|r| s.source_of(f, *r) == "Welcome to the village, traveler").collect();
         // режим «спитати»: після надсилання порожні двійники показуються примарами (чернеток не пишемо), від'єднаний рядок примари не має
@@ -8301,6 +8318,7 @@ menu.quit=Quit game
         std::fs::write(data.join("Map003.json"), map("Welcome to the village, traveler!")).unwrap();
         let mut s = AppState::default();
         s.open_game(&data).unwrap();
+        s.ask_links();
         let find = |s: &AppState, name: &str| {
             let f = s.file_names().iter().position(|n| n == name).unwrap();
             let r = (0..s.row_count(f)).find(|r| s.source_of(f, *r).starts_with("Welcome")).unwrap();

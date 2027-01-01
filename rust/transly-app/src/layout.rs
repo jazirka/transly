@@ -619,8 +619,6 @@ pub(crate) fn edit_job(ctx: &egui::Context, shown: String, wrap: f32, game_w: f3
     job
 }
 
-/// Відступ вмісту від краю рамки в режимі редагування: текст оригіналу й перекладу, початок значків і правий край кнопок (внутрішній, без рамки в 1 px).
-pub(crate) const EDIT_PAD: f32 = 14.0;
 /// Кнопки в куті рамки поля перекладу (кошик, «Надіслати») стоять з однаковим відступом від обох країв кута, а їхній радіус — радіус рамки мінус цей відступ
 /// (вкладені кути мають бути концентричними: 12 − 8 = 4, `R1`), тож криві стикаються по всій довжині й зазор однаковий.
 pub(crate) const CORNER_GAP: f32 = 8.0;
@@ -763,24 +761,6 @@ pub(crate) fn dashed_divider(ui: &mut egui::Ui, inset: f32) {
         let s = x0 + i as f32 * (dash + gap);
         ui.painter().hline(s..=(s + dash), y, stroke);
     }
-}
-
-/// Пунктирна рамка зі скругленими кутами (для примар): контур розбито на точки й пущено штрихами.
-pub(crate) fn dashed_round_rect(painter: &egui::Painter, rect: Rect, radius: f32, stroke: Stroke) {
-    let r = radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
-    let mut pts: Vec<egui::Pos2> = Vec::new();
-    let arc = |pts: &mut Vec<egui::Pos2>, c: egui::Pos2, a0: f32| {
-        for i in 0..=6 {
-            let a = a0 + i as f32 / 6.0 * std::f32::consts::FRAC_PI_2;
-            pts.push(c + vec2(r * a.cos(), r * a.sin()));
-        }
-    };
-    arc(&mut pts, pos2(rect.left() + r, rect.top() + r), std::f32::consts::PI);
-    arc(&mut pts, pos2(rect.right() - r, rect.top() + r), std::f32::consts::PI * 1.5);
-    arc(&mut pts, pos2(rect.right() - r, rect.bottom() - r), 0.0);
-    arc(&mut pts, pos2(rect.left() + r, rect.bottom() - r), std::f32::consts::FRAC_PI_2);
-    pts.push(pts[0]);
-    painter.extend(egui::Shape::dashed_line(&pts, stroke, 5.0, 4.0));
 }
 
 /// Назва в заголовку будь-якої картки (ліві, праві, «Внески»): великі літери 12, вага 600, інтервал .06 — одна для всіх.
@@ -2197,7 +2177,7 @@ impl App {
                         ui.painter().rect_filled(cr.shrink(1.0), CornerRadius { nw: 0, sw: 0, ne: R2 - 1, se: R2 - 1 }, BTN_HOVER);
                     }
                     let tg = ui.painter().layout_no_wrap(n.to_string(), ipw(13.0, 600), TEXT);
-                    icons::paint(ui, Rect::from_center_size(pos2(cr.left() + 10.0 + 7.0, cr.center().y), vec2(14.0, 14.0)), "copies", accent_text());
+                    paint_copy_icon(ui, pos2(cr.left() + 10.0 + 7.0, cr.center().y), !info.unlinked);
                     ui.painter().galley(pos2(cr.left() + 10.0 + 14.0 + 7.0, cr.center().y - tg.size().y / 2.0), tg.clone(), TEXT);
                     icons::paint_rot(ui, Rect::from_center_size(pos2(cr.right() - 10.0 - 4.0, cr.center().y), vec2(8.0, 8.0)), "chev", if cresp.hovered() { TEXT } else { MUTE }, std::f32::consts::PI);
                     ui.painter().rect_stroke(Rect::from_min_max(sr.left_top(), cr.right_bottom()), CornerRadius::same(R2), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
@@ -2208,7 +2188,7 @@ impl App {
                         let who = if info.is_main {
                             "★ Цей рядок головний: його переклад беруть за зразок".to_string()
                         } else if info.unlinked {
-                            "Цей рядок окремий: повтори його не змінюють".to_string()
+                            "Відв’язано: цей рядок має власний переклад, копії його не змінюють".to_string()
                         } else if let Some(m) = &info.main_ref {
                             format!("Головний: {m}")
                         } else {
@@ -2237,7 +2217,7 @@ impl App {
                             fill = Some(true);
                         }
                         menu_sep(ui);
-                        if mi(ui, if info.unlinked { "Знову йти за повторами" } else { "Не йти за повторами" }, true).clicked() {
+                        if mi(ui, if info.unlinked { "Пов’язати знову" } else { "Відв’язати цей рядок" }, true).clicked() {
                             act = Some(if info.unlinked { 3 } else { 2 });
                         }
                     });
@@ -4336,7 +4316,7 @@ impl App {
                 // головний рядок копій: поле з рамкою кольору теми й куточком «★ ГОЛОВНИЙ» (видно, що це зразок для копій)
                 let rep = self.st.copies_info(f, r);
                 let (mut rep_fill, mut rep_act, mut rep_show) = (None::<bool>, None::<u8>, false);
-                let field_stroke = if ghost.is_some() { Stroke::NONE } else { Stroke::new(1.0_f32, CARD_LINE) };
+                let field_stroke = Stroke::new(1.0_f32, CARD_LINE);
                 let frame = egui::Frame::new().fill(BG).stroke(field_stroke).corner_radius(CornerRadius::same(CARD_R));
                 // коди `\i[N]` у перекладі показуються піктограмами, поки поле не в фокусі й над ним немає вказівника (тоді видно код)
                 let tr_id = ui.id().with(("tr-field", r));
@@ -4354,6 +4334,7 @@ impl App {
                 let (game_w15, game_lines) = if help { (self.game_text_width_help(15.0), transly_core::wrap::HELP_LINES) } else { (self.game_text_width(15.0), self.game_lines()) };
                 let mut overflow_y: Option<f32> = None;
                 let mut add_codes: Option<String> = None;
+                let (mut ghost_take, mut ghost_all) = (false, false);
                 // зауваження QA поточного рядка: місця в тексті підкреслюються, решта (без місця) — у картці під полем
                 let row_issues: Vec<transly_core::qa::Issue> = if ghost.is_none() && !draft_snap.trim().is_empty() { self.st.issues(f, r, &draft_snap) } else { Vec::new() };
                 let mut underlined: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -4543,39 +4524,11 @@ impl App {
                         overflow_to = bar.top();
                         let _ = y;
                     }
-                    let ring = theme::over(BG, accent(), 0.60);
-                    let bar_fill = if ghost.is_some() { theme::over(BG, accent(), 0.12) } else { PANEL };
+                    let bar_fill = PANEL;
                     ui.painter().rect_filled(bar, CornerRadius { nw: 0, ne: 0, sw: CARD_R - 1, se: CARD_R - 1 }, bar_fill);
-                    if ghost.is_some() {
-                        ui.painter().extend(egui::Shape::dashed_line(&[bar.left_top(), bar.right_top()], Stroke::new(1.0_f32, ring), 5.0, 4.0));
-                    } else {
-                        ui.painter().hline(bar.x_range(), bar.top(), Stroke::new(1.0_f32, LINE));
-                    }
+                    ui.painter().hline(bar.x_range(), bar.top(), Stroke::new(1.0_f32, LINE));
                     let tr = Rect::from_center_size(pos2(bar.left() + CORNER_GAP + 16.0, bar.center().y), vec2(32.0, 32.0));
-                    let mut take = false;
-                    if let Some(g) = &ghost {
-                        // нижня панель примари: пунктирна крапка, «Примара · як рядок 2» і кнопка «Прийняти» з клавішею Tab
-                        let c = pos2(bar.left() + EDIT_PAD + 4.5, bar.center().y);
-                        let cr: Vec<egui::Pos2> = (0..=24).map(|i| { let a = i as f32 / 24.0 * std::f32::consts::TAU; c + vec2(4.5 * a.cos(), 4.5 * a.sin()) }).collect();
-                        ui.painter().extend(egui::Shape::dotted_line(&cr, accent_text(), 3.0, 0.7));
-                        let tag = ui.painter().layout_no_wrap(format!("Підказка · {} · {}%", g.source_label(&self.st.file_names()[f]), g.trust()), ipw(12.5, 500), accent_text());
-                        ui.painter().galley(pos2(bar.left() + EDIT_PAD + 9.0 + 8.0, bar.center().y - tag.size().y / 2.0), tag, accent_text());
-                        let bt = ui.painter().layout_no_wrap("Прийняти".to_string(), ipw(12.5, 600), Color32::WHITE);
-                        let kb = ui.painter().layout_no_wrap("Tab".to_string(), mp(11.0), Color32::from_rgb(0xd6, 0xf3, 0xef));
-                        let bw = bt.size().x + kb.size().x + 12.0 + 12.0 + 12.0 + 8.0;
-                        let right_edge = bar.right() - 90.0 - 8.0;
-                        let br = Rect::from_min_size(pos2(right_edge - bw, bar.center().y - 14.0), vec2(bw, 28.0));
-                        let bresp = ui.interact(br, ui.id().with("ghost-take"), Sense::click());
-                        bresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Прийняти підказку"));
-                        ui.painter().rect_filled(br, CornerRadius::same(8), if bresp.hovered() { accent_hover() } else { accent_solid() });
-                        ui.painter().galley(pos2(br.left() + 12.0, br.center().y - bt.size().y / 2.0), bt.clone(), Color32::WHITE);
-                        let kr = Rect::from_min_size(pos2(br.left() + 12.0 + bt.size().x + 8.0, br.center().y - 9.0), vec2(kb.size().x + 12.0, 18.0));
-                        ui.painter().rect_filled(kr, CornerRadius::same(crate::theme::R1), over_color(accent_solid(), Color32::BLACK, 0.35));
-                        ui.painter().galley(pos2(kr.left() + 6.0, kr.center().y - kb.size().y / 2.0), kb, Color32::WHITE);
-                        if bresp.on_hover_text("Вставити підказку в поле (те саме робить Tab у полі)").clicked() {
-                            take = true;
-                        }
-                    } else {
+                    {
                         let tresp = ui.interact(tr, ui.id().with("clear"), Sense::click());
                         if tresp.hovered() {
                             ui.painter().rect_filled(tr, CornerRadius::same(CORNER_R), GHOST_HOVER);
@@ -4590,11 +4543,6 @@ impl App {
                             rep_fill = rep_fill.or(a);
                             rep_act = rep_act.or(b);
                             rep_show |= c;
-                        }
-                    }
-                    if take {
-                        if let Some(g) = &ghost {
-                            self.draft = g.text.clone();
                         }
                     }
                     // лічильник стовпчиком у рамці 40×35 (`#cnt2`): довжина перекладу (13, колір стану), риска 20×1, оригінал (12)
@@ -4634,6 +4582,14 @@ impl App {
                     }
                     focused || cont_focus
                 });
+                if ghost_take {
+                    if let Some(g) = &ghost {
+                        self.draft = g.text.clone();
+                    }
+                }
+                if ghost_all {
+                    self.hints_open = true;
+                }
                 if let Some(t) = add_codes.take() {
                     self.draft = t;
                 }
@@ -4657,8 +4613,27 @@ impl App {
                         ui.label(RichText::new(format!("Вікно підказки в грі показує лише {} рядки. Решту гра обріже: гравець цього не побачить. Скоротіть текст або поставте розрив раніше.", transly_core::wrap::HELP_LINES)).font(ip(12.5)).color(TEXT));
                     });
                 }
-                if ghost.is_some() {
-                    dashed_round_rect(ui.painter(), out.response.rect.shrink(0.75), CARD_R as f32, Stroke::new(1.5_f32, theme::over(BG, accent(), 0.75)));
+                // копії: значок збоку (блакитний — підказка з пов'язаного рядка, є що вставити); клік відкриває дії
+                if let Some(g) = &ghost {
+                    let c = pos2(out.response.rect.left() - 16.0, out.response.rect.top() + 22.0);
+                    let resp = ui.interact(Rect::from_center_size(c, vec2(24.0, 24.0)), ui.id().with(("ghost-icon", r)), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Пов’язана копія: є переклад такого самого рядка"));
+                    paint_copy_icon(ui, c, true);
+                    let label = g.source_label(&self.st.file_names()[f]);
+                    let (trust, text) = (g.trust(), g.text.clone());
+                    let resp = resp.on_hover_text(format!("Такий самий рядок вже перекладено ({label}). Клік — дії"));
+                    pop(ui, &resp, "ghost-pop", |ui| {
+                        ui.set_max_width(320.0);
+                        ui.label(RichText::new(format!("Такий самий рядок вже перекладено · {label}")).font(ipw(12.5, 600)).color(TEXT));
+                        ui.label(RichText::new(format!("Пропозиція ({trust}%): «{text}»")).font(ip(12.5)).color(MUTE));
+                        ui.add_space(4.0);
+                        if mi(ui, "Вставити", true).clicked() {
+                            ghost_take = true;
+                        }
+                        if mi(ui, "Заповнити всі копії…", true).clicked() {
+                            ghost_all = true;
+                        }
+                    });
                 }
                 if out.inner {
                     ui.painter().rect_stroke(out.response.rect, CornerRadius::same(CARD_R), Stroke::new(1.0_f32, accent()), StrokeKind::Inside);

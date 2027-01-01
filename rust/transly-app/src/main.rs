@@ -4963,6 +4963,24 @@ fn paint_state(ui: &egui::Ui, c: egui::Pos2, s: RowStatus, mark: Option<bool>) {
     }
 }
 
+/// Значок копії: бірюзовий закруглений квадрат із двома аркушами (пов'язана) чи сірий із розірваним зв'язком (відв'язана).
+fn paint_copy_icon(ui: &egui::Ui, c: egui::Pos2, linked: bool) {
+    let p = ui.painter();
+    let col = if linked { theme::COPY } else { DIM };
+    let r = Rect::from_center_size(c, vec2(14.0, 14.0));
+    p.rect_filled(r, CornerRadius::same(4), col);
+    let ink = Stroke::new(1.3_f32, BG);
+    if linked {
+        p.rect_stroke(Rect::from_center_size(c + vec2(-1.2, 1.2), vec2(5.2, 5.2)), CornerRadius::same(1), ink, StrokeKind::Inside);
+        p.line_segment([pos2(c.x - 1.0, c.y - 2.7), pos2(c.x + 1.6, c.y - 2.7)], ink);
+        p.line_segment([pos2(c.x + 1.6, c.y - 2.7), pos2(c.x + 1.6, c.y + 1.2)], ink);
+    } else {
+        p.line_segment([pos2(c.x - 2.8, c.y + 2.8), pos2(c.x + 2.8, c.y - 2.8)], ink);
+        p.line_segment([pos2(c.x - 3.6, c.y - 0.6), pos2(c.x - 1.0, c.y - 3.2)], Stroke::new(1.3_f32, BG));
+        p.line_segment([pos2(c.x + 1.0, c.y + 3.2), pos2(c.x + 3.6, c.y + 0.6)], Stroke::new(1.3_f32, BG));
+    }
+}
+
 /// Ключ коротко: без шляху до сторінки події (`events[3].pages[0].list[12]` → `list[12]`).
 fn short_key(key: &str) -> String {
     match key.rfind("].pages[") {
@@ -7290,6 +7308,7 @@ mod ui_tests {
         std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"T","events":[null,{},{},{},{}]}}"#, ev(1), ev(2), ev(3), ev(4))).unwrap();
         let mut app = App { right_secs: [[true, false, false, false]; 2], ..App::default() };
         app.st.open_game(&data).unwrap();
+        app.st.ask_links();
         let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
         let rows: Vec<usize> = (0..app.st.row_count(f)).filter(|r| app.st.source_of(f, *r) == "Welcome to the village, traveler").collect();
         assert_eq!(rows.len(), 4);
@@ -7787,6 +7806,7 @@ mod ui_tests {
         std::fs::write(data.join("Map001.json"), format!(r#"{{"displayName":"Village","events":[null,{},{},{},{},{}]}}"#, ev(1, w), ev(2, "Where is the elder?"), ev(3, w), ev(4, "Take the ring off now"), ev(5, w))).unwrap();
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
+        app.st.ask_links();
         let f = app.st.file_names().iter().position(|n| n == "Map001.json").unwrap();
         let rows: Vec<usize> = (0..app.st.row_count(f)).filter(|r| app.st.source_of(f, *r) == w).collect();
         app.st.submit(f, rows[0], "Ласкаво просимо до села, мандрівнику").unwrap();
@@ -12442,6 +12462,35 @@ mod ui_tests {
         let t = h.state().draft.clone();
         assert!(t.contains("\\C[2]") && t.contains("\\C[0]"), "коди вставлено в переклад: {t}");
         assert!(h.query_by_label("Додати пропущені коди").is_none(), "подільник зник, коли кодів не бракує");
+    }
+
+    /// Копії: новий проєкт заповнює їх сам («автоматично»); у режимі «питати» порожня копія має значок збоку з діями, а не пунктирну примару.
+    #[test]
+    fn a_new_project_fills_copies_by_itself_and_an_asking_one_shows_a_gutter_icon() {
+        let base = std::env::temp_dir().join(format!("transly-ui-copies-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let ev = |id: i64| serde_json::json!({"id":id,"name":format!("E{id}"),"x":1,"y":1,"pages":[{"conditions":{},"list":[{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":["Welcome to the village, traveler"]},{"code":0,"indent":0,"parameters":[]}]}]});
+        std::fs::write(data.join("Map001.json"), serde_json::json!({"displayName":"T","events":[null,ev(1),ev(2)]}).to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        assert_eq!(app.st.link_mode(), transly_core::links::LinkMode::Auto, "новий проєкт: копії заповнюються самі");
+        app.st.ask_links();
+        assert_eq!(app.st.link_mode(), transly_core::links::LinkMode::Ask);
+        let rows: Vec<usize> = (0..app.st.row_count(0)).filter(|r| app.st.source_of(0, *r).contains("Welcome")).collect();
+        app.st.submit(0, rows[0], "Ласкаво просимо до села, мандрівнику").unwrap();
+        app.st.row = Some(rows[1]);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        h.get_by_label("Пов’язана копія: є переклад такого самого рядка");
+        assert!(h.query_by_label("Прийняти підказку").is_none(), "кнопки «Прийняти» в нижній смузі більше нема");
+        if let Ok(dir) = std::env::var("TRANSLY_SHOTS") {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(std::path::Path::new(&dir).join("copy-icon.png")).unwrap();
+        }
     }
 
     /// Зауваження, що мають місце в тексті, підкреслюються у самому полі; наведення дає однорядкову підказку, Alt+Enter виправляє.

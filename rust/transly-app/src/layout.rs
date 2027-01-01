@@ -3156,10 +3156,8 @@ impl App {
                         self.sel_last = Some(i);
                     }
                     if ghost.is_some() {
-                        // примара: порожній пунктирний круг замість суцільного
-                        let c = pos2(rect.left() + xs[1] + 11.0, rect.top() + 17.0);
-                        let ring: Vec<egui::Pos2> = (0..=24).map(|i| { let a = i as f32 / 24.0 * std::f32::consts::TAU; c + vec2(4.5 * a.cos(), 4.5 * a.sin()) }).collect();
-                        ui.painter().extend(egui::Shape::dotted_line(&ring, accent_text(), 3.0, 0.7));
+                        // копія з готовим перекладом сусіда: той самий бірюзовий значок, що збоку від поля
+                        paint_copy_icon(ui, pos2(rect.left() + xs[1] + 11.0, rect.top() + 17.0), true);
                     } else {
                         paint_state(ui, pos2(rect.left() + xs[1] + 11.0, rect.top() + 17.0), st, bad_rows.get(&r).copied());
                     }

@@ -1718,20 +1718,26 @@ impl App {
             let screen = ctx.screen_rect();
             let r = egui::Area::new(egui::Id::new("legend-pop")).order(egui::Order::Foreground).pivot(Align2::RIGHT_BOTTOM).fixed_pos(pos2(screen.right() - 10.0, screen.bottom() - 34.0)).show(ctx, |ui| {
                 egui::Frame::new().fill(DIALOG_BG).stroke(Stroke::new(1.0_f32, theme::EDGE)).corner_radius(CornerRadius::same(R2)).shadow(ctx.style().visuals.popup_shadow).inner_margin(egui::Margin::symmetric(6, 6)).show(ui, |ui| {
-                    ui.set_width(260.0);
+                    ui.set_width(330.0);
                     ui.label(RichText::new("ЗНАЧКИ").font(ipw(11.0, 600)).color(DIM));
                     ui.add_space(2.0);
-                    let rows: [(&str, RowStatus, Option<bool>); 6] = [
-                        ("Без перекладу", RowStatus::Untranslated, None),
-                        ("Чернетка", RowStatus::Draft, None),
-                        ("Надіслано на вичитку", RowStatus::Sent, None),
-                        ("Вичитано", RowStatus::Approved, None),
-                        ("Помилка: гра покаже неправильно", RowStatus::Untranslated, Some(true)),
-                        ("Порада: можна покращити", RowStatus::Untranslated, Some(false)),
+                    // (назва, стан, примітка QA, копія: Some(true) пов'язана, Some(false) відв'язана)
+                    let rows: [(&str, RowStatus, Option<bool>, Option<bool>); 8] = [
+                        ("Без перекладу", RowStatus::Untranslated, None, None),
+                        ("Чернетка", RowStatus::Draft, None, None),
+                        ("Надіслано на вичитку", RowStatus::Sent, None, None),
+                        ("Вичитано", RowStatus::Approved, None, None),
+                        ("Помилка: гра покаже неправильно", RowStatus::Untranslated, Some(true), None),
+                        ("Порада: можна покращити", RowStatus::Untranslated, Some(false), None),
+                        ("Пов’язана копія: переклад береться з головного", RowStatus::Untranslated, None, Some(true)),
+                        ("Відв’язана копія: власний переклад", RowStatus::Untranslated, None, Some(false)),
                     ];
-                    for (name, st, mark) in rows {
+                    for (name, st, mark, copy) in rows {
                         let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
-                        paint_state(ui, pos2(rr.left() + 14.0, rr.center().y), st, mark);
+                        match copy {
+                            Some(linked) => paint_copy_icon(ui, pos2(rr.left() + 14.0, rr.center().y), linked),
+                            None => paint_state(ui, pos2(rr.left() + 14.0, rr.center().y), st, mark),
+                        }
                         ui.painter().text(pos2(rr.left() + 32.0, rr.center().y), Align2::LEFT_CENTER, name, ip(12.5), TEXT);
                     }
                 });

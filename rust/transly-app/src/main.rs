@@ -12280,6 +12280,51 @@ mod ui_tests {
         assert_eq!(h.state().st.filter, Filter::Draft);
     }
 
+    /// Переглядач коду: смуга «Мова» показує файл даних значеннями довідкової мови на тих самих місцях; js лишається оригіналом
+    /// (`TRANSLY_SHOTS=<тека>` — знімки).
+    #[test]
+    fn the_code_view_switches_a_data_file_to_a_reference_language() {
+        let (game, data) = options_plugin_game("cvlang");
+        let make = |name: &str, val: &str| {
+            let d = game.parent().unwrap().join(format!("cvlang-{name}")).join("data");
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("System.json"), std::fs::read(data.join("System.json")).unwrap()).unwrap();
+            let mut items: serde_json::Value = serde_json::from_slice(&std::fs::read(data.join("Items.json")).unwrap()).unwrap();
+            items[1]["name"] = serde_json::json!(val);
+            std::fs::write(d.join("Items.json"), items.to_string()).unwrap();
+            d
+        };
+        let (pl, ru) = (make("pl", "Opcje"), make("ru", "Настройки"));
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        app.st.import_reference(&pl, "pl").unwrap();
+        app.st.import_reference(&ru, "ru").unwrap();
+        assert!(app.st.game_js_files().unwrap().iter().any(|f| f.ends_with("TitleMenu.js")), "теку гри не підмінено текою довідкової мови");
+        app.st.file = Some(app.st.file_names().iter().position(|n| n == "Items.json").unwrap());
+        app.st.row = Some(0);
+        app.open_code_view_for_row();
+        let mut h = harness(app);
+        h.run_steps(4);
+        h.get_by_label("Мова коду: Оригінал");
+        h.get_by_label("Мова коду: RU");
+        let dir = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from);
+        if let Some(d) = &dir {
+            std::fs::create_dir_all(d).unwrap();
+            h.render().unwrap().save(d.join("cv-lang-0.png")).unwrap();
+        }
+        h.get_by_label("Мова коду: PL").click();
+        h.run_steps(4);
+        let w = h.state().code_win.as_ref().unwrap();
+        assert!(w.text().contains("\"name\": \"Opcje\""), "польське значення на тому ж місці");
+        assert!(!w.text().contains("Options"));
+        if let Some(d) = &dir {
+            h.render().unwrap().save(d.join("cv-lang-pl.png")).unwrap();
+        }
+        h.get_by_label("Мова коду: Оригінал").click();
+        h.run_steps(4);
+        assert!(h.state().code_win.as_ref().unwrap().text().contains("\"name\": \"Options\""), "назад до оригіналу");
+    }
+
     /// Довгий рядок у переглядачі коду можна гортати вбік: ширина області за справжньою шириною найдовшого рядка.
     #[test]
     fn the_code_view_is_as_wide_as_its_longest_line() {

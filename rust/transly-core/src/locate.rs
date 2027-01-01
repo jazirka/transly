@@ -16,6 +16,19 @@ pub fn view_text(file: &GameFile) -> String {
     }
 }
 
+/// Текст файлу для показу з підставленими текстами (наприклад, довідкової мови): так, як їх записала б збірка, тож структура,
+/// ключі й форматування лишаються, змінюються лише значення.
+pub fn view_text_with(file: &GameFile, texts: &indexmap::IndexMap<String, String>) -> String {
+    let mut tr = Translations::new();
+    for (k, t) in texts {
+        tr.insert(k.clone(), Entry { target: t.clone(), ..Entry::blank() });
+    }
+    match apply(file, &tr) {
+        Applied::Json(j) => serde_json::to_string_pretty(&j).unwrap_or_default(),
+        Applied::Text(t) => t,
+    }
+}
+
 /// Номер рядка (від 1) у `view_text(file)`, де лежить значення юніта з цим ключем. None — формат не підтримує запис за цим ключем.
 pub fn locate_unit(file: &GameFile, key: &str) -> Option<usize> {
     let mut tr = Translations::new();
@@ -59,6 +72,20 @@ mod tests {
         let t = view_text(&items);
         let l = locate_unit(&items, "[1].description").unwrap();
         assert!(t.lines().nth(l - 1).unwrap().contains("Change the options."));
+    }
+
+    #[test]
+    fn a_file_is_shown_with_substituted_texts_and_nothing_else_changes() {
+        let items = file("Items.json", json!([null, {"id":1,"name":"Options","description":"","note":"n"}]));
+        let mut texts = indexmap::IndexMap::new();
+        texts.insert("[1].name".to_string(), "Opcje".to_string());
+        let shown = view_text_with(&items, &texts);
+        let orig = view_text(&items);
+        assert!(shown.contains("\"name\": \"Opcje\""));
+        let (a, b): (Vec<&str>, Vec<&str>) = (orig.lines().collect(), shown.lines().collect());
+        assert_eq!(a.len(), b.len(), "рядків стільки ж");
+        assert_eq!(a.iter().zip(&b).filter(|(x, y)| x != y).count(), 1, "змінився лише рядок зі значенням");
+        assert_eq!(view_text_with(&items, &Default::default()), orig, "без текстів — як оригінал");
     }
 
     #[test]

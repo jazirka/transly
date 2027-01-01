@@ -27,6 +27,9 @@ pub(crate) struct CodeWin {
     per_file: Vec<usize>,
     cur_hit: usize,
     file: Option<usize>,
+    /// Довідкові мови проєкту й обрана зараз (None — оригінал гри).
+    langs: Vec<String>,
+    lang: Option<String>,
     lines: Arc<Vec<String>>,
     /// Найдовший показаний рядок у знаках (для ширини прокручуваної області).
     max_cols: usize,
@@ -44,6 +47,11 @@ pub(crate) struct CodeWin {
 }
 
 impl CodeWin {
+    /// Показаний зараз текст файлу.
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> String {
+        self.lines.join("\n")
+    }
     #[cfg(test)]
     pub(crate) fn hits_len(&self) -> usize {
         self.hits.len()
@@ -139,6 +147,8 @@ impl App {
             per_file: Vec::new(),
             cur_hit: 0,
             file: None,
+            langs: self.st.reference_langs(),
+            lang: None,
             lines: Arc::new(Vec::new()),
             max_cols: 0,
             max_w: None,
@@ -226,7 +236,7 @@ impl App {
     fn code_open_file(&self, w: &mut CodeWin, fi: usize, line: Option<usize>) {
         w.file = Some(fi);
         w.err.clear();
-        let text = w.files.get(fi).map(|(name, js)| if *js { self.st.game_js_read(name) } else { self.st.game_data_view(name).ok_or_else(|| format!("Не вдалося показати {name}")) });
+        let text = w.files.get(fi).map(|(name, js)| if *js { self.st.game_js_read(name) } else { w.lang.as_deref().and_then(|l| self.st.game_data_view_in(name, l)).or_else(|| self.st.game_data_view(name)).ok_or_else(|| format!("Не вдалося показати {name}")) });
         match text {
             Some(Ok(t)) => {
                 w.lines = Arc::new(t.lines().map(String::from).collect());
@@ -302,6 +312,7 @@ impl App {
         let frame = egui::Frame::new().fill(BG).stroke(Stroke::new(1.0_f32, LINE)).corner_radius(CornerRadius::same(R3)).shadow(ctx.style().visuals.popup_shadow);
         let mut copy: Option<String> = None;
         let mut open_file: Option<usize> = None;
+        let mut set_lang: Option<Option<String>> = None;
         let mut step: i32 = 0;
         egui::Window::new("Код гри").title_bar(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).fixed_size(vec2(w_win, h_win)).frame(frame).order(egui::Order::Tooltip).show(ctx, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -359,6 +370,43 @@ impl App {
             let (body, _) = ui.allocate_exact_size(vec2(w_win, body_h), Sense::hover());
             let files_r = Rect::from_min_size(body.min, vec2(FILES_W, body_h));
             let code_r = Rect::from_min_max(pos2(files_r.right(), body.top()), body.max);
+            // смуга «Мова»: той самий файл даних значеннями з довідкової мови (для js довідкових текстів нема)
+            let code_r = if !w.langs.is_empty() && w.file.is_some_and(|f| !w.files[f].1) {
+                let strip = Rect::from_min_size(code_r.min, vec2(code_r.width(), 32.0));
+                ui.painter().hline(strip.x_range(), strip.bottom() - 0.5, Stroke::new(1.0_f32, LINE));
+                let lab = ui.painter().layout_no_wrap("Мова".into(), ip(12.5), MUTE);
+                ui.painter().galley(pos2(strip.left() + 14.0, strip.center().y - lab.size().y / 2.0), lab.clone(), MUTE);
+                let opts: Vec<(Option<String>, String)> = std::iter::once((None, "Оригінал".to_string())).chain(w.langs.iter().map(|l| (Some(l.clone()), l.to_uppercase()))).collect();
+                let mut x = strip.left() + 14.0 + lab.size().x + 10.0;
+                let widths: Vec<f32> = opts.iter().map(|(_, n)| ui.painter().layout_no_wrap(n.clone(), ip(12.5), TEXT).size().x + 20.0).collect();
+                let track = Rect::from_min_size(pos2(x, strip.center().y - 14.0), vec2(widths.iter().sum::<f32>() + 4.0 + 2.0 * (opts.len() as f32 - 1.0), 28.0));
+                ui.painter().rect(track, CornerRadius::same(R2), over_color(BG, Color32::WHITE, 0.04), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
+                x += 2.0;
+                for (i, (val, name)) in opts.iter().enumerate() {
+                    let r = Rect::from_min_size(pos2(x + 1.0, track.top() + 2.0), vec2(widths[i], 24.0));
+                    let on = w.lang == *val;
+                    let resp = ui.interact(r, ui.id().with(("cvlang", i)), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, format!("Мова коду: {name}")));
+                    if on {
+                        ui.painter().rect_filled(r, CornerRadius::same(6), over_color(BG, Color32::WHITE, 0.15));
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(r, CornerRadius::same(6), GHOST_HOVER);
+                    }
+                    ui.painter().text(r.center(), Align2::CENTER_CENTER, name, ip(12.5), if on { TEXT } else { MUTE });
+                    if resp.clicked() && !on {
+                        set_lang = Some(val.clone());
+                    }
+                    x += widths[i] + 2.0;
+                }
+                let hint = match &w.lang {
+                    None => "Показано файл гри".to_string(),
+                    Some(l) => format!("Значення з мови «{}» на тих самих місцях", l.to_uppercase()),
+                };
+                ui.painter().text(pos2(strip.right() - 14.0, strip.center().y), Align2::RIGHT_CENTER, hint, ip(12.0), DIM);
+                Rect::from_min_max(pos2(code_r.left(), strip.bottom()), code_r.max)
+            } else {
+                code_r
+            };
             ui.painter().vline(files_r.right(), body.y_range(), Stroke::new(1.0_f32, LINE));
             // --- файли ---
             let mut fui = ui.new_child(egui::UiBuilder::new().max_rect(files_r.shrink2(vec2(8.0, 6.0))).layout(egui::Layout::top_down(egui::Align::Min)));
@@ -546,6 +594,14 @@ impl App {
         if step != 0 && !w.hits.is_empty() {
             let n = if step > 0 { w.cur_hit + 1 } else { w.cur_hit + w.hits.len() - 1 };
             self.code_goto_hit(&mut w, n);
+        }
+        if let Some(l) = set_lang {
+            w.lang = l;
+            if let Some(fi) = w.file {
+                let keep = w.scroll_to.take();
+                self.code_open_file(&mut w, fi, None);
+                w.scroll_to = keep;
+            }
         }
         if let Some(fi) = open_file {
             let first = w.hits.iter().position(|h| h.0 == fi);

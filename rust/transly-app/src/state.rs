@@ -4873,7 +4873,11 @@ impl AppState {
             return Err("Вкажіть код мови, наприклад ru або pl".into());
         }
         let opts = self.extract_options();
-        let (_, ref_views) = self.load_dir(dir, &Default::default(), &mut |_| opts.clone())?;
+        // читання теки довідкової мови не повинне переносити «теку гри» (її використовують збірка, запуск і переглядач коду)
+        let game_dir = self.data_dir.borrow().clone();
+        let loaded = self.load_dir(dir, &Default::default(), &mut |_| opts.clone());
+        *self.data_dir.borrow_mut() = game_dir;
+        let (_, ref_views) = loaded?;
         let mut texts: indexmap::IndexMap<String, transly_core::reference::Reference> = indexmap::IndexMap::new();
         let mut n = 0;
         for v in &self.views {
@@ -5934,6 +5938,15 @@ impl AppState {
     fn game_file_named(&self, name: &str) -> Option<GameFile> {
         let raw: Vec<(String, String)> = self.game_raw.iter().filter(|(n, _)| n == name).cloned().collect();
         game_files_of(&raw).into_iter().next()
+    }
+
+    /// Файл даних гри з підставленими текстами довідкової мови (як їх записала б збірка): значення тих самих місць іншою мовою.
+    pub fn game_data_view_in(&self, name: &str, lang: &str) -> Option<String> {
+        let gf = self.game_file_named(name)?;
+        let b = self.reference_bundle()?;
+        let sets = std::iter::once((&b.lang, &b.texts)).chain(b.extra.iter().flatten().map(|s| (&s.lang, &s.texts)));
+        let texts = sets.into_iter().find(|(l, _)| l.as_str() == lang).and_then(|(_, t)| t.get(name))?;
+        Some(transly_core::locate::view_text_with(&gf, texts))
     }
 
     /// Текст файлу даних гри так, як його показує переглядач коду (JSON — відформатований).

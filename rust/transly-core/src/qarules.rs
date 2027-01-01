@@ -694,20 +694,31 @@ pub fn qa_rules_revision() -> u32 {
     0
 }
 
-/// Де в перекладі те, про що зауваження: різниця між перекладом і виправленим текстом (мінімальні ділянки, що зміняться); для «літер, яких нема
-/// в українській» — самі ці літери. Діапазони в символах; порожній результат — підкреслювати нічого.
-fn rule_spans(id: &str, source: &str, target: &str, fixed: Option<&str>) -> Option<Vec<(usize, usize)>> {
-    let spans = if id == "uk-foreign-letters" {
+/// Де в перекладі те, про що зауваження, і чим це місце замінить виправлення: різниця між перекладом і виправленим текстом (мінімальні ділянки);
+/// для «літер, яких нема в українській» — самі ці літери (без заміни). Діапазони в символах; порожній результат — підкреслювати нічого.
+fn rule_spans(id: &str, source: &str, target: &str, fixed: Option<&str>) -> (Option<Vec<(usize, usize)>>, Option<Vec<String>>) {
+    if id == "uk-foreign-letters" {
         let in_source: HashSet<char> = source.chars().filter(|&ch| is_cyr_block(ch)).collect();
-        target.chars().enumerate().filter(|(_, ch)| is_cyr_block(*ch) && !in_uk_set(*ch) && !in_source.contains(ch)).map(|(i, _)| (i, i + 1)).collect()
-    } else {
-        diff_spans(target, fixed?)
-    };
-    (!spans.is_empty()).then_some(spans)
+        let spans: Vec<(usize, usize)> = target.chars().enumerate().filter(|(_, ch)| is_cyr_block(*ch) && !in_uk_set(*ch) && !in_source.contains(ch)).map(|(i, _)| (i, i + 1)).collect();
+        return ((!spans.is_empty()).then_some(spans), None);
+    }
+    let Some(fixed) = fixed else { return (None, None) };
+    let hunks = diff_hunks(target, fixed);
+    if hunks.is_empty() {
+        return (None, None);
+    }
+    let spans = hunks.iter().map(|h| (h.0, h.1)).collect();
+    let repls = hunks.into_iter().map(|h| h.2).collect();
+    (Some(spans), Some(repls))
 }
 
 /// Ділянки `a`, що відрізняються від `b` (символи): видалені чи замінені символи; вставка в `b` дає діапазон з одного символу біля місця вставки.
 pub fn diff_spans(a: &str, b: &str) -> Vec<(usize, usize)> {
+    diff_hunks(a, b).into_iter().map(|h| (h.0, h.1)).collect()
+}
+
+/// Те саме з заміною: `(початок, кінець, чим замінити ділянку `a[початок..кінець]` у `b`)`.
+pub fn diff_hunks(a: &str, b: &str) -> Vec<(usize, usize, String)> {
     let (x, y): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     if x.len() > 1500 || y.len() > 1500 {
         return Vec::new();
@@ -719,26 +730,38 @@ pub fn diff_spans(a: &str, b: &str) -> Vec<(usize, usize)> {
             l[i][j] = if x[i] == y[j] { l[i + 1][j + 1] + 1 } else { l[i + 1][j].max(l[i][j + 1]) };
         }
     }
-    let mut out: Vec<(usize, usize)> = Vec::new();
-    let (mut i, mut j) = (0, 0);
-    let mut push = |a0: usize, a1: usize| match out.last_mut() {
-        Some(last) if last.1 >= a0 => last.1 = last.1.max(a1),
-        _ => out.push((a0, a1)),
+    let mut out: Vec<(usize, usize, String)> = Vec::new();
+    // відкрита ділянка: (a0, a1, b0, b1)
+    let mut cur: Option<(usize, usize, usize, usize)> = None;
+    let close = |cur: &mut Option<(usize, usize, usize, usize)>, out: &mut Vec<(usize, usize, String)>| {
+        if let Some((a0, a1, b0, b1)) = cur.take() {
+            if a0 == a1 {
+                // чиста вставка: позначаємо символ, що стоїть перед місцем вставки (він збігається в обох текстах)
+                let k = a0.saturating_sub(1).min(n.saturating_sub(1));
+                let bb = if b0 > 0 { b0 - 1 } else { b0 };
+                out.push((k, k + 1, y[bb..b1].iter().collect()));
+            } else {
+                out.push((a0, a1, y[b0..b1].iter().collect()));
+            }
+        }
     };
+    let (mut i, mut j) = (0, 0);
     while i < n || j < m {
         if i < n && j < m && x[i] == y[j] {
+            close(&mut cur, &mut out);
             i += 1;
             j += 1;
         } else if i < n && (j == m || l[i + 1][j] >= l[i][j + 1]) {
-            push(i, i + 1);
+            let c = cur.get_or_insert((i, i, j, j));
+            c.1 = i + 1;
             i += 1;
         } else {
-            // символ з'явиться в `b`: позначаємо сусідній символ `a`
-            let k = i.saturating_sub(1).min(n.saturating_sub(1));
-            push(k, k + 1);
+            let c = cur.get_or_insert((i, i, j, j));
+            c.3 = j + 1;
             j += 1;
         }
     }
+    close(&mut cur, &mut out);
     out
 }
 
@@ -752,6 +775,7 @@ pub fn run_rules(source: &str, target: &str, rules: &QaRules, kind: Option<&str>
             continue;
         }
         let Some(hit) = (r.run)(&ctx) else { continue };
+        let spans = rule_spans(r.id, source, target, hit.fixed.as_deref());
         out.push(Issue {
             key: r.id.to_string(),
             severity: if sev == RuleSeverity::Bad { Severity::Bad } else { Severity::Warn },
@@ -760,7 +784,8 @@ pub fn run_rules(source: &str, target: &str, rules: &QaRules, kind: Option<&str>
             detail: Some(hit.detail.unwrap_or_else(|| r.explain.to_string())),
             fix: hit.fixed.clone().filter(|f| f != target).map(|text| IssueFix { label: "Виправити".into(), text }),
             codes: None,
-            spans: rule_spans(r.id, source, target, hit.fixed.as_deref()),
+            spans: spans.0,
+            repls: spans.1,
         });
     }
     out
@@ -777,6 +802,13 @@ mod span_tests {
         assert_eq!(diff_spans("однаково", "однаково"), Vec::<(usize, usize)>::new());
         // вставка в виправленому тексті: позначається сусідній символ
         assert_eq!(diff_spans("слово,слово", "слово, слово"), vec![(5, 6)]);
+    }
+
+    #[test]
+    fn a_hunk_says_what_replaces_the_span() {
+        assert_eq!(diff_hunks("Упереды", "Уперед"), vec![(6, 7, String::new())], "видалити");
+        assert_eq!(diff_hunks("Мо'я", "Мо’я"), vec![(2, 3, "’".to_string())], "замінити");
+        assert_eq!(diff_hunks("слово,слово", "слово, слово"), vec![(5, 6, ", ".to_string())], "вставка: символ перед нею й вставлене");
     }
 
     #[test]

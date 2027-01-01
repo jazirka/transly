@@ -51,10 +51,13 @@ pub struct Issue {
     /// Де в перекладі стоїть те, про що зауваження (діапазони в символах): інтерфейс підкреслює ці місця. У JSON не потрапляє.
     #[serde(skip)]
     pub spans: Option<Vec<(usize, usize)>>,
+    /// Чим виправлення замінить кожне місце з `spans` (той самий порядок; порожній рядок — прибрати). Лише там, де є виправлення.
+    #[serde(skip)]
+    pub repls: Option<Vec<String>>,
 }
 impl Issue {
     fn new(key: &str, severity: Severity, cat: IssueCat, message: String) -> Issue {
-        Issue { key: key.into(), severity, cat, message, detail: None, fix: None, codes: None, spans: None }
+        Issue { key: key.into(), severity, cat, message, detail: None, fix: None, codes: None, spans: None, repls: None }
     }
 }
 
@@ -190,6 +193,7 @@ pub fn check(unit: &UnitLike, target: &str, opts: &QaOptions) -> Vec<Issue> {
             fix: Some(IssueFix { label: format!("Вставити {joined}"), text: with_codes(&unit.source, target, &miss) }),
             codes: Some(miss),
             spans: None,
+            repls: None,
         });
     }
     let dev = length_deviation(&unit.source, target);

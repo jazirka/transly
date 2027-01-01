@@ -4396,8 +4396,20 @@ impl App {
                             if alt && del {
                                 ignore_from_line = Some(iss.key.clone());
                             }
+                            // правка наперед: старе закреслено, нове зеленим над ним (лише коли виправлення — заміна місць, а не довільний текст)
+                            let has_preview = iss.fix.is_some() && iss.repls.as_ref().is_some_and(|r| Some(r.len()) == iss.spans.as_ref().map(|s| s.len()));
+                            if has_preview {
+                                if let (Some(spans), Some(repls)) = (iss.spans.as_ref(), iss.repls.as_ref()) {
+                                    for (&(a, b), new) in spans.iter().zip(repls) {
+                                        for rc2 in crate::underline::span_rects(&teo.galley, teo.galley_pos, a, b) {
+                                            crate::underline::paint_preview(ui.painter(), rc2, new);
+                                        }
+                                    }
+                                }
+                            }
+                            let tip_up = if has_preview { 56.0 } else { 36.0 };
                             let bad = iss.severity == transly_core::qa::Severity::Bad || crate::underline::ink_of(iss) == BAD;
-                            egui::Area::new(egui::Id::new(("ul-tip", r))).order(egui::Order::Tooltip).fixed_pos(pos2(rc.left().max(8.0), rc.top() - 36.0)).interactable(false).show(ui.ctx(), |ui| {
+                            egui::Area::new(egui::Id::new(("ul-tip", r))).order(egui::Order::Tooltip).fixed_pos(pos2(rc.left().max(8.0), rc.top() - tip_up)).interactable(false).show(ui.ctx(), |ui| {
                                 egui::Frame::new().fill(Color32::from_rgb(0x25, 0x27, 0x2a)).stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x42, 0x45, 0x4b))).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
                                     ui.horizontal(|ui| {
                                         let (ir, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());

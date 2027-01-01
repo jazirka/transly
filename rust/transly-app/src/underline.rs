@@ -111,3 +111,19 @@ pub(crate) fn title_of(i: &Issue) -> String {
     let head = m.split(". ").next().unwrap_or(m).trim_end_matches('.');
     head.to_string()
 }
+
+/// Правка наперед: старий фрагмент закреслюється червоним прямо в рядку, а нове слово стоїть над ним зеленим, як коректорська правка (текст не зсувається).
+/// Пробіли в новому тексті показано крапками, щоб їх було видно.
+pub(crate) fn paint_preview(p: &egui::Painter, r: Rect, new: &str) {
+    p.rect_filled(r.shrink2(vec2(0.0, 2.0)), egui::CornerRadius::same(2), BAD.gamma_multiply(0.22));
+    p.line_segment([pos2(r.left(), r.center().y + 1.0), pos2(r.right(), r.center().y + 1.0)], Stroke::new(1.6_f32, BAD));
+    if new.is_empty() {
+        return;
+    }
+    let shown: String = new.chars().map(|c| if c == ' ' { '·' } else { c }).collect();
+    let g = p.layout_no_wrap(shown, egui::FontId::monospace(11.5), theme::OK);
+    let pill = Rect::from_center_size(pos2(r.center().x, r.top() - 7.0), g.size() + vec2(10.0, 4.0));
+    p.rect_filled(pill, egui::CornerRadius::same(4), Color32::from_rgb(0x1d, 0x2f, 0x24));
+    p.rect_stroke(pill, egui::CornerRadius::same(4), Stroke::new(1.0_f32, theme::OK.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+    p.galley(pill.min + vec2(5.0, 2.0), g, theme::OK);
+}

@@ -170,7 +170,7 @@ impl PluginHost {
             }
             if let Some(o) = r.run(&ctx, &mut i18n) {
                 let bad = r.def == transly_core::qarules::RuleSeverity::Bad;
-                out.push(Issue { key: r.id.clone(), severity: if bad { Severity::Bad } else { Severity::Warn }, cat: r.cat, message: o.message, detail: Some(r.explain.clone()), fix: o.fixed.filter(|f| f != target).map(|text| IssueFix { label: "Виправити".into(), text }), codes: None, spans: None });
+                out.push(Issue { key: r.id.clone(), severity: if bad { Severity::Bad } else { Severity::Warn }, cat: r.cat, message: o.message, detail: Some(r.explain.clone()), fix: o.fixed.filter(|f| f != target).map(|text| IssueFix { label: "Виправити".into(), text }), codes: None, spans: None, repls: None });
             }
         }
         out

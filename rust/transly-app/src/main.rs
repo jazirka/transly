@@ -12526,6 +12526,39 @@ mod ui_tests {
         assert_eq!(h.state().draft, "Дуже важливо, а це шепіт.", "Alt+Enter прибрав зайвий пробіл");
     }
 
+    /// Заміна: при наведенні старий символ закреслено, а нове зеленим над ним (`TRANSLY_SHOTS=<тека>` — знімок).
+    #[test]
+    fn hovering_a_replacement_previews_the_new_text_in_the_line() {
+        let base = std::env::temp_dir().join(format!("transly-ui-preview-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let list = serde_json::json!([{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":["My case, yes."]},{"code":0,"indent":0,"parameters":[]}]);
+        let map = serde_json::json!({"displayName":"Hall","events":[null,{"id":1,"name":"e","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map001.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r).contains("My case")).unwrap();
+        app.st.edit(0, r, "Мо`я справа, так.");
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        let node = h.query_all_by_label_contains("Зауваження:").next().expect("підкреслення є");
+        let b = node.bounding_box().unwrap();
+        let p = pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run_steps(3);
+        if let Ok(dir) = std::env::var("TRANSLY_SHOTS") {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(std::path::Path::new(&dir).join("preview.png")).unwrap();
+        }
+        press(&mut h, egui::Modifiers::ALT, egui::Key::Enter);
+        h.run_steps(4);
+        assert!(h.state().draft.starts_with("Мо’я"), "виправлено на правильний апостроф: {}", h.state().draft);
+    }
+
     /// «?» у нижній смузі відкриває легенду значків; Esc закриває.
     #[test]
     fn the_question_mark_in_the_status_bar_opens_the_legend_of_icons() {

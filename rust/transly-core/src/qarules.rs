@@ -694,6 +694,54 @@ pub fn qa_rules_revision() -> u32 {
     0
 }
 
+/// Де в перекладі те, про що зауваження: різниця між перекладом і виправленим текстом (мінімальні ділянки, що зміняться); для «літер, яких нема
+/// в українській» — самі ці літери. Діапазони в символах; порожній результат — підкреслювати нічого.
+fn rule_spans(id: &str, source: &str, target: &str, fixed: Option<&str>) -> Option<Vec<(usize, usize)>> {
+    let spans = if id == "uk-foreign-letters" {
+        let in_source: HashSet<char> = source.chars().filter(|&ch| is_cyr_block(ch)).collect();
+        target.chars().enumerate().filter(|(_, ch)| is_cyr_block(*ch) && !in_uk_set(*ch) && !in_source.contains(ch)).map(|(i, _)| (i, i + 1)).collect()
+    } else {
+        diff_spans(target, fixed?)
+    };
+    (!spans.is_empty()).then_some(spans)
+}
+
+/// Ділянки `a`, що відрізняються від `b` (символи): видалені чи замінені символи; вставка в `b` дає діапазон з одного символу біля місця вставки.
+pub fn diff_spans(a: &str, b: &str) -> Vec<(usize, usize)> {
+    let (x, y): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if x.len() > 1500 || y.len() > 1500 {
+        return Vec::new();
+    }
+    let (n, m) = (x.len(), y.len());
+    let mut l = vec![vec![0u16; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            l[i][j] = if x[i] == y[j] { l[i + 1][j + 1] + 1 } else { l[i + 1][j].max(l[i][j + 1]) };
+        }
+    }
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    let mut push = |a0: usize, a1: usize| match out.last_mut() {
+        Some(last) if last.1 >= a0 => last.1 = last.1.max(a1),
+        _ => out.push((a0, a1)),
+    };
+    while i < n || j < m {
+        if i < n && j < m && x[i] == y[j] {
+            i += 1;
+            j += 1;
+        } else if i < n && (j == m || l[i + 1][j] >= l[i][j + 1]) {
+            push(i, i + 1);
+            i += 1;
+        } else {
+            // символ з'явиться в `b`: позначаємо сусідній символ `a`
+            let k = i.saturating_sub(1).min(n.saturating_sub(1));
+            push(k, k + 1);
+            j += 1;
+        }
+    }
+    out
+}
+
 /// Примітки ввімкнених правил для перекладу, по одній на правило.
 pub fn run_rules(source: &str, target: &str, rules: &QaRules, kind: Option<&str>) -> Vec<Issue> {
     let ctx = RuleCtx::new(kind, source, target, rules);
@@ -710,9 +758,37 @@ pub fn run_rules(source: &str, target: &str, rules: &QaRules, kind: Option<&str>
             cat: if sev == RuleSeverity::Bad { IssueCat::Error } else { r.cat },
             message: hit.message,
             detail: Some(hit.detail.unwrap_or_else(|| r.explain.to_string())),
-            fix: hit.fixed.filter(|f| f != target).map(|text| IssueFix { label: "Виправити".into(), text }),
+            fix: hit.fixed.clone().filter(|f| f != target).map(|text| IssueFix { label: "Виправити".into(), text }),
             codes: None,
+            spans: rule_spans(r.id, source, target, hit.fixed.as_deref()),
         });
     }
     out
+}
+
+#[cfg(test)]
+mod span_tests {
+    use super::*;
+
+    #[test]
+    fn differences_become_small_spans_in_the_original_text() {
+        assert_eq!(diff_spans("Дуже  важливо", "Дуже важливо"), vec![(5, 6)], "зайвий пробіл (другий із двох)");
+        assert_eq!(diff_spans("Упереды", "Уперед"), vec![(6, 7)]);
+        assert_eq!(diff_spans("однаково", "однаково"), Vec::<(usize, usize)>::new());
+        // вставка в виправленому тексті: позначається сусідній символ
+        assert_eq!(diff_spans("слово,слово", "слово, слово"), vec![(5, 6)]);
+    }
+
+    #[test]
+    fn the_double_space_and_foreign_letter_rules_report_where_they_are() {
+        let rules = crate::qaconfig::qa_of(None);
+        let got = run_rules("Very  important", "Дуже  важливо", &rules, None);
+        let dbl = got.iter().find(|i| i.key == "ws-double");
+        // у джерелі теж подвійний пробіл: правило не спрацьовує
+        assert!(dbl.is_none());
+        let got = run_rules("Very important", "Дуже  важливо", &rules, None);
+        assert_eq!(got.iter().find(|i| i.key == "ws-double").and_then(|i| i.spans.clone()), Some(vec![(5, 6)]));
+        let got = run_rules("Forward", "Упереды", &rules, None);
+        assert_eq!(got.iter().find(|i| i.key == "uk-foreign-letters").and_then(|i| i.spans.clone()), Some(vec![(6, 7)]));
+    }
 }

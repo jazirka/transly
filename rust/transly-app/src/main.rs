@@ -21,6 +21,7 @@ mod plugins;
 mod secret;
 mod state;
 mod theme;
+mod underline;
 mod winchrome;
 #[cfg(test)]
 mod overlap_audit;
@@ -10420,9 +10421,9 @@ mod ui_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// Кілька QA-приміток до одного рядка — одна картка з «Лишити все так» і меню «⋮» біля кожної (а не стопка однакових смуг із повторами кнопок).
+    /// Кілька QA-приміток із місцем у тексті підкреслюються в полі й не складаються в картку «N зауважень».
     #[test]
-    fn several_qa_notes_make_one_card() {
+    fn several_qa_notes_with_places_are_underlined_in_the_field_and_make_no_card() {
         let data = game("qacard");
         let mut app = App::default();
         app.st.open_game(&data).unwrap();
@@ -10431,9 +10432,9 @@ mod ui_tests {
         app.st.row = Some(0);
         let mut h = harness(app);
         h.run_steps(4);
-        assert!(h.query_by_label_contains("зауваження до рядка").is_some() || h.query_by_label_contains("зауважень до рядка").is_some(), "картка з кількома зауваженнями");
-        h.get_by_label("Лишити все так");
-        assert!(h.query_all_by_label("Не питати").next().is_none(), "окремих «Не питати» на кожній примітці більше немає");
+        assert!(h.query_by_label_contains("зауважень до рядка").is_none() && h.query_by_label_contains("зауваження до рядка").is_none(), "картки нема: місця підкреслені в полі");
+        assert!(h.query_all_by_label_contains("Зауваження:").count() >= 2, "кожне місце підкреслене й має підказку");
+        assert!(h.query_by_label("Лишити все так").is_none(), "кнопки «Лишити все так» нема");
     }
 
     /// Нижній рядок не повторює, де ви зараз (це вже в заголовку), а лічильник вичитування клікабельний і показує лише ці рядки.
@@ -12441,6 +12442,39 @@ mod ui_tests {
         let t = h.state().draft.clone();
         assert!(t.contains("\\C[2]") && t.contains("\\C[0]"), "коди вставлено в переклад: {t}");
         assert!(h.query_by_label("Додати пропущені коди").is_none(), "подільник зник, коли кодів не бракує");
+    }
+
+    /// Зауваження, що мають місце в тексті, підкреслюються у самому полі; наведення дає однорядкову підказку, Alt+Enter виправляє.
+    #[test]
+    fn a_problem_with_a_place_is_underlined_in_the_field_and_fixed_with_alt_enter() {
+        let base = std::env::temp_dir().join(format!("transly-ui-underline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let list = serde_json::json!([{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":["Very important, and a whisper."]},{"code":0,"indent":0,"parameters":[]}]);
+        let map = serde_json::json!({"displayName":"Hall","events":[null,{"id":1,"name":"e","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map001.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r).contains("Very important")).unwrap();
+        app.st.edit(0, r, "Дуже  важливо, а це шепіт.");
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        let node = h.get_by_label("Зауваження: Подвійний пробіл між словами");
+        let b = node.bounding_box().unwrap();
+        let p = pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        h.input_mut().events.push(egui::Event::PointerMoved(p));
+        h.run_steps(3);
+        if let Ok(dir) = std::env::var("TRANSLY_SHOTS") {
+            std::fs::create_dir_all(&dir).unwrap();
+            h.render().unwrap().save(std::path::Path::new(&dir).join("underline.png")).unwrap();
+        }
+        press(&mut h, egui::Modifiers::ALT, egui::Key::Enter);
+        h.run_steps(4);
+        assert_eq!(h.state().draft, "Дуже важливо, а це шепіт.", "Alt+Enter прибрав зайвий пробіл");
     }
 
     /// «?» у нижній смузі відкриває легенду значків; Esc закриває.

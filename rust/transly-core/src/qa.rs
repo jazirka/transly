@@ -48,10 +48,13 @@ pub struct Issue {
     /// Керівні коди, яких бракує в перекладі (ключ `codes`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub codes: Option<Vec<String>>,
+    /// Де в перекладі стоїть те, про що зауваження (діапазони в символах): інтерфейс підкреслює ці місця. У JSON не потрапляє.
+    #[serde(skip)]
+    pub spans: Option<Vec<(usize, usize)>>,
 }
 impl Issue {
     fn new(key: &str, severity: Severity, cat: IssueCat, message: String) -> Issue {
-        Issue { key: key.into(), severity, cat, message, detail: None, fix: None, codes: None }
+        Issue { key: key.into(), severity, cat, message, detail: None, fix: None, codes: None, spans: None }
     }
 }
 
@@ -186,6 +189,7 @@ pub fn check(unit: &UnitLike, target: &str, opts: &QaOptions) -> Vec<Issue> {
             detail: Some("Керівні коди (кольори, імена, змінні) гра підставляє сама; без них текст у грі зламається.".into()),
             fix: Some(IssueFix { label: format!("Вставити {joined}"), text: with_codes(&unit.source, target, &miss) }),
             codes: Some(miss),
+            spans: None,
         });
     }
     let dev = length_deviation(&unit.source, target);
@@ -224,7 +228,9 @@ pub fn check(unit: &UnitLike, target: &str, opts: &QaOptions) -> Vec<Issue> {
         if let Some(ban) = t.ban.as_deref().filter(|b| !b.is_empty()) {
             if has_term_in(&source_text, &t.en) {
                 if let Some(bad) = ban.iter().find(|b| !crate::termmatch::term_ranges_in_target(target, b, &[]).is_empty()) {
-                    out.push(Issue::new("term-ban", Severity::Warn, IssueCat::Term, format!("Для «{}» заборонено переклад «{}»: у глосарії «{}»", t.en, bad, t.uk)));
+                    let mut i = Issue::new("term-ban", Severity::Warn, IssueCat::Term, format!("Для «{}» заборонено переклад «{}»: у глосарії «{}»", t.en, bad, t.uk));
+                    i.spans = Some(crate::termmatch::term_ranges_in_target(target, bad, &[]));
+                    out.push(i);
                 }
             }
         }

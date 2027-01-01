@@ -4354,6 +4354,11 @@ impl App {
                 let (game_w15, game_lines) = if help { (self.game_text_width_help(15.0), transly_core::wrap::HELP_LINES) } else { (self.game_text_width(15.0), self.game_lines()) };
                 let mut overflow_y: Option<f32> = None;
                 let mut add_codes: Option<String> = None;
+                // зауваження QA поточного рядка: місця в тексті підкреслюються, решта (без місця) — у картці під полем
+                let row_issues: Vec<transly_core::qa::Issue> = if ghost.is_none() && !draft_snap.trim().is_empty() { self.st.issues(f, r, &draft_snap) } else { Vec::new() };
+                let mut underlined: std::collections::HashSet<String> = std::collections::HashSet::new();
+                let mut fix_from_line: Option<String> = None;
+                let mut ignore_from_line: Option<String> = None;
                 let mut overflow_to = 0.0_f32;
                 let out = frame.show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -4382,6 +4387,49 @@ impl App {
                     let teo = edit.show(ui);
                     if let Some(d) = &decor {
                         overflow_y = crate::gameview::finish_decor_in(ui.painter(), d, &teo.galley, teo.galley_pos, 15.0, game_w15, Some(game_lines), help.then_some(teo.response.rect));
+                    }
+                    // підкреслення зауважень QA: лише коли розкладка — це сам текст (без кодів, що ховаються, і без піктограм): інакше місця не збігаються
+                    if ghost.is_none() && teo.galley.job.text == self.draft {
+                        let mut hovered: Option<(usize, Rect)> = None;
+                        for (ii, iss) in row_issues.iter().enumerate() {
+                            let Some(spans) = iss.spans.as_ref() else { continue };
+                            let (line, ink) = (crate::underline::line_of(&iss.key), crate::underline::ink_of(iss));
+                            for &(a, b) in spans {
+                                for rc in crate::underline::span_rects(&teo.galley, teo.galley_pos, a, b) {
+                                    crate::underline::paint_line(ui.painter(), rc, line, ink);
+                                    let hit = ui.interact(rc.expand2(vec2(1.0, 3.0)), ui.id().with(("ul", r, ii, a)), Sense::hover());
+                                    hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("Зауваження: {}", crate::underline::title_of(iss))));
+                                    if hit.hovered() {
+                                        hovered = Some((ii, rc));
+                                    }
+                                }
+                            }
+                            underlined.insert(iss.key.clone());
+                        }
+                        if let Some((ii, rc)) = hovered {
+                            let iss = &row_issues[ii];
+                            let (alt, enter, del) = ui.input(|i| (i.modifiers.alt, i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Delete)));
+                            if alt && enter {
+                                fix_from_line = iss.fix.as_ref().map(|f| f.text.clone());
+                            }
+                            if alt && del {
+                                ignore_from_line = Some(iss.key.clone());
+                            }
+                            let bad = iss.severity == transly_core::qa::Severity::Bad || crate::underline::ink_of(iss) == BAD;
+                            egui::Area::new(egui::Id::new(("ul-tip", r))).order(egui::Order::Tooltip).fixed_pos(pos2(rc.left().max(8.0), rc.top() - 36.0)).interactable(false).show(ui.ctx(), |ui| {
+                                egui::Frame::new().fill(Color32::from_rgb(0x25, 0x27, 0x2a)).stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x42, 0x45, 0x4b))).corner_radius(CornerRadius::same(8)).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let (ir, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
+                                        paint_state(ui, ir.center(), RowStatus::Untranslated, Some(bad));
+                                        ui.label(RichText::new(crate::underline::title_of(iss)).font(ipw(12.5, 500)).color(TEXT));
+                                        if iss.fix.is_some() {
+                                            ui.label(RichText::new("Alt+Enter — виправити").font(mp(10.5)).color(MUTE));
+                                        }
+                                        ui.label(RichText::new("Alt+Del — лишити").font(mp(10.5)).color(DIM));
+                                    });
+                                });
+                            });
+                        }
                     }
                     dst_show = Some((teo.galley_pos, teo.galley.clone()));
                     if let Some((_, slots)) = &game_tr {
@@ -4462,7 +4510,7 @@ impl App {
                     }
                     // подільник «Немає в перекладі»: червона смуга з кодами, яких бракує, і однією кнопкою
                     if ghost.is_none() && !draft_snap.trim().is_empty() {
-                        if let Some(iss) = self.st.issues(f, r, &draft_snap).into_iter().find(|i| i.key == "codes") {
+                        if let Some(iss) = row_issues.iter().find(|i| i.key == "codes").cloned() {
                             let codes = iss.codes.clone().unwrap_or_default();
                             let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
                             ui.painter().rect_filled(strip, CornerRadius::ZERO, theme::over(BG, BAD, 0.12));
@@ -4588,6 +4636,12 @@ impl App {
                 });
                 if let Some(t) = add_codes.take() {
                     self.draft = t;
+                }
+                if let Some(t) = fix_from_line.take() {
+                    self.draft = t;
+                }
+                if let Some(k) = ignore_from_line.take() {
+                    self.st.ignore_issue(f, r, &k);
                 }
                 // значок збоку від зайвого рядка опису: гра цей рядок не покаже
                 if let Some(y) = overflow_y {
@@ -4862,7 +4916,7 @@ impl App {
                 // примітки QA одразу під полем (помилку виправляють у полі, тож вона має бути поруч), далі повтори й внески
                 let mut iss = self.st.issues(f, r, &self.draft);
                 // пропущені коди показує подільник усередині поля, тож у картці їх нема
-                iss.retain(|i| i.key != "codes");
+                iss.retain(|i| i.key != "codes" && !underlined.contains(&i.key));
                 if !iss.is_empty() {
                     ui.add_space(12.0);
                     for (key, all) in qa_banners(ui, &iss) {

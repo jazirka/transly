@@ -314,7 +314,6 @@ pub struct AppState {
     pub relay: RelayCfg,
     relay_rx: Option<std::sync::mpsc::Receiver<Result<transly_platform::relay::SyncReport, String>>>,
     pub speaker_filter: Option<String>,
-    pub len_filter: u8,
     speakers_cache: std::cell::RefCell<(u64, usize, bool)>,
     tm_cache: std::cell::RefCell<Option<(u64, TmIndex)>>,
     /// Остання зміна перекладу терміна: за нею пропонуються заміни в рядках.
@@ -402,7 +401,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { term_batches: Default::default(), words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, len_filter: 0, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, gh_restore: GhRestore { with_glossary: true, ..Default::default() }, gh_versions_rx: None, gh_old_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { term_batches: Default::default(), words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, gh_restore: GhRestore { with_glossary: true, ..Default::default() }, gh_versions_rx: None, gh_old_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -1712,7 +1711,7 @@ impl AppState {
     }
 
     fn refresh_visible(&self, f: usize) {
-        let key = (f, Filter::ALL.iter().position(|x| *x == self.filter).unwrap_or(0) as u8, format!("{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}", self.search, self.group_filter.clone().unwrap_or_default(), self.speaker_filter.clone().unwrap_or_default(), self.len_filter, self.rows_filter.as_ref().map_or(0, |r| r.gen)), self.rev);
+        let key = (f, Filter::ALL.iter().position(|x| *x == self.filter).unwrap_or(0) as u8, format!("{}\u{1}{}\u{1}{}\u{1}{}", self.search, self.group_filter.clone().unwrap_or_default(), self.speaker_filter.clone().unwrap_or_default(), self.rows_filter.as_ref().map_or(0, |r| r.gen)), self.rev);
         if self.vis.borrow().key == key {
             return;
         }
@@ -1743,21 +1742,6 @@ impl AppState {
             }
             if let Some(who) = &self.speaker_filter {
                 if &self.speaker_of_row(f, r) != who {
-                    continue;
-                }
-            }
-            if self.len_filter > 0 {
-                let (src, tgt, _) = self.row_view(f, r);
-                if tgt.is_empty() {
-                    continue;
-                }
-                let dev = transly_core::qa::length_deviation(&src, &tgt);
-                let ok = match self.len_filter {
-                    1 => dev.abs() > 40,
-                    2 => dev > 25,
-                    _ => dev < -25,
-                };
-                if !ok {
                     continue;
                 }
             }
@@ -4396,7 +4380,6 @@ impl AppState {
         self.group_filter = None;
         self.rows_filter = None;
         self.speaker_filter = None;
-        self.len_filter = 0;
         self.file = Some(fi);
         self.row = Some(ri);
         true
@@ -4544,7 +4527,6 @@ impl AppState {
         self.group_filter = None;
         self.rows_filter = None;
         self.speaker_filter = None;
-        self.len_filter = 0;
         self.file = Some(fi);
         self.row = Some(ri);
         format!("{title}: {place} з {}", rows.len())
@@ -5213,7 +5195,6 @@ impl AppState {
         self.filter = Filter::All;
         self.group_filter = None;
         self.speaker_filter = None;
-        self.len_filter = 0;
         self.rows_filter = None;
         self.search = q.clone();
         q

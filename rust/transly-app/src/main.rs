@@ -360,6 +360,8 @@ struct App {
     legend_open: bool,
     /// Меню правого кліка по підкресленню зауваження: (рядок, правило, де відкрито).
     ul_menu: Option<(usize, String, egui::Pos2)>,
+    /// Поточний рядок редагування — опис для вікна підказки: оригіналу теж рахується вужча ширина вікна.
+    orig_help: bool,
     /// Зауваження QA поля перекладу: кеш за (файл, рядок, ревізія проєкту, текст), щоб не рахувати правила й різниці кожного кадру.
     issues_cache: Option<(usize, usize, u64, String, Vec<transly_core::qa::Issue>)>,
     /// Останні запити єдиного пошуку (у пам'яті, до закриття застосунку).
@@ -531,7 +533,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, legend_open: false, ul_menu: None, issues_cache: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, legend_open: false, ul_menu: None, orig_help: false, issues_cache: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -5104,22 +5106,6 @@ mod ui_tests {
     }
 
     #[test]
-    fn the_length_filter_keeps_only_translated_rows_far_from_the_original() {
-        let data = game("lenfilter");
-        let mut app = App::default();
-        app.st.open_game(&data).unwrap();
-        let f = app.st.file.unwrap_or(0);
-        assert!(!app.st.file_has_speakers(f));
-        let all = app.st.visible_len(f);
-        app.st.edit(f, 0, "Герой, дуже-дуже-дуже довгий переклад короткого слова");
-        app.st.len_filter = 1;
-        let far = app.st.visible_len(f);
-        assert!(far >= 1 && far < all, "лишились лише перекладені рядки з великим відхиленням");
-        app.st.len_filter = 0;
-        assert_eq!(app.st.visible_len(f), all);
-    }
-
-    #[test]
     fn arrow_keys_move_between_rows_and_ctrl_enter_sends() {
         let data = game("keys");
         let mut app = App::default();
@@ -6584,22 +6570,22 @@ mod ui_tests {
         h.run();
         h.run();
         assert_eq!(h.state().st.filter, Filter::All, "мітку знято");
-        h.state_mut().st.len_filter = 2;
+        h.state_mut().st.speaker_filter = Some("Герой".into());
         h.run();
         h.run();
-        h.get_by_label("Зняти фільтр: довжина").click();
+        h.get_by_label("Зняти фільтр: мовець").click();
         h.run();
         h.run();
-        assert_eq!(h.state().st.len_filter, 0);
+        assert_eq!(h.state().st.speaker_filter, None);
         // у вузькому вікні кілька міток стискаються в одну, ✕ знімає всі
         h.state_mut().st.filter = Filter::Draft;
-        h.state_mut().st.len_filter = 3;
+        h.state_mut().st.speaker_filter = Some("Герой".into());
         h.run();
         h.run();
         h.get_by_label("Зняти фільтр: усі").click();
         h.run();
         h.run();
-        assert_eq!((h.state().st.filter, h.state().st.len_filter), (Filter::All, 0));
+        assert_eq!((h.state().st.filter, h.state().st.speaker_filter.clone()), (Filter::All, None));
         // клік по полю відкриває його, текст шукає рядки
         h.state_mut().win_search[1] = true;
         h.state_mut().win_focus = Some(1);
@@ -10846,7 +10832,6 @@ mod ui_tests {
         h.state_mut().win_search[1] = false;
         h.state_mut().st.search.clear();
         h.state_mut().st.filter = Filter::Untranslated;
-        h.state_mut().st.len_filter = 2;
         shot(&mut h, "l8-tokens-idle");
         h.state_mut().win_search[1] = true;
         h.state_mut().st.search = "old".into();

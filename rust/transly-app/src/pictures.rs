@@ -567,7 +567,7 @@ impl App {
         // поле не активне: оригінал «як у грі» (шрифт гри, кольори, піктограми); щойно вказівник над ним чи фокус — звичайний текст із кодами
         let game = if raw { None } else { self.game_field_job(&ui.ctx().clone(), text, size) };
         let mut buf: &str = &shown;
-        let game_w = self.game_text_width(size);
+        let game_w = if self.orig_help { self.game_text_width_help(size) } else { self.game_text_width(size) };
         let mut layouter = |ui: &egui::Ui, _t: &str, wrap: f32| {
             let mut job = match &game {
                 Some((j, _)) => j.clone(),

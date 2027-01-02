@@ -2535,16 +2535,12 @@ impl App {
         // «Прийняти підказки» — масова дія: живе в меню рядків (правий клік), в «Інструменти» й у Ctrl+K, а не окремою кнопкою в шапці
         let field_right = right;
         // мітки активних фільтрів: (назва, значення, колір, що скинути)
-        let len_names = ["", "далеко від оригіналу", "довші за оригінал", "коротші за оригінал"];
         let mut tks: Vec<(&str, String, Color32, u8)> = Vec::new();
         if self.st.filter != Filter::All {
             tks.push(("статус", self.st.filter.label().to_lowercase(), accent_text(), 0));
         }
         if let Some(s) = &self.st.speaker_filter {
             tks.push(("мовець", s.clone(), VIOLET, 1));
-        }
-        if self.st.len_filter > 0 {
-            tks.push(("довжина", len_names[self.st.len_filter as usize].to_string(), WARN, 2));
         }
         if let Some(t) = self.st.rows_filter.as_ref().map(|r| r.title.clone()) {
             tks.push(("рядки", t, INFO, 3));
@@ -2658,13 +2654,11 @@ impl App {
         match clear {
             Some(0) => self.st.filter = Filter::All,
             Some(1) => self.st.speaker_filter = None,
-            Some(2) => self.st.len_filter = 0,
             Some(3) => self.st.rows_filter = None,
             Some(4) => self.st.group_filter = None,
             Some(99) => {
                 self.st.filter = Filter::All;
                 self.st.speaker_filter = None;
-                self.st.len_filter = 0;
                 self.st.rows_filter = None;
                 self.st.group_filter = None;
             }
@@ -2672,7 +2666,7 @@ impl App {
         }
         // вибір фільтра
         let counts = self.st.filter_counts(f);
-        let any_filter = self.st.filter != Filter::All || self.st.speaker_filter.is_some() || self.st.len_filter != 0 || self.st.rows_filter.is_some() || self.st.group_filter.is_some();
+        let any_filter = self.st.filter != Filter::All || self.st.speaker_filter.is_some() || self.st.rows_filter.is_some() || self.st.group_filter.is_some();
         let mut reset_all = false;
         pop(ui, &add_resp, "tf-pop", |ui| {
             ui.label(RichText::new("Статус").color(MUTE).size(crate::theme::snap(11.0)));
@@ -2703,7 +2697,6 @@ impl App {
         if reset_all {
             self.st.filter = Filter::All;
             self.st.speaker_filter = None;
-            self.st.len_filter = 0;
             self.st.rows_filter = None;
             self.st.group_filter = None;
             ui.memory_mut(|m| m.close_popup());
@@ -3999,6 +3992,7 @@ impl App {
         }
         let name = self.st.file_names().get(f).cloned().unwrap_or_default().trim_end_matches(".json").to_string();
         let (src, _tgt, st) = self.st.row_view(f, r);
+        self.orig_help = self.st.is_help_row(f, r);
         let (sl, tl) = self.st.project.as_ref().map_or(("EN".to_string(), "UK".to_string()), |p| (p.source_lang.to_uppercase(), p.target_lang.to_uppercase()));
         let fade_out = egui::ScrollArea::vertical().id_salt("editc").auto_shrink([false; 2]).show(ui, |ui| {
             // як у старому: колонка не ширша за 716, центрована, поля не менші за 22

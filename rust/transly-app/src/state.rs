@@ -376,6 +376,10 @@ pub struct AppState {
     pub search: String,
     /// Збільшується при кожній правці: за ним скидаються кеші.
     pub rev: u64,
+    /// Замок гри, що відкрита в цьому вікні: (файл, коли востаннє оновлено), щоб інше вікно Transly знало, що гру вже відкрито.
+    game_lock: Option<(PathBuf, i64)>,
+    /// Попередження, що ту саму гру відкрито в іншому вікні (показується один раз після відкриття).
+    pub lock_warning: Option<String>,
     vis: std::cell::RefCell<Visible>,
     gidx: std::cell::RefCell<GroupIdx>,
     disp: std::cell::RefCell<Disp>,
@@ -401,7 +405,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { term_batches: Default::default(), words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, gh_restore: GhRestore { with_glossary: true, ..Default::default() }, gh_versions_rx: None, gh_old_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { game_lock: None, lock_warning: None, term_batches: Default::default(), words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, gh_restore: GhRestore { with_glossary: true, ..Default::default() }, gh_versions_rx: None, gh_old_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -571,6 +575,33 @@ impl CopyOpts {
             let _ = std::fs::write(p, format!("{}{}{}{}{}", on(self.orig), on(self.tr), on(self.key), on(self.num), self.fmt));
         }
     }
+}
+
+/// Скільки живе замок гри без оновлення (мс): вікно, що його тримає, оновлює замок частіше.
+const LOCK_TTL_MS: i64 = 120_000;
+const LOCK_BEAT_MS: i64 = 45_000;
+
+/// Файл замка гри в теці даних застосунку: назва залежить від шляху до теки гри.
+fn game_lock_path(dir: &Path) -> Option<PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    dir.to_string_lossy().to_lowercase().hash(&mut h);
+    local_file(&format!("open-{:016x}.lock", h.finish()))
+}
+
+/// Чи тримає замок інше вікно: файл «номер процесу, коли оновлено» свіжий і не наш.
+fn lock_is_foreign(path: &Path, me: u32, now: i64) -> bool {
+    let Ok(t) = std::fs::read_to_string(path) else { return false };
+    let mut it = t.split_whitespace();
+    let (Some(pid), Some(at)) = (it.next().and_then(|p| p.parse::<u32>().ok()), it.next().and_then(|a| a.parse::<i64>().ok())) else { return false };
+    pid != me && now - at < LOCK_TTL_MS
+}
+
+fn write_lock(path: &Path, me: u32, now: i64) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, format!("{me} {now}"));
 }
 
 pub(crate) fn local_file(name: &str) -> Option<PathBuf> {
@@ -1363,6 +1394,39 @@ impl AppState {
         game_files_of(&self.game_raw)
     }
 
+    /// Позначає гру відкритою в цьому вікні; якщо її вже тримає інше вікно Transly, готує попередження (зміни двох вікон можуть перезаписати одна одну).
+    fn claim_game_lock(&mut self, dir: &Path) {
+        let now = now_ms();
+        self.release_game_lock();
+        let Some(path) = game_lock_path(dir) else { return };
+        let me = std::process::id();
+        if lock_is_foreign(&path, me, now) {
+            self.lock_warning = Some("Цю гру вже відкрито в іншому вікні Transly. Зміни двох вікон можуть перезаписати одна одну: працюйте в одному".into());
+        }
+        write_lock(&path, me, now);
+        self.game_lock = Some((path, now));
+    }
+
+    /// Оновлює замок (раз на кілька секунд), поки гра відкрита.
+    pub fn lock_heartbeat(&mut self) {
+        let now = now_ms();
+        if let Some((path, at)) = self.game_lock.as_mut() {
+            if now - *at >= LOCK_BEAT_MS {
+                write_lock(path, std::process::id(), now);
+                *at = now;
+            }
+        }
+    }
+
+    /// Знімає замок (вихід із застосунку, перехід на іншу гру).
+    pub fn release_game_lock(&mut self) {
+        if let Some((path, _)) = self.game_lock.take() {
+            if !lock_is_foreign(&path, std::process::id(), now_ms()) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+
     pub fn open_game(&mut self, dir: &Path) -> Result<usize, String> {
         // правки, ще не записані автозбереженням, не губляться при переході до іншої гри; не вдалося зберегти — нічого не відкриваємо
         if self.project.is_some() && self.dirty {
@@ -1442,6 +1506,7 @@ impl AppState {
             }
         }
         // гра могла оновитися: переклади зіставляються з новими рядками за текстом оригіналу (ключі зсуваються)
+        self.claim_game_lock(dir);
         self.last_note = format!("{auto_note}{unreadable}");
         *self.scene_cache.borrow_mut() = (usize::MAX, None);
         *self.branch_cache.borrow_mut() = None;
@@ -8236,6 +8301,22 @@ menu.quit=Quit game
         let t = std::time::Instant::now();
         let msg = s.build_with(&c).unwrap();
         println!("build_with повністю: {:?} — {msg}", t.elapsed());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Замок гри: інше вікно з тією самою грою дає попередження; наше власне й прострочений замок — ні.
+    #[test]
+    fn a_game_open_in_another_window_is_noticed_through_a_lock_file() {
+        let base = std::env::temp_dir().join(format!("transly-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let lock = base.join("open.lock");
+        let (me, other, now) = (7u32, 9u32, 1_000_000i64);
+        assert!(!lock_is_foreign(&lock, me, now), "замка нема");
+        write_lock(&lock, other, now - 5_000);
+        assert!(lock_is_foreign(&lock, me, now), "інший процес тримає свіжий замок");
+        assert!(!lock_is_foreign(&lock, other, now), "свій замок не чужий");
+        write_lock(&lock, other, now - LOCK_TTL_MS - 1);
+        assert!(!lock_is_foreign(&lock, me, now), "прострочений замок (вікно закрито без зняття) не лякає");
         let _ = std::fs::remove_dir_all(&base);
     }
 

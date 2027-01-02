@@ -95,6 +95,9 @@ fn main() -> eframe::Result {
                 Ok(n) => format!("Відкрито: {n} файлів із текстом"),
                 Err(e) => e,
             };
+            if let Some(w) = app.st.lock_warning.take() {
+                app.message = w;
+            }
         }
         // токен GitHub — зі сховища облікових даних Windows
         app.token = secret::load_token();
@@ -1523,6 +1526,7 @@ impl eframe::App for App {
             let _ = self.st.save_project();
         }
         perf_log(&format!("вихід: збереження {} мс", t.elapsed().as_millis()));
+        self.st.release_game_lock();
         self.update_on_exit();
         if let (Some((w, h)), Some(p)) = (self.win_geom.0, window_geom_file()) {
             let _ = std::fs::create_dir_all(p.parent().unwrap_or(std::path::Path::new(".")));
@@ -1531,6 +1535,7 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.st.lock_heartbeat();
         // розмір вікна запам'ятовується лише поза розгорнутим станом, щоб після «відновити» вікно мало звичайний розмір
         let (rect, max) = ctx.input(|i| (i.viewport().inner_rect, i.viewport().maximized.unwrap_or(false)));
         if let Some(r) = rect.filter(|_| !max) {
@@ -2904,6 +2909,9 @@ impl App {
             Ok(n) => format!("Відкрито: {n} файлів із текстом{}", if self.st.last_note.is_empty() { String::new() } else { format!(". {}", self.st.last_note) }),
             Err(e) => e,
         };
+        if let Some(w) = self.st.lock_warning.take() {
+            self.message = w;
+        }
         self.draft_for = None;
         self.checked = (usize::MAX, Default::default());
         self.cell_edit = None;

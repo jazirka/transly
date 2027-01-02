@@ -584,9 +584,47 @@ fn quiet_thread(painter: &egui::Painter, from: Rect, to: Rect, color: Color32, h
 /// Заголовок картки: великі літери 12 і, за потреби, підпис; колір підпису й лівий відступ: у `.ph` (панелі) — 10 і підпис кольору тексту (`.lt-f`), у `.thr>.lbl` (картка «Внески») — 12 і приглушений лічильник.
 /// Звичайний (редагований) вигляд тексту поля: шрифт гри, міжрядковий інтервал гри і ширина переносу вікна повідомлень гри, щоб текст не перескакував
 /// між виглядом «як у грі» (спокій) і редагуванням (фокус), а також збігався з оригіналом і продовженням опису.
-pub(crate) fn edit_job(ctx: &egui::Context, shown: String, wrap: f32, game_w: f32) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::simple(shown, crate::theme::game_font(ctx, 15.0), TEXT, wrap.min(game_w));
-    job.sections.iter_mut().for_each(|s| s.format.line_height = Some(15.0 * crate::gameview::LINE_RATIO));
+pub(crate) fn edit_job(ctx: &egui::Context, shown: String, wrap: f32, game_w: f32, pal: &[Color32]) -> egui::text::LayoutJob {
+    use egui::text::{LayoutJob, TextFormat};
+    let font = crate::theme::game_font(ctx, 15.0);
+    let line_h = Some(15.0 * crate::gameview::LINE_RATIO);
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = wrap.min(game_w);
+    // поле активне: коди видно приглушеним кольором, а дія `\fb`/`\fi` (жирний, курсив) уже видна в тексті між кодами;
+    // текст той самий, тож позиції символів, курсор і підкреслення зауважень не зсуваються
+    let (mut bold, mut italic) = (false, false);
+    let mut ink = TEXT;
+    let mut at = 0usize;
+    let put = |job: &mut LayoutJob, s: &str, color: Color32, bold: bool, italic: bool| {
+        if !s.is_empty() {
+            job.append(s, 0.0, TextFormat { font_id: font.clone(), color, line_height: line_h, italics: italic, extra_letter_spacing: if bold { crate::gameview::BOLD_SPACING } else { 0.0 }, ..Default::default() });
+        }
+    };
+    for (a, b) in transly_core::controlcodes::code_spans(&shown) {
+        put(&mut job, &shown[at..a], ink, bold, italic);
+        let code = &shown[a..b];
+        put(&mut job, code, crate::theme::COPY.gamma_multiply(0.6), false, false);
+        let low = code.to_ascii_lowercase();
+        match low.as_str() {
+            "\\fb" => bold = !bold,
+            "\\fi" => italic = !italic,
+            "\\fr" => {
+                bold = false;
+                italic = false;
+                ink = TEXT;
+            }
+            s if s.starts_with("\\c[") => {
+                let n: usize = s[3..s.len() - 1].parse().unwrap_or(0);
+                ink = if n == 0 { TEXT } else { pal.get(n).copied().unwrap_or(TEXT) };
+            }
+            _ => {}
+        }
+        at = b;
+    }
+    put(&mut job, &shown[at..], ink, bold, italic);
+    if job.sections.is_empty() {
+        job.append("", 0.0, TextFormat { font_id: font, color: TEXT, line_height: line_h, ..Default::default() });
+    }
     job
 }
 
@@ -4166,15 +4204,6 @@ impl App {
                 let tr_raw = ui.ctx().memory(|m| m.data.get_temp::<bool>(tr_id)).unwrap_or(false);
                 let nbsp15 = ui.fonts(|f| f.glyph_width(&ip(15.0), '\u{a0}'));
                 let draft_snap = self.draft.clone();
-                let tr_view = if tr_raw || ghost.is_some() { crate::pictures::IconView::none(&draft_snap) } else { self.icon_view(ui.ctx(), &draft_snap, nbsp15) };
-                let game_tr = if tr_raw || ghost.is_some() { None } else { self.game_field_job_for(&ui.ctx().clone(), &draft_snap, 15.0, Some((f, r))) };
-                // опис для вікна підказки: вужчий на відступ і лише два рядки; що не вміщається, позначено червоним зі значком збоку
-                let help = self.st.is_help_row(f, r);
-                let (game_w15, game_lines) = if help { (self.game_text_width_help(15.0), transly_core::wrap::HELP_LINES) } else { (self.game_text_width(15.0), self.game_lines()) };
-                let mut overflow_y: Option<f32> = None;
-                let mut add_codes: Option<String> = None;
-                let (mut ghost_take, mut ghost_all) = (false, false);
-                let mut span_menu_taken = false;
                 // зауваження QA поточного рядка: місця в тексті підкреслюються, решта (без місця) — у картці під полем
                 let row_issues: Vec<transly_core::qa::Issue> = if ghost.is_none() && !draft_snap.trim().is_empty() {
                     match &self.issues_cache {
@@ -4188,6 +4217,18 @@ impl App {
                 } else {
                     Vec::new()
                 };
+                // рядок із зауваженнями, що мають місце в тексті, показується розкладкою редагування: тоді підкреслення стоять точно на своїх символах
+                let spans_on = row_issues.iter().any(|i| i.spans.is_some());
+                let tr_view = if tr_raw || spans_on || ghost.is_some() { crate::pictures::IconView::none(&draft_snap) } else { self.icon_view(ui.ctx(), &draft_snap, nbsp15) };
+                let edit_pal = self.edit_palette(&ui.ctx().clone());
+                let game_tr = if tr_raw || spans_on || ghost.is_some() { None } else { self.game_field_job_for(&ui.ctx().clone(), &draft_snap, 15.0, Some((f, r))) };
+                // опис для вікна підказки: вужчий на відступ і лише два рядки; що не вміщається, позначено червоним зі значком збоку
+                let help = self.st.is_help_row(f, r);
+                let (game_w15, game_lines) = if help { (self.game_text_width_help(15.0), transly_core::wrap::HELP_LINES) } else { (self.game_text_width(15.0), self.game_lines()) };
+                let mut overflow_y: Option<f32> = None;
+                let mut add_codes: Option<String> = None;
+                let (mut ghost_take, mut ghost_all) = (false, false);
+                let mut span_menu_taken = false;
                 let mut underlined: std::collections::HashSet<String> = std::collections::HashSet::new();
                 let mut fix_from_line: Option<String> = None;
                 let mut ignore_from_line: Option<String> = None;
@@ -4207,7 +4248,7 @@ impl App {
                         // під час редагування рядки ламаються по тій самій ширині, що й «як у грі» (і в оригіналі), тож текст не перескакує при наведенні й фокусі
                         {
                             // `edit_job` сам бере шрифти, тож будуємо його поза замком `ui.fonts` (інакше взаємне блокування)
-                            let job = edit_job(ui.ctx(), shown, wrap, game_w15);
+                            let job = edit_job(ui.ctx(), shown, wrap, game_w15, &edit_pal);
                             ui.fonts(|f| f.layout_job(job))
                         }
                     };
@@ -4222,6 +4263,15 @@ impl App {
                     }
                     // підкреслення зауважень QA: лише коли розкладка — це сам текст (без кодів, що ховаються, і без піктограм): інакше місця не збігаються
                     if ghost.is_none() && teo.galley.job.text == self.draft {
+                        // правильно написані коди стають «баблами»: заокруглена підкладка з рамкою; недописаний код лишається звичайним текстом
+                        for (a, b) in transly_core::controlcodes::code_spans(&self.draft) {
+                            let (ca, cb) = (self.draft[..a].chars().count(), self.draft[..b].chars().count());
+                            for rc in crate::underline::span_rects(&teo.galley, teo.galley_pos, ca, cb) {
+                                let rc = rc.expand2(vec2(1.0, -1.0));
+                                ui.painter().rect_filled(rc, CornerRadius::same(5), theme::COPY.gamma_multiply(0.16));
+                                ui.painter().rect_stroke(rc, CornerRadius::same(5), Stroke::new(1.0_f32, theme::COPY.gamma_multiply(0.4)), StrokeKind::Inside);
+                            }
+                        }
                         let mut hovered: Option<(usize, Rect)> = None;
                         for (ii, iss) in row_issues.iter().enumerate() {
                             let Some(spans) = iss.spans.as_ref() else { continue };
@@ -4388,22 +4438,22 @@ impl App {
                     // зауваження без місця в тексті (термін не за глосарієм, рядок задовгий…): тонкі смуги всередині поля; правий клік — «Лишити так» / «Вимкнути правило»
                     for iss in row_issues.iter().filter(|i| i.key != "codes" && !underlined.contains(&i.key)) {
                         let bad = iss.severity == transly_core::qa::Severity::Bad;
-                        let tint = if bad { BAD } else { theme::ADVICE };
                         let (strip, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
-                        ui.painter().rect_filled(strip, CornerRadius::ZERO, theme::over(BG, tint, 0.10));
-                        ui.painter().hline(strip.x_range(), strip.top(), Stroke::new(1.0_f32, tint.gamma_multiply(0.5)));
+                        // тихий рядок без заливки й ліній: значок, сірий текст, праворуч текстове «Виправити» (без кнопки)
                         paint_state(ui, pos2(strip.left() + 22.0, strip.center().y), RowStatus::Untranslated, Some(bad));
-                        let fix_w = iss.fix.as_ref().map_or(0.0, |f| ui.painter().layout_no_wrap(f.label.clone(), ip(12.5), TEXT).size().x + 34.0);
+                        let fix_g = iss.fix.as_ref().map(|f| ui.painter().layout_no_wrap(f.label.clone(), ip(12.5), accent_text()));
+                        let fix_w = fix_g.as_ref().map_or(0.0, |g| g.size().x + 14.0);
                         let shown = fit_font(ui, &iss.message, strip.width() - 44.0 - fix_w - 14.0, ip(12.5));
-                        ui.painter().text(pos2(strip.left() + 38.0, strip.center().y), Align2::LEFT_CENTER, shown, ip(12.5), if bad { Color32::from_rgb(0xff, 0xb3, 0xb8) } else { TEXT });
+                        ui.painter().text(pos2(strip.left() + 38.0, strip.center().y), Align2::LEFT_CENTER, shown, ip(12.5), if bad { Color32::from_rgb(0xff, 0xb3, 0xb8) } else { MUTE });
                         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Зауваження: {}", crate::underline::title_of(iss))));
-                        if let Some(fix) = &iss.fix {
-                            let bl = ui.painter().layout_no_wrap(fix.label.clone(), ip(12.5), TEXT);
-                            let br = Rect::from_min_size(pos2(strip.right() - 14.0 - bl.size().x - 20.0, strip.center().y - 11.0), vec2(bl.size().x + 20.0, 22.0));
+                        if let (Some(fix), Some(g)) = (&iss.fix, fix_g) {
+                            let br = Rect::from_min_size(pos2(strip.right() - 14.0 - g.size().x - 8.0, strip.center().y - 11.0), vec2(g.size().x + 16.0, 22.0));
                             let bresp = ui.interact(br, ui.id().with(("strip-fix", r, iss.key.clone())), Sense::click());
                             bresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Виправити: {}", fix.label)));
-                            ui.painter().rect_filled(br, CornerRadius::same(6), if bresp.hovered() { accent() } else { theme::over(BG, accent(), 0.85) });
-                            ui.painter().galley(pos2(br.center().x - bl.size().x / 2.0, br.center().y - bl.size().y / 2.0), bl, Color32::WHITE);
+                            if bresp.hovered() {
+                                ui.painter().rect_filled(br, CornerRadius::same(6), BTN_HOVER);
+                            }
+                            ui.painter().galley(pos2(br.center().x - g.size().x / 2.0, br.center().y - g.size().y / 2.0), g, accent_text());
                             if bresp.clicked() {
                                 fix_from_line = Some(fix.text.clone());
                             }

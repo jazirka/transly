@@ -12170,7 +12170,7 @@ mod ui_tests {
         let (mut game_job, _) = h.state_mut().game_field_job_for(&ctx, text, 15.0, None).expect("вигляд як у грі");
         game_job.wrap.max_width = field_w.min(game_w);
         // `edit_job` сам бере шрифти, тож будуємо його поза замком шрифтів
-        let plain_job = layout::edit_job(&ctx, text.to_string(), field_w, game_w);
+        let plain_job = layout::edit_job(&ctx, text.to_string(), field_w, game_w, &[]);
         let (gg, pg) = ctx.fonts(|f| (f.layout_job(game_job), f.layout_job(plain_job)));
         assert_eq!(gg.rows.len(), pg.rows.len(), "однакова кількість рядків");
         assert!((gg.size().y - pg.size().y).abs() < 0.5, "однакова висота: {} проти {}", gg.size().y, pg.size().y);
@@ -12727,6 +12727,31 @@ mod ui_tests {
         let mut h = harness(app);
         h.run_steps(6);
         h.render().unwrap().save(dir.join("qa-card.png")).unwrap();
+    }
+
+    /// Коди-бабли, підкреслення й тихі рядки зауважень (`TRANSLY_SHOTS=<тека> cargo test -p transly-app qa_inline_shot -- --ignored`).
+    #[test]
+    #[ignore]
+    fn qa_inline_shot() {
+        let Some(dir) = std::env::var_os("TRANSLY_SHOTS").map(std::path::PathBuf::from) else { return };
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = std::env::temp_dir().join(format!("transly-ui-qainline-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        let list = serde_json::json!([{"code":101,"indent":0,"parameters":["",0,0,2,""]},{"code":401,"indent":0,"parameters":["\\C[2]Very important\\C[0], and a quiet whisper. \\fbBold\\fr"]},{"code":0,"indent":0,"parameters":[]}]);
+        let map = serde_json::json!({"displayName":"Hall","events":[null,{"id":1,"name":"e","x":1,"y":1,"pages":[{"conditions":{},"list":list}]}]});
+        std::fs::write(data.join("Map001.json"), map.to_string()).unwrap();
+        let mut app = App::default();
+        app.st.open_game(&data).unwrap();
+        let r = (0..app.st.row_count(0)).find(|r| app.st.source_of(0, *r).contains("Very important")).unwrap();
+        app.st.edit(0, r, "\\C[2]Дуже важливо\\C[0], і тихий  шепіт м´яса \\fbжирний\\fr \\C[3 ");
+        app.st.row = Some(r);
+        app.focus = true;
+        let mut h = harness(app);
+        h.run_steps(6);
+        h.render().unwrap().save(dir.join("qa-inline.png")).unwrap();
     }
 
     /// Опис предмета в редакторі (основа для мокапа «перенос описів»): `TRANSLY_SHOTS=<тека> cargo test -p transly-app desc_wrap_shot -- --ignored`.

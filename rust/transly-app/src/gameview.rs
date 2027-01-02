@@ -179,6 +179,14 @@ impl App {
     }
 
     /// Вікно повідомлень гри: (ширина, шрифт) у пікселях гри — з налаштувань перенесення рядків проєкту (типово 816 і 28 для RPG Maker MV).
+    /// Кольори `\C[n]` для поля редагування: з `Window.png` гри, а без нього стандартні (0 — білий).
+    pub(crate) fn edit_palette(&mut self, ctx: &egui::Context) -> Vec<Color32> {
+        match self.skin(ctx) {
+            Some(k) => k.colors,
+            None => GAME_COLORS.iter().enumerate().map(|(i, (r, g, b))| if i == 0 { Color32::WHITE } else { Color32::from_rgb(*r, *g, *b) }).collect(),
+        }
+    }
+
     pub(crate) fn game_window(&self) -> (f32, f32) {
         let px = self.st.wrap_settings().px;
         (px.width as f32, px.font as f32)

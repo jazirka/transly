@@ -38,6 +38,11 @@ pub fn set_game_codes(codes: &[crate::gamecodes::GameCode]) {
     }
 }
 
+/// Де в тексті стоять коди (байтові межі), для розфарбування поля редагування.
+pub fn code_spans(text: &str) -> Vec<(usize, usize)> {
+    res().code.find_iter(text).map(|m| (m.start(), m.end())).collect()
+}
+
 pub fn codes_of(text: &str) -> Vec<String> {
     res().code.find_iter(text).map(|m| m.as_str().to_string()).collect()
 }

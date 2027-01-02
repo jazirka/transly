@@ -2,6 +2,7 @@
 //! еталон — «золоті вектори» (`tests/vectors/*.json`), які генерує `npm run vectors` у `app/`.
 
 pub mod controlcodes;
+pub mod gamecodes;
 pub mod declarative;
 pub mod dictlinks;
 pub mod declqa;

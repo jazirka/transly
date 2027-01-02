@@ -378,6 +378,8 @@ pub struct AppState {
     pub rev: u64,
     /// Замок гри, що відкрита в цьому вікні: (файл, коли востаннє оновлено), щоб інше вікно Transly знало, що гру вже відкрито.
     game_lock: Option<(PathBuf, i64)>,
+    /// Власні керівні коди плагінів відкритої гри (розібрано з `js/plugins/*.js`, лише читання).
+    pub game_codes: Vec<transly_core::gamecodes::GameCode>,
     /// Попередження, що ту саму гру відкрито в іншому вікні (показується один раз після відкриття).
     pub lock_warning: Option<String>,
     vis: std::cell::RefCell<Visible>,
@@ -405,7 +407,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         let file = local_file("picked-folders.json").unwrap_or_else(|| std::env::temp_dir().join("transly-picked-folders.json"));
-        AppState { game_lock: None, lock_warning: None, term_batches: Default::default(), words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, gh_restore: GhRestore { with_glossary: true, ..Default::default() }, gh_versions_rx: None, gh_old_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
+        AppState { game_lock: None, game_codes: Vec::new(), lock_warning: None, term_batches: Default::default(), words_cache: Default::default(), hint_scan: Default::default(), recent: recent_games(), pics_files: Default::default(), build_prev: Default::default(), glyphs: None, game_px: None, branch_cache: Default::default(), build_prev_job: Default::default(), data_dir: Default::default(), qa_view_cache: Default::default(), undo_count: 0, db_cache: std::cell::RefCell::new(None), names_cache: std::cell::RefCell::new(None), hero_cache: std::cell::RefCell::new(HeroCache { rev: u64::MAX, ..Default::default() }), lex_res: std::cell::RefCell::new(None), ref_cache: std::cell::RefCell::new(None), usage_cache: Default::default(), links_cache: std::cell::RefCell::new(None), link_index: std::cell::RefCell::new(None), relay: RelayCfg::load(), relay_rx: None, speaker_filter: None, speakers_cache: std::cell::RefCell::new((u64::MAX, 0, false)), tm_cache: std::cell::RefCell::new(None), last_term_change: None, auto_limit: std::cell::RefCell::new(None), group_filter: None, rows_filter: None, inbox: Inbox::load(), row_memo: RowMemo::load(), frame_caches: Default::default(), ghost_budget: std::cell::Cell::new(0), ghost_more: std::cell::Cell::new(false), mine_cache: Default::default(), auto_cache: Default::default(), dismissed: Dismissed::load(), ref_pinned: local_file("ref-pinned.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), ref_hidden: local_file("ref-hidden.txt").and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default(), scene_cache: std::cell::RefCell::new((usize::MAX, None)), scene_pos: Default::default(), copy_opts: CopyOpts::load(), wrap_plan_cache: Default::default(), undo: Default::default(), host: PluginHost::open(plugins_dir()), sync_state: FilesState::default(), sync_rx: None, gh_restore: GhRestore { with_glossary: true, ..Default::default() }, gh_versions_rx: None, gh_old_rx: None, last_note: String::new(), qa_cache: Default::default(), build_job: None, game_proc: None, last_play: None, build_started: None, game_raw: vec![], save_rx: None, save_again: false, save_started: None, snapshot_text: None, dirty: false, filter: Filter::All, search: String::new(), rev: 0, vis: Default::default(), gidx: Default::default(), disp: Default::default(), group_same: true, group_open: Default::default(), group_ver: 0, roots: Roots::default(), picked: Picked::open(file), project: None, views: vec![], dir: None, file: None, row: None, saved_ms: None, session_start: now_ms(), session_edits: 0 }
     }
 }
 
@@ -1507,6 +1509,7 @@ impl AppState {
         }
         // гра могла оновитися: переклади зіставляються з новими рядками за текстом оригіналу (ключі зсуваються)
         self.claim_game_lock(dir);
+        self.scan_game_codes(dir);
         self.last_note = format!("{auto_note}{unreadable}");
         *self.scene_cache.borrow_mut() = (usize::MAX, None);
         *self.branch_cache.borrow_mut() = None;
@@ -6049,6 +6052,25 @@ impl AppState {
         transly_platform::read_game_js(&self.roots, &dir.to_string_lossy(), rel)
     }
 
+    /// Читає плагіни гри й запам'ятовує їхні власні керівні коди; QA відтоді знає й ці коди. Помилки читання не шкодять: лишаються стандартні.
+    fn scan_game_codes(&mut self, dir: &Path) {
+        let mut found: Vec<transly_core::gamecodes::GameCode> = Vec::new();
+        let d = dir.to_string_lossy().to_string();
+        if let Ok(files) = transly_platform::list_game_js(&self.roots, &d) {
+            for rel in files.iter().filter(|f| f.starts_with("plugins/")).take(300) {
+                let Ok(src) = transly_platform::read_game_js(&self.roots, &d, rel) else { continue };
+                let name = rel.trim_start_matches("plugins/");
+                for c in transly_core::gamecodes::scan_plugin(name, &src) {
+                    if !found.iter().any(|x| x.name.eq_ignore_ascii_case(&c.name)) {
+                        found.push(c);
+                    }
+                }
+            }
+        }
+        transly_core::controlcodes::set_game_codes(&found);
+        self.game_codes = found;
+    }
+
     /// Усі збіги тексту в js гри (до 5000) для переглядача коду.
     pub fn game_js_all_hits(&self, needle: &str, case_sensitive: bool) -> Result<transly_platform::JsSearch, String> {
         let dir = self.data_target()?;
@@ -8305,6 +8327,24 @@ menu.quit=Quit game
     }
 
     /// Замок гри: інше вікно з тією самою грою дає попередження; наше власне й прострочений замок — ні.
+    /// Власні коди плагінів гри підхоплюються при відкритті: QA відтоді не вважає їх загубленими чи невідомими.
+    #[test]
+    fn custom_codes_from_game_plugins_are_found_when_the_game_opens() {
+        let base = std::env::temp_dir().join(format!("transly-gamecodes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let data = base.join("MyGame").join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(base.join("MyGame").join("js").join("plugins")).unwrap();
+        std::fs::write(base.join("MyGame").join("js").join("plugins.js"), "var $plugins =\n[\n];\n").unwrap();
+        std::fs::write(data.join("System.json"), r#"{"gameTitle":"G"}"#).unwrap();
+        std::fs::write(data.join("Items.json"), r#"[null,{"id":1,"name":"A","description":"","note":"","price":1}]"#).unwrap();
+        std::fs::write(base.join("MyGame").join("js").join("plugins").join("Fonts.js"), "Window_Base.prototype.convertEscapeCharacters = function(t){ t = t.replace(/\\\\FB/gi, 'x'); return t; };").unwrap();
+        let mut st = AppState::default();
+        st.open_game(&data).unwrap();
+        assert!(st.game_codes.iter().any(|c| c.name == "FB" && c.plugin == "Fonts.js"), "знайдено: {:?}", st.game_codes);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn a_game_open_in_another_window_is_noticed_through_a_lock_file() {
         let base = std::env::temp_dir().join(format!("transly-lock-{}", std::process::id()));

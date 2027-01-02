@@ -4,15 +4,42 @@
 use crate::js;
 use regex::Regex;
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, RwLock};
 
 /// Джерело шаблону одного коду (для побудови інших шаблонів). Окрім `\C[2]`, `\{`… це коди без дужок `\fb` (жирний, перемикач), `\fi` (курсив, перемикач) і `\fr` (скинути шрифт): вони стоять упритул до тексту (`\fbважливо\fb`).
 pub const CODE_SOURCE: &str = r"\\[Ff][BbIiRr]|\\[A-Za-z]+\[[0-9]+\]|\\[{}.|!><^$]|\\\\";
-static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(CODE_SOURCE).unwrap());
-static WIDTH_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"{CODE_SOURCE}|\\G")).unwrap());
+/// Розпізнавання кодів: стандартні плюс власні коди плагінів поточної гри (`set_game_codes`).
+struct CodeRes {
+    code: Regex,
+    width: Regex,
+}
+
+fn build_res(extra: &str) -> CodeRes {
+    let src = if extra.is_empty() { CODE_SOURCE.to_string() } else { format!("{CODE_SOURCE}|{extra}") };
+    CodeRes { code: Regex::new(&src).unwrap(), width: Regex::new(&format!(r"{src}|\\G")).unwrap() }
+}
+
+static RES: LazyLock<RwLock<Arc<CodeRes>>> = LazyLock::new(|| RwLock::new(Arc::new(build_res(""))));
+
+fn res() -> Arc<CodeRes> {
+    RES.read().map(|g| g.clone()).unwrap_or_else(|p| p.into_inner().clone())
+}
+
+/// Додає до розпізнавання коди, знайдені в плагінах відкритої гри (порожній список повертає лише стандартні).
+/// Шаблон складено з розібраного тексту плагінів, тож у разі помилки лишаються стандартні коди.
+pub fn set_game_codes(codes: &[crate::gamecodes::GameCode]) {
+    let pat = crate::gamecodes::pattern_of(codes);
+    let built = if pat.is_empty() { Some(build_res("")) } else { std::panic::catch_unwind(|| build_res(&pat)).ok() };
+    if let Some(b) = built {
+        match RES.write() {
+            Ok(mut g) => *g = Arc::new(b),
+            Err(p) => *p.into_inner() = Arc::new(b),
+        }
+    }
+}
 
 pub fn codes_of(text: &str) -> Vec<String> {
-    CODE.find_iter(text).map(|m| m.as_str().to_string()).collect()
+    res().code.find_iter(text).map(|m| m.as_str().to_string()).collect()
 }
 
 /// Що код займає на екрані: екранований зворотний слеш — один символ, назва валюти `\G` — десь три, решта нічого.
@@ -26,7 +53,7 @@ fn code_width(code: &str) -> &'static str {
 
 /// Текст так, як він займає місце на екрані: коди зникли (`\G` — кілька символів), переноси зникли. Міряти це, а не сирий текст.
 pub fn visible_text(text: &str) -> String {
-    WIDTH_CODE.replace_all(text, |c: &regex::Captures| code_width(&c[0])).replace('\n', "")
+    res().width.replace_all(text, |c: &regex::Captures| code_width(&c[0])).replace('\n', "")
 }
 
 pub fn display_length(text: &str) -> usize {
@@ -56,7 +83,7 @@ fn from16(v: &[u16]) -> String {
     String::from_utf16_lossy(v)
 }
 fn plain(t: &[u16]) -> usize {
-    CODE.replace_all(&from16(t), "").chars().count()
+    res().code.replace_all(&from16(t), "").chars().count()
 }
 fn index_of(hay: &[u16], needle: &[u16]) -> Option<usize> {
     if needle.is_empty() {

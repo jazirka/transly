@@ -19,7 +19,7 @@ export interface QaRules {
   /** Latin words the translator allows to stay in Ukrainian text (lower case). */
   keep: Set<string>;
   /** The apostrophe the project writes: `any` accepts the three right ones and only flags the wrong signs. */
-  apostrophe: 'any' | '’' | 'ʼ' | "'";
+  apostrophe: string;
   /** Everything above as one short text, for the memo of the QA answers. */
   sig: string;
 }

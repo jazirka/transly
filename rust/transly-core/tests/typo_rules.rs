@@ -65,7 +65,9 @@ fn the_choice_is_part_of_the_signature_and_unknown_values_fall_back() {
     let a = qa_of(Some(&json!({ "quotes": "„“" })));
     assert_eq!(a.typo.quotes, "„“");
     assert_ne!(a.sig, qa_of(None).sig);
-    assert_eq!(qa_of(Some(&json!({ "quotes": "??", "ellipsis": 5 }))).typo.quotes, "«»");
+    // лапки вписує перекладач: будь-які один-два знаки, що не літери й не пробіли; інше відкидається
+    assert_eq!(qa_of(Some(&json!({ "quotes": "ab", "ellipsis": 5 }))).typo.quotes, "«»");
+    assert_eq!(qa_of(Some(&json!({ "quotes": "»«" }))).typo.quotes, "»«");
 }
 
 #[test]

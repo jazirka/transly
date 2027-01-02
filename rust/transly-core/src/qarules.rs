@@ -53,8 +53,20 @@ pub struct QaRules {
     pub apostrophe: String,
     /// Вибір типографіки проєкту (лапки, тире, три крапки). Лише в Rust-версії; у вебі цих правил нема.
     pub typo: Typo,
+    /// Власні правила «не можна → краще так» із налаштувань проєкту (конструктор у «Правилах QA»).
+    pub custom: Vec<CustomRule>,
     /// Усе вищезгадане одним коротким текстом, для пам'яті відповідей QA.
     pub sig: String,
+}
+
+/// Правило, яке перекладач склав сам: що не можна писати (кілька варіантів) і на що це замінювати.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CustomRule {
+    pub find: Vec<String>,
+    pub replace: String,
+    /// Шукати лише цілі слова (без урахування регістру); інакше точний збіг знаків.
+    pub whole: bool,
+    pub level: RuleSeverity,
 }
 
 pub struct RuleCtx<'a> {
@@ -791,7 +803,121 @@ pub fn run_rules(source: &str, target: &str, rules: &QaRules, kind: Option<&str>
             repls: spans.1,
         });
     }
+    out.extend(run_custom(target, &rules.custom));
     out
+}
+
+fn word_char(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '\'' | '’' | 'ʼ' | '`')
+}
+
+/// Місця власного правила в тексті: `(початок, кінець, знайдений запис)` у символах, без перетинів, зліва направо.
+fn custom_hits(chars: &[char], masked: &[char], rule: &CustomRule) -> Vec<(usize, usize, String)> {
+    let mut hits: Vec<(usize, usize, String)> = Vec::new();
+    let mut finds: Vec<Vec<char>> = rule.find.iter().filter(|f| !f.is_empty()).map(|f| f.chars().collect()).collect();
+    finds.sort_by_key(|f| std::cmp::Reverse(f.len()));
+    let same = |a: char, b: char| if rule.whole { a.to_lowercase().eq(b.to_lowercase()) } else { a == b };
+    let mut i = 0;
+    'scan: while i < masked.len() {
+        for f in &finds {
+            if i + f.len() <= masked.len() && f.iter().enumerate().all(|(k, fc)| same(masked[i + k], *fc)) {
+                let end = i + f.len();
+                if rule.whole && ((i > 0 && word_char(chars[i - 1]) && word_char(f[0])) || (end < chars.len() && word_char(chars[end]) && word_char(f[f.len() - 1]))) {
+                    continue;
+                }
+                hits.push((i, end, chars[i..end].iter().collect()));
+                i = end;
+                continue 'scan;
+            }
+        }
+        i += 1;
+    }
+    hits
+}
+
+/// Власні правила: по одній примітці на правило, з місцями й виправленням (заміна всіх збігів).
+fn run_custom(target: &str, custom: &[CustomRule]) -> Vec<Issue> {
+    let mut out = Vec::new();
+    if custom.is_empty() {
+        return out;
+    }
+    let chars: Vec<char> = target.chars().collect();
+    let masked: Vec<char> = crate::qacodes::mask_codes(target).chars().collect();
+    for (i, rule) in custom.iter().enumerate() {
+        if rule.level == RuleSeverity::Off {
+            continue;
+        }
+        let hits = custom_hits(&chars, &masked, rule);
+        let Some(first) = hits.first() else { continue };
+        let bad = rule.level == RuleSeverity::Bad;
+        let shown = first.2.clone();
+        let more = if hits.len() > 1 { format!(" (×{})", hits.len()) } else { String::new() };
+        let message = if rule.replace.is_empty() { format!("Не можна: «{shown}»{more}") } else { format!("Замість «{shown}» краще «{}»{more}", rule.replace) };
+        let spans: Vec<(usize, usize)> = hits.iter().map(|h| (h.0, h.1)).collect();
+        let repls: Vec<String> = hits.iter().map(|_| rule.replace.clone()).collect();
+        let fix = (!rule.replace.is_empty()).then(|| {
+            let mut s = String::new();
+            let mut at = 0;
+            for h in &hits {
+                s.extend(&chars[at..h.0]);
+                s.push_str(&rule.replace);
+                at = h.1;
+            }
+            s.extend(&chars[at..]);
+            IssueFix { label: "Виправити".into(), text: s }
+        });
+        out.push(Issue {
+            key: format!("custom-{i}"),
+            severity: if bad { Severity::Bad } else { Severity::Warn },
+            cat: if bad { IssueCat::Error } else { IssueCat::Style },
+            message,
+            detail: Some("Власне правило проєкту («Правила QA → Знаки й слова, яких не можна»).".into()),
+            fix,
+            codes: None,
+            spans: Some(spans),
+            repls: rule.replace.is_empty().then_some(Vec::new()).or(Some(repls)),
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod custom_tests {
+    use super::*;
+
+    fn rule(find: &[&str], replace: &str, whole: bool, level: RuleSeverity) -> CustomRule {
+        CustomRule { find: find.iter().map(|s| s.to_string()).collect(), replace: replace.into(), whole, level }
+    }
+
+    #[test]
+    fn a_custom_rule_finds_every_place_and_fixes_all_of_them() {
+        let r = [rule(&["\"", "„"], "«", false, RuleSeverity::Warn)];
+        let v = run_custom("Він \"сказав\" і „пішов", &r);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].spans.as_ref().unwrap(), &vec![(4, 5), (11, 12), (15, 16)]);
+        assert_eq!(v[0].fix.as_ref().unwrap().text, "Він «сказав« і «пішов");
+    }
+
+    #[test]
+    fn whole_word_rules_ignore_case_and_word_insides() {
+        let r = [rule(&["вельми"], "дуже", true, RuleSeverity::Bad)];
+        assert_eq!(run_custom("Вельми добре", &r)[0].fix.as_ref().unwrap().text, "дуже добре");
+        assert!(run_custom("невельми добре", &r).is_empty(), "частина слова не збігається");
+        assert_eq!(run_custom("Вельми добре", &r)[0].severity, Severity::Bad);
+    }
+
+    #[test]
+    fn control_codes_are_never_matched_and_an_off_rule_is_silent() {
+        let r = [rule(&["C"], "С", false, RuleSeverity::Warn), rule(&["x"], "y", false, RuleSeverity::Off)];
+        assert!(run_custom("\\C[2]текст x", &r).is_empty(), "код \\C[2] не вважається текстом, вимкнене мовчить");
+    }
+
+    #[test]
+    fn a_rule_without_replacement_only_warns() {
+        let r = [rule(&["!!"], "", false, RuleSeverity::Warn)];
+        let v = run_custom("Ну!! добре", &r);
+        assert!(v[0].fix.is_none() && v[0].message.starts_with("Не можна"));
+    }
 }
 
 #[cfg(test)]

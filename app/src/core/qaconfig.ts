@@ -12,10 +12,17 @@ export interface QaSettings {
   /** Latin words that may stay in Ukrainian text. */
   keep?: string[];
   /** The apostrophe of the project: any of the right ones, or the one sign every apostrophe must be. */
-  apostrophe?: 'any' | '’' | 'ʼ' | "'";
+  apostrophe?: string;
 }
 
 export const APOSTROPHES = ['any', '’', 'ʼ', "'"] as const;
+
+/** The apostrophe of the project: one of the standard signs or any one character that is not a letter, digit or space (the translator types it). */
+export function validApostrophe(a: unknown): a is string {
+  if (typeof a !== 'string') return false;
+  if ((APOSTROPHES as readonly string[]).includes(a)) return true;
+  return [...a].length === 1 && /^[^\p{L}\p{N}\s\p{C}]$/u.test(a);
+}
 const LEVELS: readonly RuleSeverity[] = ['off', 'warn', 'bad'];
 
 /** What is worked out from a project's settings is good for one set of rules: when a plugin brings or takes away a rule, it is worked out again. */
@@ -34,7 +41,7 @@ function build(q: QaSettings | undefined): QaRules {
     const t = typeof w === 'string' ? w.trim().toLowerCase() : '';
     if (t && t.length <= 40) keep.add(t);
   }
-  const apostrophe = APOSTROPHES.includes(q?.apostrophe as (typeof APOSTROPHES)[number]) ? (q!.apostrophe as QaRules['apostrophe']) : 'any';
+  const apostrophe = validApostrophe(q?.apostrophe) ? (q!.apostrophe as QaRules['apostrophe']) : 'any';
   const sig = `${QA_RULES.map(r => `${r.id}=${sev[r.id]}`).join(',')}|${[...keep].sort().join(',')}|${apostrophe}|r${qaRulesRevision()}`;
   return { sev, keep, apostrophe, sig };
 }

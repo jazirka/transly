@@ -264,6 +264,8 @@ struct App {
     scene_mode: bool,
     keep_edit: Option<(String, String)>,
     typo_edit: Option<transly_core::qarules::Typo>,
+    /// Власні правила QA, що редагуються на сторінці «Правила QA».
+    custom_edit: Option<Vec<transly_core::qarules::CustomRule>>,
     /// Меню правого кліка на рядках: де показати, у якому файлі й для яких рядків (виділених чи одного).
     row_menu: Option<(egui::Pos2, usize, Vec<usize>)>,
     /// Панель «Копіювати…»: де відкрита, файл і рядки.
@@ -536,7 +538,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, legend_open: false, ul_menu: None, orig_help: false, issues_cache: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, legend_open: false, ul_menu: None, custom_edit: None, orig_help: false, issues_cache: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -791,6 +793,25 @@ fn pop(ui: &egui::Ui, resp: &egui::Response, id: &str, add: impl FnOnce(&mut egu
 }
 
 /// Список над кнопкою, вирівняний за її лівим краєм (капсула «Повтори» в нижній панелі поля).
+/// Поле знака: текст редагується у власному буфері, а значення приймається, коли поле втрачає фокус (чи Enter) і текст допустимий;
+/// недопустимий повертається до збереженого. Повертає нове значення лише в момент прийняття.
+fn sign_field(ui: &mut egui::Ui, id: &str, label: &str, shown: &str, width: f32, hint: &str, ok: impl Fn(&str) -> bool) -> Option<String> {
+    let key = ui.make_persistent_id(("sign-field", id));
+    let mut buf: String = ui.data_mut(|d| d.get_temp::<(String, String)>(key)).filter(|(s, _)| s == shown).map(|(_, b)| b).unwrap_or_else(|| shown.to_string());
+    let resp = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(width).font(egui::FontId::monospace(14.0)).hint_text(RichText::new(hint).color(DIM)));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, label));
+    let mut out = None;
+    if resp.lost_focus() && buf != shown {
+        if ok(buf.trim_matches(|c: char| c == ' ' && hint.is_empty())) {
+            out = Some(buf.clone());
+        } else {
+            buf = shown.to_string();
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(key, (shown.to_string(), buf)));
+    out
+}
+
 fn pop_left_up(ui: &egui::Ui, resp: &egui::Response, id: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
     let pid = ui.make_persistent_id(id);
     if resp.clicked() {
@@ -3189,10 +3210,12 @@ impl App {
         // «Правила QA» розкриваються прямо на сторінці (раніше — кнопка «Налаштувати…» й окреме вікно): дані готуємо до замикання, дії застосовуємо після
         let qa_f = self.st.file.unwrap_or(0);
         let qa_rules = if nav.cur == "qa" { self.st.qa_rules_view(qa_f) } else { Vec::new() };
-        let (mut qa_apo, mut qa_words) = self.keep_edit.take().unwrap_or_else(|| self.st.qa_keep());
+        let (mut qa_apo, qa_words) = self.keep_edit.take().unwrap_or_else(|| self.st.qa_keep());
         let qa_before = (qa_apo.clone(), qa_words.clone());
         let mut qa_typo = self.typo_edit.take().unwrap_or_else(|| self.st.qa_typo());
         let qa_typo_before = qa_typo.clone();
+        let mut qa_custom = self.custom_edit.take().unwrap_or_else(|| self.st.qa_custom());
+        let qa_custom_before = qa_custom.clone();
         let mut qa_set: Option<(String, &'static str)> = None;
         let mut qa_fix: Option<String> = None;
         // «Перенесення рядків» — теж прямо на сторінці: правки йдуть у `wrap_edit`, застосовуємо після замикання
@@ -3543,26 +3566,107 @@ impl App {
                     stshell::check(ui, &mut v.block_errors, "Не надсилати рядок із помилкою QA");
                     stshell::hint(ui, "Довжина тексту не обмежується: застосунок лише радить.");
                     ui.add_space(8.0);
-                    stshell::sub(ui, "Якими знаками пишемо", false, |ui| {
-                        let choice_row = |ui: &mut egui::Ui, name: &str, cur: &mut String, items: &[(&str, &str)]| {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.allocate_ui_with_layout(vec2(86.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                    ui.label(name);
-                                });
-                                for (val, label) in items {
-                                    stshell::chip_val(ui, cur, val.to_string(), label);
+                    stshell::sub(ui, "Знаки й слова, яких не можна", false, |ui| {
+                        use transly_core::qarules::{CustomRule, RuleSeverity};
+                        let level_of = |id: &str| qa_rules.iter().find(|r| r.0 == id).map_or("warn", |r| r.3.as_str()).to_string();
+                        let lv_name = |l: &str| match l { "bad" => "Помилка", "off" => "Вимкнено", _ => "Порада" };
+                        let mut lvl_pick: Option<(String, &'static str)> = None;
+                        let level_combo = |ui: &mut egui::Ui, salt: &str, cur: &str| -> Option<&'static str> {
+                            let mut pick = None;
+                            egui::ComboBox::from_id_salt(salt).width(88.0).selected_text(lv_name(cur)).show_ui(ui, |ui| {
+                                for (lv, label) in [("warn", "Порада"), ("bad", "Помилка"), ("off", "Вимкнено")] {
+                                    if ui.selectable_label(cur == lv, label).clicked() {
+                                        pick = Some(lv);
+                                    }
                                 }
                             });
+                            pick
                         };
-                        choice_row(ui, "Апостроф", &mut qa_apo, &[("any", "будь-який правильний"), ("’", "лише ’"), ("ʼ", "лише ʼ"), ("'", "лише '")]);
-                        choice_row(ui, "Лапки", &mut qa_typo.quotes, &[("«»", "«ялинки»"), ("„“", "„українські“"), ("\"\"", "\"прямі\"")]);
-                        choice_row(ui, "Три крапки", &mut qa_typo.ellipsis, &[("…", "один знак (…)"), ("...", "три крапки (...)")]);
-                        stshell::hint(ui, "Інший знак апострофа, лапок чи трьох крапок одразу ставиться в усіх рядках (можна скасувати). Щоб застосунок ще й радив це в QA, ввімкніть відповідне правило нижче («Лапки», «Три крапки»). Комами й пробілами займається правило «Пробіли біля розділових знаків».");
-                        ui.label(RichText::new("Латинські слова, які дозволено лишати в українському тексті (по слову в рядку):").size(crate::theme::snap(11.0)).color(MUTE));
-                        stshell::textarea(ui, &mut qa_words, 2);
+                        let head = |ui: &mut egui::Ui, t: &str| {
+                            ui.label(RichText::new(t).size(crate::theme::snap(10.5)).color(DIM));
+                        };
+                        let mut del: Option<usize> = None;
+                        egui::Grid::new("qa-signs").num_columns(6).spacing([8.0, 6.0]).show(ui, |ui| {
+                            head(ui, "НЕ МОЖНА");
+                            head(ui, "");
+                            head(ui, "ЗАМІНИТИ НА");
+                            head(ui, "ЦІЛЕ СЛОВО");
+                            head(ui, "РІВЕНЬ");
+                            head(ui, "");
+                            ui.end_row();
+                            // Апостроф: один знак; порожнє поле — будь-який правильний
+                            ui.label(RichText::new("' ´ ` ‘ ʹ між літерами").monospace().color(MUTE));
+                            ui.label(RichText::new("→").color(DIM));
+                            let shown = if qa_apo == "any" { String::new() } else { qa_apo.clone() };
+                            if let Some(t) = sign_field(ui, "sf-apo", "Апостроф: чим замінити", &shown, 210.0, "’ чи ʼ", |t| t.is_empty() || transly_core::qaconfig::valid_apostrophe(t)) {
+                                qa_apo = if t.is_empty() { "any".into() } else { t };
+                            }
+                            ui.label("");
+                            if let Some(lv) = level_combo(ui, "lv-apo", &level_of("uk-apostrophe")) {
+                                lvl_pick = Some(("uk-apostrophe".into(), lv));
+                            }
+                            ui.label("");
+                            ui.end_row();
+                            // Лапки: відкривальна й закривальна окремо
+                            ui.label(RichText::new("\" „ “ ” інші за обрані").monospace().color(MUTE));
+                            ui.label(RichText::new("→").color(DIM));
+                            let cur_q = qa_typo.quotes.clone();
+                            if let Some(t) = sign_field(ui, "sf-q", "Лапки: чим замінити", &cur_q, 210.0, "«»", transly_core::qaconfig::valid_quotes) {
+                                qa_typo.quotes = if t.chars().count() == 1 { format!("{t}{t}") } else { t };
+                            }
+                            ui.label("");
+                            if let Some(lv) = level_combo(ui, "lv-quotes", &level_of("uk-quotes")) {
+                                lvl_pick = Some(("uk-quotes".into(), lv));
+                            }
+                            ui.label("");
+                            ui.end_row();
+                            // Три крапки: «…» або «...»
+                            ui.label(RichText::new(if qa_typo.ellipsis == "..." { "…" } else { "..." }).monospace().color(MUTE));
+                            ui.label(RichText::new("→").color(DIM));
+                            if let Some(t) = sign_field(ui, "sf-ell", "Три крапки: чим замінити", &qa_typo.ellipsis, 210.0, "… або ...", |t| transly_core::qarules::ELLIPSES.contains(&t)) {
+                                qa_typo.ellipsis = t;
+                            }
+                            ui.label("");
+                            if let Some(lv) = level_combo(ui, "lv-ell", &level_of("uk-ellipsis")) {
+                                lvl_pick = Some(("uk-ellipsis".into(), lv));
+                            }
+                            ui.label("");
+                            ui.end_row();
+                            // власні правила
+                            for (i, cr) in qa_custom.iter_mut().enumerate() {
+                                let shown = cr.find.join(", ");
+                                if let Some(t) = sign_field(ui, &format!("cf-{i}"), &format!("Правило {}: що не можна", i + 1), &shown, 190.0, "що не можна (через кому)", |_| true) {
+                                    cr.find = t.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+                                }
+                                ui.label(RichText::new("→").color(DIM));
+                                let rep = cr.replace.clone();
+                                if let Some(t) = sign_field(ui, &format!("cr-{i}"), &format!("Правило {}: чим замінити", i + 1), &rep, 210.0, "чим замінити", |_| true) {
+                                    cr.replace = t;
+                                }
+                                ui.checkbox(&mut cr.whole, "");
+                                let cur = cr.level.as_str();
+                                if let Some(lv) = level_combo(ui, &format!("cl-{i}"), cur) {
+                                    cr.level = RuleSeverity::parse(lv).unwrap_or(RuleSeverity::Warn);
+                                }
+                                if plain_button(ui, "Вилучити").clicked() {
+                                    del = Some(i);
+                                }
+                                ui.end_row();
+                            }
+                        });
+                        if lvl_pick.is_some() {
+                            qa_set = lvl_pick;
+                        }
+                        if let Some(i) = del {
+                            qa_custom.remove(i);
+                        }
+                        if plain_button(ui, "+ Додати правило").clicked() {
+                            qa_custom.push(CustomRule { find: vec!["вельми".into()], replace: "дуже".into(), whole: true, level: RuleSeverity::Warn });
+                        }
+                        stshell::hint(ui, "Знак чи слово зліва підкреслюється в тексті, праворуч його заміна (Alt+Enter виправляє). Цілі слова порівнюються без урахування регістру. Інший знак апострофа чи лапок ставиться в усіх рядках одразу (можна скасувати).");
                     });
                     stshell::sub(ui, "Правила", true, |ui| {
-                        for (id, title, explain, level, rows, fixable) in &qa_rules {
+                        for (id, title, explain, level, rows, fixable) in qa_rules.iter().filter(|r| !matches!(r.0.as_str(), "uk-apostrophe" | "uk-quotes" | "uk-ellipsis")) {
                             egui::Frame::new().fill(PANEL2).corner_radius(CornerRadius::same(R2)).inner_margin(egui::Margin::symmetric(10, 7)).show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal_wrapped(|ui| {
@@ -3863,9 +3967,13 @@ impl App {
                 }
             }
         }
+        if qa_custom != qa_custom_before {
+            self.st.set_qa_custom(&qa_custom);
+        }
         if wr_w != wr_before {
             self.st.set_wrap_settings(&wr_w);
         }
+        self.custom_edit = Some(qa_custom);
         self.wrap_edit = Some((wr_w, wr_sample, wr_face));
         self.keep_edit = Some((qa_apo, qa_words));
         self.typo_edit = Some(qa_typo);
@@ -8171,6 +8279,8 @@ mod ui_tests {
             h.state_mut().act_wrap();
             shot(&mut h, "w1-wrap");
             h.state_mut().settings = None;
+            h.state_mut().st.set_qa_custom(&[transly_core::qarules::CustomRule { find: vec!["вельми".into(), "дуже-дуже".into()], replace: "дуже".into(), whole: true, level: transly_core::qarules::RuleSeverity::Bad }]);
+            h.state_mut().custom_edit = None;
             h.state_mut().act_qa_rules();
             shot(&mut h, "w2-qa-rules");
             h.state_mut().settings = None;
@@ -8838,6 +8948,21 @@ mod ui_tests {
         assert!(!h.state().st.is_system_row(0, 0), "{}", h.state().message);
     }
 
+    /// Вписує знак у поле «Правил QA»: клік, виділити все, текст, Enter (значення приймається, коли поле втрачає фокус).
+    fn type_sign(h: &mut Harness<'static, App>, label: &str, text: &str) {
+        h.get_by_label(label).focus();
+        h.run_steps(2);
+        press(h, egui::Modifiers::COMMAND, egui::Key::A);
+        if text.is_empty() {
+            press(h, egui::Modifiers::NONE, egui::Key::Delete);
+        } else {
+            h.get_by_label(label).type_text(text);
+        }
+        h.run();
+        press(h, egui::Modifiers::NONE, egui::Key::Enter);
+        h.run_steps(3);
+    }
+
     /// Вибір знака апострофа в «Правилах QA» одразу змінює його в усіх рядках однією дією, яку можна скасувати.
     #[test]
     fn choosing_an_apostrophe_changes_it_in_every_row_and_can_be_undone() {
@@ -8849,16 +8974,15 @@ mod ui_tests {
         app.act_qa_rules();
         let mut h = harness(app);
         h.run_steps(3);
-        h.get_by_label("лише ʼ").click();
-        h.run_steps(2);
+        type_sign(&mut h, "Апостроф: чим замінити", "ʼ");
         assert_eq!(h.state().st.target_of(f, 0), "Хоробрий мʼякий герой");
         assert!(h.state().message.starts_with("Апостроф ʼ поставлено в рядках: 1"), "{}", h.state().message);
         h.state_mut().st.undo_last();
         assert_eq!(h.state().st.target_of(f, 0), "Хоробрий м'який герой", "скасування повертає знак");
-        // «будь-який правильний» нічого не міняє
-        h.get_by_label("будь-який правильний").click();
-        h.run_steps(2);
+        // порожнє поле («будь-який правильний») нічого не міняє в рядках
+        type_sign(&mut h, "Апостроф: чим замінити", "");
         assert_eq!(h.state().st.target_of(f, 0), "Хоробрий м'який герой");
+        assert_eq!(h.state().st.qa_keep().0, "any");
     }
 
     /// Вибір пари лапок чи трьох крапок одразу змінює їх в усіх рядках однією дією, правило QA при цьому не вмикається.
@@ -8872,16 +8996,14 @@ mod ui_tests {
         app.act_qa_rules();
         let mut h = harness(app);
         h.run_steps(3);
-        h.get_by_label("„українські“").click();
-        h.run_steps(2);
+        type_sign(&mut h, "Лапки: чим замінити", "„“");
         assert_eq!(h.state().st.target_of(f, 0), "Він сказав „так“ і замовк…");
         assert!(h.state().message.starts_with("Лапки „“ поставлено в рядках: 1"), "{}", h.state().message);
         assert!(h.state().st.project.as_ref().unwrap().settings.get("qa").and_then(|q| q.get("rules")).is_none(), "правило QA не вмикається");
         let r = h.state_mut().st.undo_last();
         assert_eq!(h.state().st.target_of(f, 0), "Він сказав «так» і замовк…", "{r}");
         // три крапки: так само окремою дією
-        h.get_by_label("три крапки (...)").click();
-        h.run_steps(2);
+        type_sign(&mut h, "Три крапки: чим замінити", "...");
         assert_eq!(h.state().st.target_of(f, 0), "Він сказав «так» і замовк...");
         let r = h.state_mut().st.undo_last();
         assert_eq!(h.state().st.target_of(f, 0), "Він сказав «так» і замовк…", "{r}");
@@ -8898,17 +9020,14 @@ mod ui_tests {
         h.run();
         h.run();
         assert_eq!(h.state().st.qa_typo(), transly_core::qarules::Typo::default());
-        h.get_by_label("„українські“").click();
-        h.run();
-        h.get_by_label("три крапки (...)").click();
-        h.run();
+        type_sign(&mut h, "Лапки: чим замінити", "„“");
+        type_sign(&mut h, "Три крапки: чим замінити", "...");
         let t = h.state().st.qa_typo();
         assert_eq!((t.quotes.as_str(), t.ellipsis.as_str()), ("„“", "..."));
         let q = h.state().st.project.as_ref().unwrap().settings.get("qa").cloned().unwrap();
         assert_eq!(q["quotes"], "„“");
         // повернення до типового прибирає ключ з файлу проєкту
-        h.get_by_label("«ялинки»").click();
-        h.run();
+        type_sign(&mut h, "Лапки: чим замінити", "«»");
         let q = h.state().st.project.as_ref().unwrap().settings.get("qa").cloned().unwrap();
         assert!(q.get("quotes").is_none(), "{q}");
     }

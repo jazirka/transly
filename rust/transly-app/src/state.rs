@@ -5659,6 +5659,21 @@ impl AppState {
         (r.apostrophe, transly_core::qaconfig::keep_to_text(&words))
     }
 
+    /// Власні правила «не можна → краще так» проєкту.
+    pub fn qa_custom(&self) -> Vec<transly_core::qarules::CustomRule> {
+        self.project.as_ref().map(|p| transly_core::qaconfig::custom_rules(p.settings.get("qa"))).unwrap_or_default()
+    }
+
+    /// Запам'ятовує власні правила (порожній список прибирає ключ з налаштувань).
+    pub fn set_qa_custom(&mut self, rules: &[transly_core::qarules::CustomRule]) {
+        let Some(p) = self.project.as_mut() else { return };
+        let q = transly_core::qaconfig::with_custom(p.settings.get("qa"), rules);
+        p.settings.insert("qa".into(), q);
+        p.settings_at = Some(now_ms());
+        self.rev += 1;
+        self.dirty = true;
+    }
+
     /// Вибір лапок, тире й трьох крапок проєкту.
     pub fn qa_typo(&self) -> transly_core::qarules::Typo {
         self.project.as_ref().map(|p| transly_core::qaconfig::qa_of(p.settings.get("qa")).typo).unwrap_or_default()
@@ -5691,7 +5706,7 @@ impl AppState {
         } else {
             q.insert("keep".into(), serde_json::json!(list));
         }
-        if apostrophe == "any" || !transly_core::qaconfig::APOSTROPHES.contains(&apostrophe) {
+        if apostrophe == "any" || !transly_core::qaconfig::valid_apostrophe(apostrophe) {
             q.shift_remove("apostrophe");
         } else {
             q.insert("apostrophe".into(), serde_json::json!(apostrophe));

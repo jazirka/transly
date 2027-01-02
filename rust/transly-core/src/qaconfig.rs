@@ -3,12 +3,66 @@
 //! згадано, а невідоме значення ігнорується. Кеш по об'єкту налаштувань (`WeakMap`) не переноситься.
 
 use crate::js;
-use crate::qarules::{all_rules, qa_rules_revision, QaRules, RuleSeverity, Typo, ELLIPSES, QUOTES};
+use crate::qarules::{all_rules, qa_rules_revision, CustomRule, QaRules, RuleSeverity, Typo, ELLIPSES};
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
 pub const APOSTROPHES: [&str; 4] = ["any", "’", "ʼ", "'"];
+
+fn plain_sign(c: char) -> bool {
+    !c.is_alphanumeric() && !c.is_whitespace() && !c.is_control()
+}
+
+/// Апостроф проєкту: `any` або один знак, що не літера й не пробіл (перекладач вписує який завгодно).
+pub fn valid_apostrophe(a: &str) -> bool {
+    APOSTROPHES.contains(&a) || (a.chars().count() == 1 && a.chars().all(plain_sign))
+}
+
+/// Лапки: один знак (однакові з обох боків) чи пара відкривальна-закривальна.
+pub fn valid_quotes(q: &str) -> bool {
+    let n = q.chars().count();
+    (1..=2).contains(&n) && q.chars().all(plain_sign)
+}
+
+/// Власні правила з `qa.custom`: `[{ find: ["…"], replace, whole, level }]`.
+fn custom_of(q: Option<&Value>) -> Vec<CustomRule> {
+    let mut out = Vec::new();
+    let Some(list) = q.and_then(|q| q.get("custom")).and_then(|c| c.as_array()) else { return out };
+    for v in list.iter().take(200) {
+        let find: Vec<String> = match v.get("find") {
+            Some(Value::Array(a)) => a.iter().filter_map(|s| s.as_str()).map(String::from).collect(),
+            Some(Value::String(s)) => s.split(',').map(|p| p.trim().to_string()).collect(),
+            _ => Vec::new(),
+        };
+        let find: Vec<String> = find.into_iter().filter(|f| !f.is_empty() && js::len16(f) <= 80).take(20).collect();
+        if find.is_empty() {
+            continue;
+        }
+        let replace = v.get("replace").and_then(|r| r.as_str()).filter(|r| js::len16(r) <= 80).unwrap_or("").to_string();
+        let whole = v.get("whole").and_then(|w| w.as_bool()).unwrap_or(false);
+        let level = v.get("level").and_then(|l| l.as_str()).and_then(RuleSeverity::parse).unwrap_or(RuleSeverity::Warn);
+        out.push(CustomRule { find, replace, whole, level });
+    }
+    out
+}
+
+/// Власні правила для редагування в інтерфейсі.
+pub fn custom_rules(qa: Option<&Value>) -> Vec<CustomRule> {
+    custom_of(qa)
+}
+
+/// `settings.qa` з цими власними правилами (порожній список прибирає ключ).
+pub fn with_custom(q: Option<&Value>, rules: &[CustomRule]) -> Value {
+    let mut out: Map<String, Value> = q.and_then(|q| q.as_object()).cloned().unwrap_or_default();
+    if rules.is_empty() {
+        out.shift_remove("custom");
+    } else {
+        let arr: Vec<Value> = rules.iter().map(|r| json!({ "find": r.find, "replace": r.replace, "whole": r.whole, "level": r.level.as_str() })).collect();
+        out.insert("custom".into(), Value::Array(arr));
+    }
+    Value::Object(out)
+}
 
 fn build(q: Option<&Value>) -> QaRules {
     let mut sev: IndexMap<String, RuleSeverity> = IndexMap::new();
@@ -25,22 +79,25 @@ fn build(q: Option<&Value>) -> QaRules {
             }
         }
     }
-    let apostrophe = q.and_then(|q| q.get("apostrophe")).and_then(|a| a.as_str()).filter(|a| APOSTROPHES.contains(a)).unwrap_or("any").to_string();
-    let pick = |key: &str, list: &[&str], def: &str| -> String { q.and_then(|q| q.get(key)).and_then(|a| a.as_str()).filter(|a| list.contains(a)).unwrap_or(def).to_string() };
+    let apostrophe = q.and_then(|q| q.get("apostrophe")).and_then(|a| a.as_str()).filter(|a| valid_apostrophe(a)).unwrap_or("any").to_string();
     let d = Typo::default();
-    let typo = Typo { quotes: pick("quotes", &QUOTES, &d.quotes), ellipsis: pick("ellipsis", &ELLIPSES, &d.ellipsis) };
+    let quotes = q.and_then(|q| q.get("quotes")).and_then(|a| a.as_str()).filter(|a| valid_quotes(a)).unwrap_or(&d.quotes).to_string();
+    let ellipsis = q.and_then(|q| q.get("ellipsis")).and_then(|a| a.as_str()).filter(|a| ELLIPSES.contains(a)).unwrap_or(&d.ellipsis).to_string();
+    let typo = Typo { quotes, ellipsis };
+    let custom = custom_of(q);
     let mut sorted: Vec<&String> = keep.iter().collect();
     sorted.sort_by(|a, b| js::cmp(a, b));
     // правила типографіки в підпис входять, лише коли їх вимкнено не всі чи вибір не типовий: підпис старих проєктів лишається тим самим
     let extra = all_rules().skip(crate::qarules::QA_RULES.len()).filter(|r| sev[r.id] != r.def).map(|r| format!("{}={}", r.id, sev[r.id].as_str())).collect::<Vec<_>>();
     let tail = if extra.is_empty() && typo == d { String::new() } else { format!("|t{},{}{}", extra.join(","), typo.quotes, typo.ellipsis) };
+    let tail = if custom.is_empty() { tail } else { format!("{tail}|c{}", custom.iter().map(|c| format!("{}>{}>{}>{}", c.find.join("/"), c.replace, c.whole, c.level.as_str())).collect::<Vec<_>>().join(";")) };
     let sig = format!(
         "{}|{}|{apostrophe}|r{}{tail}",
         crate::qarules::QA_RULES.iter().map(|r| format!("{}={}", r.id, sev[r.id].as_str())).collect::<Vec<_>>().join(","),
         sorted.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(","),
         qa_rules_revision()
     );
-    QaRules { sev, keep, apostrophe, typo, sig }
+    QaRules { sev, keep, apostrophe, typo, custom, sig }
 }
 
 /// Правила QA проєкту, кожне поле перевірене й добране. `qa` — значення `settings.qa`, якщо воно є.

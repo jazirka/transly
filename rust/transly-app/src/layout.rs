@@ -378,35 +378,6 @@ pub(crate) fn trust_chip(ui: &egui::Ui, right_mid: egui::Pos2, trust: i64, stron
     r
 }
 
-/// Ширина частини «⧉ N ▾» у зʼєднаному блоці повторів нижньої панелі.
-fn repeats_part_w(ui: &egui::Ui, n: usize) -> f32 {
-    ui.painter().layout_no_wrap(n.to_string(), ipw(13.0, 600), TEXT).size().x + 10.0 + 14.0 + 7.0 + 7.0 + 8.0 + 10.0
-}
-
-/// Ширина зірочки у зʼєднаному блоці.
-const STAR_W: f32 = 34.0;
-
-/// Зірочка «головний рядок повторів» — ліва частина зʼєднаного блоку (заповнена кольору теми, коли рядок головний; контурна — коли ні).
-/// Повертає, чи клікнули.
-pub(crate) fn repeats_star(ui: &mut egui::Ui, r: Rect, is_main: bool, id: egui::Id) -> bool {
-    let resp = ui.interact(r, id, Sense::click());
-    let label = if is_main { "Зняти головного" } else { "Зробити головним" };
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
-    if resp.hovered() {
-        ui.painter().rect_filled(r.shrink(1.0), CornerRadius { nw: R2 - 1, sw: R2 - 1, ne: 0, se: 0 }, BTN_HOVER);
-    }
-    let c = r.center();
-    let pts: Vec<egui::Pos2> = (0..10).map(|i| {
-        let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
-        let rad = if i % 2 == 0 { 7.0 } else { 3.0 };
-        c + vec2(rad * a.cos(), rad * a.sin() + 0.5)
-    }).collect();
-    let ink = if is_main { accent_text() } else if resp.hovered() { TEXT } else { MUTE };
-    ui.painter().add(egui::Shape::convex_polygon(pts, if is_main { ink } else { Color32::TRANSPARENT }, Stroke::new(1.3_f32, ink)));
-    let tip = if is_main { "Головний рядок повторів: його переклад беруть за зразок. Клік: зняти" } else { "Зробити головним: його переклад беруть за зразок для повторів" };
-    resp.on_hover_text(tip).clicked()
-}
-
 /// Ширина малої позначки повторів «×N ▾» (та сама, що малює `group_mini`).
 pub(crate) fn group_chip_w(ui: &egui::Ui, g: &state::SameGroup) -> f32 {
     ui.painter().layout_no_wrap(format!("×{}", g.n), ipw(11.0, 600), accent_text()).size().x + 3.0 + 7.0
@@ -2049,30 +2020,13 @@ impl App {
     }
 
     /// Капсула «Повтори» (значок, число, ★ для головного, шеврон) у точці `at` (середина лівого краю) з меню дій; тепла, коли є що поширити.
-    /// Повертає вибране в меню: (поширити, зміна головного, показати в таблиці).
-    pub(crate) fn repeats_group(&mut self, ui: &mut egui::Ui, info: &state::CopiesInfo, at: egui::Pos2, tag: &str) -> (Option<bool>, Option<u8>, bool) {
+    /// Меню повторів (відкривається стрілкою поруч із кнопкою надсилання): хто головний, скільки порожніх/старіших/змінених,
+    /// показати в таблиці, зробити головним, поширити, відв'язати. Повертає вибране: (поширити, зміна головного, показати в таблиці).
+    pub(crate) fn repeats_menu(&mut self, ui: &mut egui::Ui, info: &state::CopiesInfo, anchor: &egui::Response, tag: &str) -> (Option<bool>, Option<u8>, bool) {
         let (mut fill, mut act, mut show) = (None::<bool>, None::<u8>, false);
                     let n = info.others + 1;
                     let todo = info.fills + info.updates;
-                    // зʼєднаний блок «★ │ ⧉ 6 ▾»: одна рамка, висота 32, як решта кнопок нижньої панелі
-                    let cap_w = repeats_part_w(ui, n);
-                    let sr = Rect::from_min_size(pos2(at.x, at.y - 16.0), vec2(STAR_W, 32.0));
-                    let cr = Rect::from_min_size(pos2(sr.right(), at.y - 16.0), vec2(cap_w, 32.0));
-                    if repeats_star(ui, sr, info.is_main, ui.id().with((tag, "rep-star"))) {
-                        act = Some(if info.is_main { 1 } else { 0 });
-                    }
-                    let cresp = ui.interact(cr, ui.id().with((tag, "rep-chip")), Sense::click());
-                    cresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Повтори: меню"));
-                    if cresp.hovered() {
-                        ui.painter().rect_filled(cr.shrink(1.0), CornerRadius { nw: 0, sw: 0, ne: R2 - 1, se: R2 - 1 }, BTN_HOVER);
-                    }
-                    let tg = ui.painter().layout_no_wrap(n.to_string(), ipw(13.0, 600), TEXT);
-                    paint_copy_icon(ui, pos2(cr.left() + 10.0 + 7.0, cr.center().y), !info.unlinked);
-                    ui.painter().galley(pos2(cr.left() + 10.0 + 14.0 + 7.0, cr.center().y - tg.size().y / 2.0), tg.clone(), TEXT);
-                    icons::paint_rot(ui, Rect::from_center_size(pos2(cr.right() - 10.0 - 4.0, cr.center().y), vec2(8.0, 8.0)), "chev", if cresp.hovered() { TEXT } else { MUTE }, std::f32::consts::PI);
-                    ui.painter().rect_stroke(Rect::from_min_max(sr.left_top(), cr.right_bottom()), CornerRadius::same(R2), Stroke::new(1.0_f32, LINE), StrokeKind::Inside);
-                    ui.painter().vline(sr.right(), sr.y_range(), Stroke::new(1.0_f32, LINE));
-                    let cresp = cresp.on_hover_text("Повтори: рядки з таким самим оригіналом. Клік: дії");
+                    let cresp = anchor.clone();
                     pop_left_up(ui, &cresp, &format!("{tag}-rep-menu"), 300.0, |ui| {
                         ui.label(RichText::new(format!("Повтори · {} з цим оригіналом", transly_core::plural::plural(n as i64, ["рядок", "рядки", "рядків"]))).size(crate::theme::snap(12.5)).strong().color(TEXT));
                         let who = if info.is_main {
@@ -2099,6 +2053,9 @@ impl App {
                         menu_sep(ui);
                         if mi(ui, "Показати в таблиці", true).clicked() {
                             show = true;
+                        }
+                        if mi(ui, if info.is_main { "Зняти головного" } else { "Зробити головним" }, true).clicked() {
+                            act = Some(if info.is_main { 1 } else { 0 });
                         }
                         if mi(ui, format!("Поширити на {todo}"), todo > 0).clicked() {
                             fill = Some(false);
@@ -4476,42 +4433,54 @@ impl App {
                         if tresp.on_hover_text("Очистити переклад").clicked() {
                             self.draft.clear();
                         }
-                        if let Some(info) = &rep {
-                            let (a, b, c) = self.repeats_group(ui, info, pos2(tr.right() + 6.0, bar.center().y), "rep");
-                            rep_fill = rep_fill.or(a);
-                            rep_act = rep_act.or(b);
-                            rep_show |= c;
-                        }
                     }
                     // лічильник стовпчиком у рамці 40×35 (`#cnt2`): довжина перекладу (13, колір стану), риска 20×1, оригінал (12)
                     let (n, o) = (self.draft.chars().count(), src.chars().count());
                     let warn = o > 0 && n as f32 > o as f32 * 1.25;
                     let (ink, _) = if warn { (WARN, true) } else if n > 0 { (OK, false) } else { (DIM, false) };
                     let cy = bar.center().y + 0.5; // верхня межа панелі займає 1 px
-                    // кнопка надсилання 32 заввишки; коли повторам є що отримати, на ній «➤ +5» (її кольором)
+                    // кнопка надсилання 32 заввишки; коли в рядка є повтори, вона розділена: ліворуч надіслати, праворуч стрілка меню повторів
+                    let split = rep.is_some() && ghost.is_none();
                     let spread = rep.as_ref().map(|i| i.fills + i.updates).filter(|n| *n > 0 && ghost.is_none() && self.st.link_mode() != transly_core::links::LinkMode::Off);
-                    let sg = spread.map(|n| ui.painter().layout_no_wrap(format!("+{n}"), ipw(13.0, 700), Color32::WHITE));
-                    let sw = match &sg { Some(g) => 12.0 + 16.0 + 8.0 + g.size().x + 12.0, None => 40.0 };
-                    let sr = Rect::from_min_size(pos2(bar.right() - CORNER_GAP - sw, cy - 16.0), vec2(sw, 32.0));
+                    let (main_w, chev_w) = (40.0_f32, if split { 26.0_f32 } else { 0.0 });
+                    let sw = main_w + chev_w;
+                    let sr = Rect::from_min_size(pos2(bar.right() - CORNER_GAP - sw, bar.center().y + 0.5 - 16.0), vec2(sw, 32.0));
+                    let mr = Rect::from_min_size(sr.min, vec2(main_w, 32.0));
+                    let cr = Rect::from_min_size(pos2(mr.right(), sr.top()), vec2(chev_w, 32.0));
                     // лічильник звичайним текстом «5 / 6» (без рамки): довжина перекладу кольору стану, довжина оригіналу сірим
                     let g1 = ui.painter().layout_no_wrap(n.to_string(), mp(13.0), ink);
                     let g2 = ui.painter().layout_no_wrap(format!(" / {o}"), mp(13.0), MUTE);
                     let cx = sr.left() - 10.0 - g1.size().x - g2.size().x;
                     ui.painter().galley(pos2(cx, cy - g1.size().y / 2.0), g1.clone(), ink);
                     ui.painter().galley(pos2(cx + g1.size().x, cy - g2.size().y / 2.0), g2, MUTE);
-                    let sresp = ui.interact(sr, ui.id().with("send"), Sense::click());
+                    let sresp = ui.interact(mr, ui.id().with("send"), Sense::click());
+                    let cresp = split.then(|| ui.interact(cr, ui.id().with("send-rep"), Sense::click()));
                     let lit = self.lit(Pane::Centre);
-                    ui.painter().rect_filled(sr, CornerRadius::same(CORNER_R), if lit { if sresp.hovered() { accent_hover() } else { accent_solid() } } else if sresp.hovered() { over_color(PANEL, Color32::WHITE, 0.22) } else { over_color(PANEL, Color32::WHITE, 0.15) });
+                    let tone = |hov: bool| if lit { if hov { accent_hover() } else { accent_solid() } } else if hov { over_color(PANEL, Color32::WHITE, 0.22) } else { over_color(PANEL, Color32::WHITE, 0.15) };
+                    let (lr, rr) = (CornerRadius { nw: CORNER_R, sw: CORNER_R, ne: 0, se: 0 }, CornerRadius { nw: 0, sw: 0, ne: CORNER_R, se: CORNER_R });
+                    if split {
+                        ui.painter().rect_filled(mr, lr, tone(sresp.hovered()));
+                        ui.painter().rect_filled(cr, rr, tone(cresp.as_ref().is_some_and(|c| c.hovered())));
+                        ui.painter().vline(cr.left(), cr.y_range().shrink(6.0), Stroke::new(1.0_f32, if lit { Color32::WHITE.gamma_multiply(0.35) } else { LINE }));
+                    } else {
+                        ui.painter().rect_filled(sr, CornerRadius::same(CORNER_R), tone(sresp.hovered()));
+                    }
                     if !lit {
                         ui.painter().rect_stroke(sr, CornerRadius::same(CORNER_R), Stroke::new(1.0_f32, SEL_RING_GRAY), StrokeKind::Inside);
                     }
-                    let icon_c = if sg.is_some() { pos2(sr.left() + 12.0 + 8.0, sr.center().y) } else { sr.center() };
-                    icons::paint(ui, Rect::from_center_size(icon_c, vec2(16.0, 16.0)), "send", if lit { Color32::WHITE } else { TEXT });
-                    if let Some(g) = &sg {
-                        ui.painter().galley(pos2(sr.left() + 12.0 + 16.0 + 8.0, sr.center().y - g.size().y / 2.0), g.clone(), if lit { Color32::WHITE } else { TEXT });
-                    }
+                    icons::paint(ui, Rect::from_center_size(mr.center(), vec2(16.0, 16.0)), "send", if lit { Color32::WHITE } else { TEXT });
                     sresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Надіслати на вичитку"));
-                    if sresp.on_hover_text(if rep.as_ref().is_some_and(|i| i.fills + i.updates > 0) && self.st.link_mode() != transly_core::links::LinkMode::Off { "Надіслати на вичитку й поширити переклад на повтори (Ctrl+Enter)" } else { "Надіслати на вичитку (Ctrl+Enter)" }).clicked() {
+                    let sent = sresp.on_hover_text(if rep.as_ref().is_some_and(|i| i.fills + i.updates > 0) && self.st.link_mode() != transly_core::links::LinkMode::Off { "Надіслати на вичитку й поширити переклад на повтори (Ctrl+Enter)" } else { "Надіслати на вичитку (Ctrl+Enter)" }).clicked();
+                    if let (Some(cresp), Some(info)) = (cresp, &rep) {
+                        icons::paint_rot(ui, Rect::from_center_size(cr.center(), vec2(8.0, 8.0)), "chev", if lit { Color32::WHITE } else { TEXT }, std::f32::consts::PI);
+                        cresp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Повтори: меню"));
+                        let cresp = cresp.on_hover_text(match spread { Some(n) => format!("Повтори: ще {n} рядків можна оновити цим перекладом. Клік: дії"), None => "Повтори: рядки з таким самим оригіналом. Клік: дії".to_string() });
+                        let (a, b, c) = self.repeats_menu(ui, info, &cresp, "rep");
+                        rep_fill = rep_fill.or(a);
+                        rep_act = rep_act.or(b);
+                        rep_show |= c;
+                    }
+                    if sent {
                         self.message = match self.st.submit_and_spread(f, r, &self.draft) {
                             Ok(0) => "Надіслано".into(),
                             Ok(n) => format!("Надіслано · повтори оновлено: {n}"),

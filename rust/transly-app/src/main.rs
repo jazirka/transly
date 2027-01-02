@@ -7483,6 +7483,13 @@ mod ui_tests {
         for i in 0..4 {
             frame(&mut h, &format!("Troops кадр {}", i + 2));
         }
+        // довгий переклад із зауваженнями QA (подвійні пробіли) в полі: підкреслення й різниця не мають гальмувати кадр
+        h.state_mut().st.edit(troops_i, 0, &"слово  інше, ".repeat(115));
+        h.state_mut().draft = "слово  інше, ".repeat(115);
+        h.state_mut().draft_for = Some((troops_i, 0));
+        for i in 0..4 {
+            frame(&mut h, &format!("довгий переклад із QA, кадр {}", i + 1));
+        }
         // вихід: збереження змін і знищення стану не мають зависати
         h.state_mut().st.edit(troops_i, 0, "Зміна перед виходом");
         let t = std::time::Instant::now();

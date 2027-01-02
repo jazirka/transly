@@ -461,6 +461,37 @@ pub fn scroll_style(_var: u8) -> egui::style::ScrollStyle {
 pub const THUMB_W: f32 = 8.0;
 pub const THUMB_GAP: f32 = 2.0;
 
+/// Закруглений прямокутник із горизонтальним градієнтом від `left` до `right` (шапки підказок: колір стану зліва згасає вправо).
+pub fn paint_gradient_pill(p: &eframe::egui::Painter, r: eframe::egui::Rect, radius: eframe::egui::CornerRadius, left: Color32, right: Color32) {
+    use eframe::egui::epaint::{Mesh, Vertex, WHITE_UV};
+    use eframe::egui::{pos2, Pos2, Shape};
+    let rad = radius.nw as f32;
+    // контур із дугами в кутах
+    let mut pts: Vec<Pos2> = Vec::new();
+    let corners = [(r.right() - rad, r.top() + rad, -std::f32::consts::FRAC_PI_2), (r.right() - rad, r.bottom() - rad, 0.0), (r.left() + rad, r.bottom() - rad, std::f32::consts::FRAC_PI_2), (r.left() + rad, r.top() + rad, std::f32::consts::PI)];
+    for (cx, cy, a0) in corners {
+        for k in 0..=6 {
+            let a = a0 + std::f32::consts::FRAC_PI_2 * k as f32 / 6.0;
+            pts.push(pos2(cx + rad * a.cos(), cy + rad * a.sin()));
+        }
+    }
+    let mix = |t: f32| {
+        let f = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+        Color32::from_rgba_premultiplied(f(left.r(), right.r()), f(left.g(), right.g()), f(left.b(), right.b()), 255)
+    };
+    let mut mesh = Mesh::default();
+    let center = r.center();
+    mesh.vertices.push(Vertex { pos: center, uv: WHITE_UV, color: mix(0.5) });
+    for q in &pts {
+        mesh.vertices.push(Vertex { pos: *q, uv: WHITE_UV, color: mix(((q.x - r.left()) / r.width()).clamp(0.0, 1.0)) });
+    }
+    let n = pts.len() as u32;
+    for i in 0..n {
+        mesh.indices.extend([0, 1 + i, 1 + (i + 1) % n]);
+    }
+    p.add(Shape::mesh(mesh));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

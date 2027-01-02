@@ -360,6 +360,8 @@ struct App {
     legend_open: bool,
     /// Меню правого кліка по підкресленню зауваження: (рядок, правило, де відкрито).
     ul_menu: Option<(usize, String, egui::Pos2)>,
+    /// Зауваження QA поля перекладу: кеш за (файл, рядок, ревізія проєкту, текст), щоб не рахувати правила й різниці кожного кадру.
+    issues_cache: Option<(usize, usize, u64, String, Vec<transly_core::qa::Issue>)>,
     /// Останні запити єдиного пошуку (у пам'яті, до закриття застосунку).
     search_history: Vec<String>,
     /// Відмічені прапорцями рядки таблиці: (файл, рядки).
@@ -529,7 +531,7 @@ const GAME_COLORS: [(u8, u8, u8); 32] = [
 
 impl Default for App {
     fn default() -> Self {
-        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, legend_open: false, ul_menu: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
+        App { st: AppState::default(), last_save: std::time::Instant::now(), draft: String::new(), draft_for: None, message: String::new(), gl_query: String::new(), gl_show: 0, gl_form: None, gl_del: None, gl_mem_asked: false, rows_scroll_to: None, game_font_for: None, font_choice: None, skin_cache: None, rows_anim_req: false, rows_grip: false, rows_anim: None, rows_off: 0.0, drag_sel: None, sel_last: None, grid_scroll: None, grid_seen: (usize::MAX, None), keys_win: false, rail: 0, run_cfg: 1, tree_closed: Default::default(), scene_mode: false, keep_edit: None, typo_edit: None, row_menu: None, copy_win: None, thread_drag: None, files_sel: Default::default(), files_anchor: None, files_all: false, src_sel: None, tr_sel: None, term_menu: None, row_menu_term: None, term_pop: None, term_card: None, locate: None, who_w_cache: (usize::MAX, 0, 100.0), dr: None, dr_loaded: String::new(), dr_prev: String::new(), dr_touch: None, cont_buf: None, dr_edit: false, page_rows: 10, win_geom: (None, false), activity_win: false, tsync_win: None, wrap_edit: None, br_win: None, merge_win: None, rename_win: None, groups_win: None, ref_win: None, spk_win: None, import_win: None, build_win: None, app_set: None, nav_proj: stshell::StNav::new("look"), nav_app: stshell::StNav::new("general"), reset_arm: None, esc_at: None, imp_terms: String::new(), imp_tm: String::new(), hints_open: false, hint_min: 90, links_win: None, chrome_own: winchrome::own_chrome_chosen(), settings: None, focus: false, was_edit: 0, pic_tex: Default::default(), pic_full: None, plug_win: None, lang_cands: None, upd: UpdUi::default(), update_install_now: false, relay_draft: None, mine_win: false, auto_added: Vec::new(), guard_off: Default::default(), toasts: Vec::new(), toast_hover: false, toast_seen: (String::new(), 0), search_win: None, code_win: None, legend_open: false, ul_menu: None, issues_cache: None, search_history: Vec::new(), checked: (0, Default::default()), scene_draft: None, cell_edit: None, cell_focus: false, right_secs: [[false; 4]; 2], pic_sel: 0, lex_open: false, lex_sel: None, lex_q: String::new(), lex_edit: String::new(), lex_hidden: Default::default(), gl_only: None, lex_tab: 0, lex_form_dlg: false, lex_preview: None, lex_new: (String::new(), String::new()), lex_del: false, lex_override: None, pic_sel_row: (usize::MAX, usize::MAX), left_both: false, menu_row: false, menu_row_seen: false, grid_h: Vec::new(), grid_h_key: (usize::MAX, 0, false), grid_pre: Vec::new(), left_split: 0.4, win_q: Default::default(), win_search: [false; 3], win_focus: None, pic_view: None, comment: String::new(), pane: Pane::Centre, left_open: true, panel_w: (306.0, 396.0), squeeze_right: false, show_keys: false, compact_rows: true, rows_zebra: true, show_counts: false, squeeze_left: false, right_force: false, kb_nav: false, last_focus: None, reply_to: None, reply_text: String::new(), del_confirm: None, cm_editing: None, cm_edit_text: String::new(), hist_cmp: Default::default(), hist_for: None, closed_open: false, token: String::new(), token_stored: String::new() }
     }
 }
 
@@ -2181,7 +2183,7 @@ impl App {
                 widths[*k] *= bar_w / total_w;
             }
         }
-        let mut hover_info: Option<(Color32, String, String, String)> = None;
+        let mut hover_info: Option<(Color32, String, String, String, Rect)> = None;
         let low = Rect::from_min_size(pos2(rect.left() + 8.0, cy + 1.0), vec2(bar_w, 5.0));
         ui.painter().rect_filled(low, CornerRadius::same(3), TRACK);
         let mut x = low.left();
@@ -2199,25 +2201,32 @@ impl App {
             let share_txt = if share < 1.0 { "менше 1%".to_string() } else { format!("{}%", share.round() as i64) };
             // підказка без окремого вікна: один рядок ліворуч від смужки («● Надіслано 4 148 · 4%»)
             if sresp.hovered() {
-                hover_info = Some((*col, name.to_string(), fmt_n(*n), share_txt.clone()));
+                hover_info = Some((*col, name.to_string(), fmt_n(*n), share_txt.clone(), seg));
             }
             if sresp.clicked() {
                 clicked = Some(*filter);
             }
             x += widths[k];
         }
-        if let Some((col, name, count, share)) = &hover_info {
-            let parts = [(name.clone(), ipw(13.0, 500), TEXT), (count.clone(), mp(12.5), TEXT), (format!("· {share}"), mp(12.5), MUTE)];
-            let gs: Vec<_> = parts.iter().map(|(t, f, c)| ui.painter().layout_no_wrap(t.clone(), f.clone(), *c)).collect();
-            let total: f32 = 10.0 + 7.0 + gs.iter().map(|g| g.size().x).sum::<f32>() + 7.0 * 2.0;
-            let mut x = rect.left() - 12.0 - total;
-            ui.painter().circle_filled(pos2(x + 5.0, cy), 5.0, *col);
-            x += 10.0 + 7.0;
-            for (g, (_, _, c)) in gs.into_iter().zip(&parts) {
-                let w = g.size().x;
-                ui.painter().galley(pos2(x, cy - g.size().y / 2.0), g, *c);
-                x += w + 7.0;
-            }
+        if let Some((col, name, count, share, seg)) = hover_info.clone() {
+            // одна пілюля під відрізком із градієнтом кольору відрізка (зліва яскравіше, праворуч згасає в колір панелі)
+            egui::Area::new(egui::Id::new("progress-pill")).order(egui::Order::Tooltip).fixed_pos(pos2((seg.left() - 6.0).max(6.0), rect.bottom() + 6.0)).interactable(false).show(ui.ctx(), |ui| {
+                let parts = [(name.clone(), ipw(12.5, 500), TEXT), (count.clone(), mp(12.0), TEXT), (format!("· {share}"), mp(12.0), MUTE)];
+                let gs: Vec<_> = parts.iter().map(|(t, f, c)| ui.painter().layout_no_wrap(t.clone(), f.clone(), *c)).collect();
+                let w = 12.0 + 10.0 + 8.0 + gs.iter().map(|g| g.size().x).sum::<f32>() + 7.0 * 2.0 + 14.0;
+                let (r, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
+                let panel = Color32::from_rgb(0x25, 0x27, 0x2a);
+                theme::paint_gradient_pill(ui.painter(), r, CornerRadius::same(8), theme::over(panel, col, 0.38), panel);
+                ui.painter().rect_stroke(r, CornerRadius::same(8), Stroke::new(1.0_f32, Color32::from_rgb(0x42, 0x45, 0x4b)), StrokeKind::Inside);
+                let mut x = r.left() + 12.0;
+                ui.painter().circle_filled(pos2(x + 5.0, r.center().y), 5.0, col);
+                x += 10.0 + 8.0;
+                for (g, (_, _, c)) in gs.into_iter().zip(&parts) {
+                    let gw = g.size().x;
+                    ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, *c);
+                    x += gw + 7.0;
+                }
+            });
         }
         ui.painter().galley(pos2(top.right() + 9.0, cy - lead.size().y / 2.0), lead, TEXT);
         // верхня лінія й відсоток: загальне зведення

@@ -4225,7 +4225,18 @@ impl App {
                 let (mut ghost_take, mut ghost_all) = (false, false);
                 let mut span_menu_taken = false;
                 // зауваження QA поточного рядка: місця в тексті підкреслюються, решта (без місця) — у картці під полем
-                let row_issues: Vec<transly_core::qa::Issue> = if ghost.is_none() && !draft_snap.trim().is_empty() { self.st.issues(f, r, &draft_snap) } else { Vec::new() };
+                let row_issues: Vec<transly_core::qa::Issue> = if ghost.is_none() && !draft_snap.trim().is_empty() {
+                    match &self.issues_cache {
+                        Some((cf, cr, rev, text, v)) if (*cf, *cr, *rev) == (f, r, self.st.rev) && *text == draft_snap => v.clone(),
+                        _ => {
+                            let v = self.st.issues(f, r, &draft_snap);
+                            self.issues_cache = Some((f, r, self.st.rev, draft_snap.clone(), v.clone()));
+                            v
+                        }
+                    }
+                } else {
+                    Vec::new()
+                };
                 let mut underlined: std::collections::HashSet<String> = std::collections::HashSet::new();
                 let mut fix_from_line: Option<String> = None;
                 let mut ignore_from_line: Option<String> = None;

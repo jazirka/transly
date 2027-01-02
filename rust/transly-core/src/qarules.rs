@@ -807,6 +807,20 @@ mod span_tests {
         assert_eq!(diff_spans("слово,слово", "слово, слово"), vec![(5, 6)]);
     }
 
+    /// Різниця для підкреслення не має гальмувати на довгих текстах (межа 1500 символів, квадратична пам'ять).
+    #[test]
+    fn the_diff_of_a_long_text_is_fast_enough_to_run_every_frame() {
+        let long = "слово  інше, ".repeat(115);
+        let fixed = long.replace("  ", " ");
+        let t0 = std::time::Instant::now();
+        for _ in 0..5 {
+            assert!(!diff_hunks(&long, &fixed).is_empty());
+        }
+        let per = t0.elapsed().as_secs_f64() / 5.0;
+        eprintln!("diff of {} chars: {:.1} ms", long.chars().count(), per * 1000.0);
+        assert!(per < 0.25, "одна різниця довгого тексту займає {per} с");
+    }
+
     #[test]
     fn a_hunk_says_what_replaces_the_span() {
         assert_eq!(diff_hunks("Упереды", "Уперед"), vec![(6, 7, String::new())], "видалити");
